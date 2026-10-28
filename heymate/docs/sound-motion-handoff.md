@@ -44,9 +44,9 @@ What their type names show about their motion system:
 
 - **An actor with choreography:** `CompanionActorChoreography`, `CompanionActorMotionMode`, and a
   mascot drawn from shapes (`AgentCloudShape`, `AgentCloudEyeShape`,
-  `AgentCloudSleepZShape`, `ClickyCloudLimbsShape`). The character itself
+  `AgentCloudSleepZShape`, `MateCloudLimbsShape`). The character itself
   reacts: eyes, limbs, sleep Zs.
-- **Props that pop out of the character:** `ClickyPropSparkleShape`, `…StarShape`,
+- **Props that pop out of the character:** `MatePropSparkleShape`, `…StarShape`,
   `…PaperPlaneShape`, `…BoltShape`, `…ChartArrowShape`, `…OpenBookShape`. The
   takeaway: each event gets a small symbolic object (plane = sent, star = done,
   bolt = started) that springs out and fades.
