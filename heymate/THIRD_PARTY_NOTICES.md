@@ -138,3 +138,9 @@ Patrick Hand is distributed under the SIL Open Font License, Version 1.1.
 The complete notice and license ship alongside the font as
 `HeyMate/PatrickHand-OFL.txt`.
 
+## Notes canvas fonts
+
+The notes canvas names Patrick Hand and Barlow (both SIL Open Font License 1.1).
+They are not bundled in HeyMate. If installed on the Mac they are used; otherwise
+the canvas falls back to Noteworthy / system fonts. If they are bundled later,
+add each font's OFL text and copyright line here.
