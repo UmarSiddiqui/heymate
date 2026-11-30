@@ -158,20 +158,28 @@ struct ContextualConnectorSuggestionTests {
     }
 
     @MainActor
-    @Test("Browser navigation refreshes the prompt immediately and stops with the monitor")
-    func browserNavigationRefreshesActivePrompt() throws {
+    @Test("Browser navigation refreshes the active prompt and queued work respects stop")
+    func browserNavigationRefreshesActivePrompt() async throws {
         let suite = "ContextualBrowserNavigation-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let provider = StubBrowserPageURLProvider(url: URL(string: "https://github.com/owner/repo/issues"))
         let monitor = ContextualConnectorSuggestionMonitor(browserPageURLProvider: provider, userDefaults: defaults)
         monitor.start()
+        defer { monitor.stop() }
         #expect(monitor.suggestion?.capabilities.contains("Read issue comments") == true)
         provider.url = URL(string: "https://github.com/owner/repo/actions")
         NotificationCenter.default.post(name: BrowserBridge.pageChanged, object: nil)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while monitor.suggestion?.capabilities.contains("See job results") != true,
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
         #expect(monitor.suggestion?.capabilities.contains("See job results") == true)
-        monitor.stop()
+        provider.url = URL(string: "https://github.com/owner/repo/issues")
         NotificationCenter.default.post(name: BrowserBridge.pageChanged, object: nil)
+        monitor.stop()
+        try await Task.sleep(for: .milliseconds(25))
         #expect(monitor.suggestion == nil)
     }
 

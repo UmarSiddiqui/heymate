@@ -178,9 +178,10 @@ final class ContextualConnectorSuggestionMonitor: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.scheduleRefreshTimer()
-                self?.refresh()
+            Task { @MainActor [weak self] in
+                guard let self, refreshTimer != nil else { return }
+                scheduleRefreshTimer()
+                refresh()
             }
         }
         browserNavigationObserver = NotificationCenter.default.addObserver(
@@ -188,7 +189,10 @@ final class ContextualConnectorSuggestionMonitor: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            Task { @MainActor [weak self] in
+                guard let self, refreshTimer != nil else { return }
+                refresh()
+            }
         }
     }
 
@@ -197,10 +201,12 @@ final class ContextualConnectorSuggestionMonitor: ObservableObject {
         let interval: TimeInterval = AccessibilityBrowserPageURLProvider.supportsBrowser(bundleID: frontmost) ? 1.5 : 8
         guard refreshTimer?.timeInterval != interval else { return }
         refreshTimer?.invalidate()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.scheduleRefreshTimer()
-                self?.refresh()
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] timer in
+            let timerID = ObjectIdentifier(timer)
+            Task { @MainActor [weak self] in
+                guard let self, let refreshTimer, ObjectIdentifier(refreshTimer) == timerID else { return }
+                scheduleRefreshTimer()
+                refresh()
             }
         }
     }
