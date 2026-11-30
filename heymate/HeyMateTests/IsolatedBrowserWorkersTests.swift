@@ -262,6 +262,30 @@ struct IsolatedBrowserWorkersTests {
         #expect(await pool.takeOver(for: mate) == nil)
     }
 
+    @Test func handoffWaitsForTheQuestionedTurnToReleaseTheBrowser() async throws {
+        let driver = Driver()
+        var shown = false
+        let pool = IsolatedBrowserWorkers(factory: { driver }, mode: { .fullAccess }, show: { _ in shown = true; return true })
+        defer { pool.stopAll() }
+        let mate = UUID()
+        let owner = mate.uuidString + "/chat"
+        let scope = UUID()
+        let opened = await pool.perform(arguments: ["op": "open", "url": driver.address], owner: owner,
+                                        scope: scope.uuidString) { _, _ in true }
+        try #require(!opened.isError)
+        let pageID = try #require(pool.captureHandoffPage(for: mate, scope: scope))
+
+        let handoff = Task { await pool.takeOver(for: mate, pageID: pageID) }
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(!shown)
+        #expect(pool.control(for: mate) == .mate)
+        pool.finishTurn(owner: owner, scope: scope.uuidString, cancelled: false)
+
+        #expect(await handoff.value == nil)
+        #expect(shown)
+        #expect(pool.control(for: mate, pageID: pageID) == .person)
+    }
+
     @Test func temporaryHandoffKeepsOnlyTheTaskBrowserAndBlocksItsAgentUntilHandBack() async throws {
         let driver = Driver()
         let pool = IsolatedBrowserWorkers(factory: { driver }, mode: { .fullAccess }, show: { $0 == 123 })
@@ -280,16 +304,18 @@ struct IsolatedBrowserWorkersTests {
         #expect(pool.control(for: mate, pageID: pageID) == .person)
 
         let next = UUID().uuidString
+        let snapshot = ["op": "snapshot", "tab_id": tab(opened.text)] as [String: Any]
         pool.beginTurn(owner: owner, scope: next)
-        let blocked = await pool.perform(arguments: ["op": "snapshot"], owner: owner, scope: next) { _, _ in true }
+        let blocked = await pool.perform(arguments: snapshot, owner: owner, scope: next) { _, _ in true }
         #expect(blocked.isError)
         #expect(blocked.text.contains("Hand back"))
         pool.handBack(for: mate)
         pool.beginTurn(owner: owner, scope: next)
-        let resumed = await pool.perform(arguments: ["op": "snapshot"], owner: owner, scope: next) { _, _ in true }
+        let resumed = await pool.perform(arguments: snapshot, owner: owner, scope: next) { _, _ in true }
         #expect(!resumed.isError)
         #expect(pool.control(for: mate, pageID: pageID) == .mate)
-        pool.finishTurn(owner: owner, scope: next, cancelled: false)
+        let ended = await pool.perform(arguments: ["op": "end"], owner: owner, scope: next) { _, _ in true }
+        #expect(!ended.isError)
         #expect(driver.stopped)
     }
 }

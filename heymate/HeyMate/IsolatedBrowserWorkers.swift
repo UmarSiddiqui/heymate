@@ -179,6 +179,17 @@ final class IsolatedBrowserWorkers: ObservableObject {
             guard let existing = workers.values.first(where: { $0.mateID == mateID && $0.pageObservation?.id == pageID }),
                   let page = existing.pageObservation,
                   existing.scope.isEmpty || existing.scope == page.scope else { return unavailablePage }
+            // A question can appear while the Mate is still finishing its turn.
+            // Let that turn release the browser before reading the handoff page.
+            let deadline = ContinuousClock.now.advanced(by: .seconds(25))
+            while existing.valid, existing.scope == page.scope, ContinuousClock.now < deadline {
+                do { try await Task.sleep(for: .milliseconds(40)) }
+                catch { return nil }
+            }
+            guard existing.valid, existing.pageObservation?.id == pageID,
+                  existing.scope.isEmpty || existing.scope == page.scope else { return unavailablePage }
+            guard existing.scope.isEmpty else { return "The Mate is still pausing. Try Open page again in a moment." }
+            guard control == .mate else { return "Browser control has already changed. Hand it back first." }
             worker = existing
         } else {
             guard isPersistent(mateID) else { return "This Mate does not have its own browser." }
