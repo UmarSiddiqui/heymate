@@ -15,35 +15,69 @@ struct ReplyFollowUpsTests {
 
     @Test func followUpPauseCountsOnlyDisplayedRowsPassedOver() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let chat = UUID()
         var state = ReplyFollowUps.Visibility()
-        state.continued(after: UUID(), at: now)
+        state.continued(after: UUID(), in: chat, at: now)
         #expect(state.ignored == 0)
         for _ in 0..<7 {
             let message = UUID()
-            state.presented(message, at: now)
-            state.presented(message, at: now)
-            state.continued(after: message, at: now)
-            state.continued(after: message, at: now)
+            state.presented(message, in: chat, at: now)
+            state.presented(message, in: chat, at: now)
+            state.continued(after: message, in: chat, at: now)
+            state.continued(after: message, in: chat, at: now)
         }
         #expect(state.ignored == 7)
         #expect(!state.isPaused(at: now))
         let selected = UUID()
-        state.presented(selected, at: now)
+        state.presented(selected, in: chat, at: now)
         state.engaged(with: selected)
-        state.continued(after: selected, at: now)
+        state.continued(after: selected, in: chat, at: now)
         #expect(state.ignored == 0)
 
         for _ in 0..<8 {
             let message = UUID()
-            state.presented(message, at: now)
-            state.continued(after: message, at: now)
+            state.presented(message, in: chat, at: now)
+            state.continued(after: message, in: chat, at: now)
         }
         #expect(state.isPaused(at: now.addingTimeInterval(3599)))
         let hidden = UUID()
-        state.presented(hidden, at: now)
-        state.continued(after: hidden, at: now)
+        state.presented(hidden, in: chat, at: now)
+        state.continued(after: hidden, in: chat, at: now)
         #expect(state.ignored == 0)
         #expect(!state.isPaused(at: now.addingTimeInterval(3600)))
+    }
+
+    @Test func followUpExposureSurvivesSwitchingConversations() {
+        let time = Date(timeIntervalSince1970: 1_800_000_000)
+        let talk = UUID()
+        let chat = UUID()
+        let talkMessage = UUID()
+        let firstChatMessage = UUID()
+        let latestChatMessage = UUID()
+        var state = ReplyFollowUps.Visibility()
+        state.presented(talkMessage, in: talk, at: time)
+        state.presented(firstChatMessage, in: chat, at: time)
+        state.continued(after: talkMessage, in: talk, at: time)
+        #expect(state.ignored == 1)
+        state.presented(latestChatMessage, in: chat, at: time)
+        state.continued(after: latestChatMessage, in: chat, at: time)
+        #expect(state.ignored == 2)
+
+        let deletedMessage = UUID()
+        state.presented(deletedMessage, in: chat, at: time)
+        state.presented(talkMessage, in: talk, at: time)
+        state.discardChatPresentations(except: talk)
+        state.continued(after: talkMessage, in: talk, at: time)
+        state.continued(after: deletedMessage, in: chat, at: time)
+        #expect(state.ignored == 3)
+    }
+
+    @Test func restoringPauseKeepsOriginalDeadline() {
+        let time = Date(timeIntervalSince1970: 1_800_000_000)
+        let deadline = time.addingTimeInterval(3_600)
+        let restored = ReplyFollowUps.Visibility(pausedUntil: deadline)
+        #expect(restored.isPaused(at: time.addingTimeInterval(3_599)))
+        #expect(!restored.isPaused(at: deadline))
     }
 
     @Test func stripsMetadataAndKeepsOnlyUsableFollowUps() {

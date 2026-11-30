@@ -38,6 +38,32 @@ struct ScreenAnnotationAnchorTests {
         #expect(!ScreenAnnotationAnchor.Capture.sameWindow(frame, frame.offsetBy(dx: 18, dy: 0)))
     }
 
+    @Test func aPDFPageAnchorsGraphicsWithinOnePageAndPrefersSpecificTargets() throws {
+        let window = AXUIElementCreateApplication(101)
+        let page = AXUIElementCreateApplication(102)
+        let link = AXUIElementCreateApplication(103)
+        let frame = CGRect(x: 20, y: 30, width: 300, height: 400)
+        let linkFrame = CGRect(x: 42, y: 45, width: 60, height: 30)
+        var pageAnchor = landmark(page, in: window, frame: frame, clip: frame)
+        pageAnchor.tracksPage = true
+        let evidence = ScreenAnnotationAnchor.Capture(application: window, window: window, pid: 101,
+            windowFrame: frame, title: "PDF fixture", document: nil,
+            landmarks: [pageAnchor, landmark(link, in: window, frame: linkFrame, clip: frame)])
+
+        let graphic = CGRect(x: 55, y: 100, width: 100, height: 60)
+        let anchor = try #require(evidence.anchor(at: CGPoint(x: graphic.midX, y: graphic.midY), markBounds: graphic))
+        #expect(anchor.tracksPage)
+        #expect(CFEqual(anchor.element, page))
+        #expect(evidence.anchor(at: CGPoint(x: linkFrame.midX, y: linkFrame.midY), markBounds: linkFrame)?.tracksPage == false)
+        let linkDrawing = try #require(evidence.pdfPageAnchor(
+            at: CGPoint(x: linkFrame.midX, y: linkFrame.midY), markBounds: linkFrame
+        ))
+        #expect(CFEqual(linkDrawing.element, page))
+        let crossesPageEdge = CGRect(x: 55, y: 390, width: 100, height: 60)
+        #expect(evidence.anchor(at: CGPoint(x: 100, y: 410), markBounds: crossesPageEdge) == nil)
+        #expect(evidence.pdfPageAnchor(at: CGPoint(x: 100, y: 410), markBounds: crossesPageEdge) == nil)
+    }
+
     @Test func webPageMustKeepItsCapturedAddressAndRemainVisible() {
         let page = ScreenAnnotationAnchor.Capture.WebDocument(
             area: AXUIElementCreateApplication(102), address: "https://example.com/one#section")
@@ -77,8 +103,12 @@ struct ScreenAnnotationAnchorTests {
         let visible = try #require(ScreenAnnotationAnchor.visiblePlacement(
             target: partial, mark: mark, point: center, viewport: viewport, allowsPartialVisibility: true
         ))
-        #expect(visible.probe == CGPoint(x: center.x, y: 101))
+        #expect(visible.probe == CGPoint(x: center.x, y: 110))
         #expect(visible.opacity == 0.25)
+        let nearEdge = CGPoint(x: center.x, y: viewport.minY + 2)
+        #expect(ScreenAnnotationAnchor.visiblePlacement(
+            target: partial, mark: mark, point: nearEdge, viewport: viewport, allowsPartialVisibility: true
+        )?.probe == visible.probe)
         #expect(ScreenAnnotationAnchor.visiblePlacement(
             target: partial, mark: mark, point: center, viewport: viewport, allowsPartialVisibility: false
         ) == nil)
@@ -112,8 +142,24 @@ struct ScreenAnnotationAnchorTests {
         ) == nil)
     }
 
+    @Test func outerAndInnerScrollAreasBothClipTheSameMark() throws {
+        let outer = CGRect(x: 100, y: 100, width: 500, height: 270)
+        let inner = CGRect(x: 220, y: 300, width: 480, height: 180)
+        let viewport = ScreenAnnotationAnchor.clippedViewport([outer, inner])
+        #expect(viewport == CGRect(x: 220, y: 300, width: 380, height: 70))
+        let mark = CGRect(x: 540, y: 330, width: 120, height: 80)
+        let location = CGPoint(x: mark.midX, y: mark.midY)
+        let partial = try #require(ScreenAnnotationAnchor.visiblePlacement(
+            target: mark, mark: mark, point: location, viewport: viewport, allowsPartialVisibility: true))
+        #expect(partial.opacity == 0.25)
+        let hidden = ScreenAnnotationAnchor.clippedViewport([outer, inner.offsetBy(dx: 0, dy: 300)])
+        #expect(hidden.isNull)
+        #expect(ScreenAnnotationAnchor.visiblePlacement(
+            target: mark, mark: mark, point: location, viewport: hidden, allowsPartialVisibility: true) == nil)
+    }
+
     private func landmark(_ element: AXUIElement, in window: AXUIElement, frame: CGRect, clip: CGRect) -> ScreenAnnotationAnchor {
-        ScreenAnnotationAnchor(application: window, element: element, viewport: window,
+        ScreenAnnotationAnchor(application: window, element: element, viewports: [window],
             initialFrame: frame, point: .zero, markBounds: clip, textRange: nil)
     }
 }
