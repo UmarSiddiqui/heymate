@@ -79,7 +79,7 @@ struct MateAgentManagerRoutingTests {
         #expect(fixture.client.requests.isEmpty)
         #expect(manager.dictationUsesSmartMode)
         #expect(!manager.effectiveDictationUsesSmartMode)
-        #expect(manager.commandBarFeedback?.contains("Literal dictation") == true)
+        #expect(manager.commandBarFeedback == nil)
         #expect(manager.agentRuns.isEmpty)
     }
     /// Exercises a finalized transcript only: no microphone, STT or playback.

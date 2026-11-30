@@ -598,7 +598,7 @@ struct MateRoutineUpdateTests {
             box.posted = true
         }
         defer { NotificationCenter.default.removeObserver(token) }
-        store.upsert(MateRoutine(
+        let saved = store.upsert(MateRoutine(
             id: UUID(),
             mateID: UUID(),
             task: "Check inbox",
@@ -612,7 +612,8 @@ struct MateRoutineUpdateTests {
         ))
         #expect(UserDefaults.standard.string(forKey: key)?.isEmpty == false)
         #expect(box.posted)
-        #expect(store.loadAll().count == 1)
+        #expect(!saved)
+        #expect(store.loadAll().isEmpty)
     }
 }
 
