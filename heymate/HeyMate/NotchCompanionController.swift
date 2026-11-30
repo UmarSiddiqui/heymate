@@ -251,8 +251,9 @@ final class NotchCompanionController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.collapseAndUnpin(animated: false)
+            Task { @MainActor [weak self] in
+                guard let self, screenParametersObserver != nil else { return }
+                collapseAndUnpin(animated: false)
             }
         }
 
@@ -261,8 +262,9 @@ final class NotchCompanionController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.collapseAndUnpin()
+            Task { @MainActor [weak self] in
+                guard let self, dismissCardObserver != nil else { return }
+                collapseAndUnpin()
             }
         }
 
@@ -271,8 +273,9 @@ final class NotchCompanionController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.setPrivacyDragChrome(active: true)
+            Task { @MainActor [weak self] in
+                guard let self, privacyDragBeginObserver != nil else { return }
+                setPrivacyDragChrome(active: true)
             }
         }
 
@@ -281,8 +284,9 @@ final class NotchCompanionController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.setPrivacyDragChrome(active: false)
+            Task { @MainActor [weak self] in
+                guard let self, privacyDragEndObserver != nil else { return }
+                setPrivacyDragChrome(active: false)
             }
         }
     }
@@ -753,7 +757,10 @@ final class NotchCompanionController {
     private func startFollowingCursorDisplay() {
         guard cursorDisplayMonitor == nil else { return }
         cursorDisplayMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.followCursorDisplayIfNeeded() }
+            Task { @MainActor [weak self] in
+                guard let self, cursorDisplayMonitor != nil else { return }
+                followCursorDisplayIfNeeded()
+            }
         }
     }
 
@@ -2151,10 +2158,11 @@ private final class NotchFrameAnimator: NSObject {
         completion = nil
     }
 
-    /// CADisplayLink needs an @objc selector; the link lives on the main
-    /// run loop, so the hop back onto the actor is a no-op at runtime.
+    /// The main run loop calls this selector outside Swift's actor executor.
     @objc nonisolated private func handleDisplayLinkTick(_ link: CADisplayLink) {
-        MainActor.assumeIsolated {
+        let linkID = ObjectIdentifier(link)
+        Task { @MainActor [weak self] in
+            guard let self, let displayLink, ObjectIdentifier(displayLink) == linkID else { return }
             tick()
         }
     }
