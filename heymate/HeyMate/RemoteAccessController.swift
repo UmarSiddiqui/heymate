@@ -260,7 +260,8 @@ final class RemoteAccessController: ObservableObject {
             case .question(let prompt, _, let choices): source = .question(prompt: prompt, choices: choices)
             case .signIn(let site, _, _, _): source = .signIn(site: site)
             case .routineFailed(_, let summary): source = .routineFailed(summary: summary)
-            case .proposal(let proposal): source = .proposal(title: proposal.title, whyNow: proposal.whyNow)
+            case .proposal(let proposal):
+                source = .proposal(title: proposal.title, whyNow: proposal.whyNow, requiresScheduleReview: proposal.recurrence != nil)
             case .appliedChange: return nil
             }
             return RemoteInboxInput(id: item.id, mateName: item.mateName, createdAt: item.createdAt, source: source)

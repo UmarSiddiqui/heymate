@@ -269,11 +269,16 @@ struct TaskUpdatesPopover: View {
             if let focusedMateID = focusedAttention?.mateID, let mate = manager.mates.first(where: { $0.id == focusedMateID }) {
                 Text("\(mate.name) needs you").font(DS.Fonts.title)
             } else {
-                Text("Waiting on You").font(DS.Fonts.title)
-                Picker("Inbox view", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                HStack {
+                    Text(tab == .attention ? "Waiting on You" : "Activity").font(DS.Fonts.title)
+                    Spacer()
+                    Button(tab == .attention ? "Activity" : "Back to questions") {
+                        tab = tab == .attention ? .activity : .attention
+                    }
+                    .buttonStyle(.plain)
+                    .font(DS.Fonts.caption)
+                    .foregroundStyle(DS.Colors.textSecondary)
                 }
-                .labelsHidden().pickerStyle(.segmented)
             }
             if let proposalReceipt {
                 Label(proposalReceipt, systemImage: "checkmark.circle")
@@ -293,8 +298,10 @@ struct TaskUpdatesPopover: View {
 
     @ViewBuilder private var attention: some View {
         let targetID = focusedAttention?.targetID
-        let pending = (inbox.pendingItems + inbox.queuedProposals).filter {
-            isAttentionMate($0.mateID) && (targetID == nil || targetID == $0.id)
+        let pending = if let targetID {
+            (inbox.pendingItems + inbox.queuedProposals).filter { $0.id == targetID && isAttentionMate($0.mateID) }
+        } else {
+            inbox.blockingItems.filter { isAttentionMate($0.mateID) }
         }
         let request = connectorApprovals.pendingRequest.flatMap { request in
             targetID == nil && request.owner.map { isAttentionMate($0.mateID) } == true ? request : nil
@@ -325,14 +332,18 @@ struct TaskUpdatesPopover: View {
         }
         ForEach(pending) { item in
             if let proposal = item.proposal {
-                MateProposalRow(item: item, proposal: proposal) { action in
+                MateProposalRow(item: item, proposal: proposal, act: { action in
                     guard let result = manager.decideMateProposal(id: item.id, action: action) else { return false }
                     if result == .adjusted { onOpened() }
                     else { proposalReceipt = result.receipt }
                     return true
-                }
+                }, confirmSchedule: { review in
+                    guard let result = manager.confirmRecurringMateProposal(review) else { return false }
+                    proposalReceipt = result.receipt
+                    return true
+                })
             } else {
-                MateInboxQuestionRow(item: item, work: inbox.work.first { $0.id == item.workID },
+                MateInboxQuestionRow(item: item,
                     answer: { manager.answerMateInboxItem(id: item.id, answer: $0) },
                     open: { open(mateID: item.mateID, chatID: item.chatID) },
                     dismiss: {

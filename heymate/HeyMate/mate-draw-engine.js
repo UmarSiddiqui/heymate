@@ -3275,6 +3275,11 @@
       }
       return tween(at, dur, p => groups.forEach((g, j) => setXf(g, from[j].map((v, k) => v + (to[k] - v) * p))));
     }
+    function fadeScreenNodes(nodes, opacity) {
+      for (const node of nodes) {
+        if (!node.__gone && node.parentNode) wrap(node).style.opacity = String(opacity);
+      }
+    }
     // Where a drawn mark really is on the card (words measured in their font), or null. The app's DOM has no
     // isConnected (a node on the canvas has its <svg> above it), so that is the test there.
     function domBox(i) {
@@ -3289,7 +3294,7 @@
       }
       return box;
     }
-    const edit = { NODES, MASKS, MK, paintAt, unpaint, moveNodes, settle, tween, domBox, now: nowS, get busy() { return TW.size > 0; } };
+    const edit = { NODES, MASKS, MK, paintAt, unpaint, moveNodes, fadeScreenNodes, settle, tween, domBox, now: nowS, get busy() { return TW.size > 0; } };
     // when mark i starts drawing, in seconds from now, and for how long (the drawing's sounds land on its ink)
     const startsIn = i => (placed[i] ? [placed[i][0] - nowS(), placed[i][1] - placed[i][0]] : null);
     return { draw, finish, report, svg, placed, edit, hooks, startsIn };
@@ -3742,7 +3747,7 @@
   // 3D figure: it means the same over any screen). Free sketches are neither.
   const POINTING_ROLES = new Set(['point', 'target', 'hover', 'type', 'ring', 'frame', 'underline', 'check', 'cross', 'strike',
     'scroll', 'label', 'num', 'connect', 'trace']);
-  const pointsAtScreen = m => !!m && (POINTING_ROLES.has(m.role) || m.do === 'highlight');
+  const pointsAtScreen = m => !!m && (POINTING_ROLES.has(m.role) || m.do === 'highlight' || Array.isArray(m.scrollAnchor));
   const CARD_KINDS = new Set(['stage3d', 'part3d', 'label3d']);
   const isCardMark = m => !!m && (m.role === 'paper' || m.role === 'photo' || (m.do === 'image' && m.role !== 'source') || CARD_KINDS.has(m.do) || m.stage != null);
   // Whether a box is on a card: its middle within 12 of one (tape and a title stick out a little). Null with no cards.
@@ -4224,6 +4229,24 @@
     };
     const IDENTITY = [1, 0, 0];
 
+    function screenMarkGroups() {
+      const visible = visibleMarkIndexes(), onACard = cardTest(visible) || (() => false), groups = new Map();
+      for (const id of visible) {
+        const m = mark(id), b = box(id);
+        if (!b || !pointsAtScreen(m) || (!m.__screenAnchored && onACard(b))
+          || (m.do === 'dot' && m.fillAlpha === 0 && m.outline === false)) continue;
+        const [scale, dx, dy] = m.__xf || IDENTITY;
+        const explicit = Array.isArray(m.scrollAnchor) && m.scrollAnchor.length === 2 && m.scrollAnchor.every(Number.isFinite);
+        const anchor = explicit ? [m.scrollAnchor[0] * scale + dx, m.scrollAnchor[1] * scale + dy]
+          : [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2];
+        const key = explicit ? m.scrollAnchor.join(',') : `mark:${id}`;
+        const group = groups.get(key);
+        if (group) { group.ids.push(id); group.box = unionBox([group.box, b]); }
+        else groups.set(key, { id, ids: [id], box: b, anchor });
+      }
+      return [...groups.values()];
+    }
+
     return {
       // ops run one after another; each answers {ok, error, visibleAt, touched}
       edit(op) {
@@ -4253,8 +4276,55 @@
       // Returns {dropped, left}.
       dropPointing() {
         const visible = visibleMarkIndexes(), onACard = cardTest(visible) || (() => false);
-        const dropped = dropUnless(visible, (i, m, b) => !pointsAtScreen(m) || !!(b && onACard(b)));
+        const dropped = dropUnless(visible, (i, m, b) => !pointsAtScreen(m) || !!(!m.__screenAnchored && b && onACard(b)));
         return { dropped, left: visible.length - dropped };
+      },
+      screenMarks(includeOpacity = false) {
+        return screenMarkGroups().map(({ id, ids, box: b, anchor }) => ({
+          id, anchor, box: [b[0], b[1], b[2] - b[0], b[3] - b[1]],
+          ...(includeOpacity ? { opacity: ids.map(index => mark(index).__screenPlacement?.opacity).find(value => value != null) ?? 1 } : {}),
+        }));
+      },
+      hideUnvalidatedScreenMarks() {
+        for (const { ids } of screenMarkGroups()) {
+          const placement = ids.map(i => mark(i).__screenPlacement).find(Boolean);
+          for (const i of ids) {
+            const m = mark(i);
+            if (m.__screenAnchored) continue;
+            if (!placement) {
+              E.fadeScreenNodes(E.NODES[i], 0);
+              continue;
+            }
+            const [k, x, y] = m.__xf || IDENTITY;
+            m.__xf = [k, x + placement.x, y + placement.y];
+            m.__screenAnchored = true;
+            m.__screenPlacement = { ...placement };
+            E.moveNodes(E.NODES[i], m.__xf, 0, 0.001);
+            E.fadeScreenNodes(E.NODES[i], placement.opacity);
+          }
+        }
+      },
+      scrollScreenMarks(updates) {
+        const attached = new Map(screenMarkGroups().map(group => [group.id, group.ids]));
+        for (const { id, dx, dy, opacity, drop } of updates) {
+          const ids = attached.get(id);
+          if (!ids) continue;
+          if (drop) { dropNow(ids); continue; }
+          const move = Number.isFinite(dx) && Number.isFinite(dy) && (dx || dy);
+          for (const index of ids) {
+            const m = mark(index), [k, x, y] = m.__xf || IDENTITY;
+            const nodes = E.NODES[index];
+            m.__screenAnchored = true;
+            const before = m.__screenPlacement || { x: 0, y: 0, opacity: 1 };
+            m.__screenPlacement = { x: before.x + (move ? dx : 0), y: before.y + (move ? dy : 0),
+              opacity: Number.isFinite(opacity) ? opacity : before.opacity };
+            if (move) {
+              m.__xf = [k, x + dx, y + dy];
+              E.moveNodes(nodes, m.__xf, 0, 0.001);
+            }
+            if (Number.isFinite(opacity)) E.fadeScreenNodes(nodes, Math.max(0, Math.min(1, opacity)));
+          }
+        }
       },
       cardsNow,
       // The user dropped a card elsewhere: its marks move by dx, dy at once (the app already showed them following the
@@ -4462,7 +4532,7 @@
     handle.live3d = () => st.live3d;
     // the card: edits, its parts and state, the screen changing, and the cards the user handles
     forward(handle, () => ed, ['edit', 'settle', 'state', 'parts', 'hit', 'stateNow', 'partsNow', 'visibleCount', 'inkCount', 'keepNotesOnly', 'dropPointing',
-      'cardsNow', 'moveMarks', 'dropMarks', 'zoomMarks']);
+      'cardsNow', 'moveMarks', 'dropMarks', 'zoomMarks', 'screenMarks', 'hideUnvalidatedScreenMarks', 'scrollScreenMarks']);
     handle.undo = () => ed.edit({ op: 'undo' });
     Object.defineProperty(handle, 'edits', { enumerable: true, get: () => ed.log });
     Object.defineProperty(handle, 'lastEdit', { enumerable: true, get: () => ed.last });

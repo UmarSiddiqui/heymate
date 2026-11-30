@@ -54,18 +54,36 @@ nonisolated enum ApprovalMode: String, CaseIterable, Sendable {
 /// broad: a false alarm costs one click, a miss could send an email.
 /// Matched as whole words, so "display" is not "pay".
 nonisolated enum ApprovalFloor {
-    static let planTriggers: [(reason: String, words: [String])] = [
-        ("sends something", ["send", "sends", "sending", "email", "emails", "e-mail", "reply", "post", "publish", "tweet", "invite", "share"]),
-        ("deletes something", ["delete", "deletes", "deleting", "remove", "removes", "removing", "rm", "trash", "erase", "wipe", "drop", "overwrite", "force-push", "--force", "--hard"]),
+    private static let operationTriggers: [(reason: String, words: [String])] = [
+        ("sends something", ["send", "sends", "sending", "email", "emails", "e-mail", "e-mails", "reply", "forward", "forwards", "forwarding", "post", "publish", "tweet", "invite", "share"]),
+        ("deletes something", ["delete", "deletes", "deleting", "remove", "removes", "removing", "rm", "trash", "trashes", "trashing", "erase", "wipe", "drop", "overwrite", "force-push", "--force", "--hard"]),
         ("handles money or credentials", ["pay", "payment", "purchase", "buy", "checkout", "transfer", "password", "passwords", "credential", "credentials", "token", "tokens", "secret", "secrets"]),
     ]
 
     /// Why this plan still needs a yes, or nil when full access may start it.
     static func reasonPlanNeedsHuman(_ planText: String) -> String? {
-        let words = Set(planText.lowercased()
+        // Keep the floor for actions in the same plan. Mask only words that
+        // describe removing a label or clearly refer to existing mail.
+        let labelNameWord = #"(?!(?:and|or|then|emails?|messages?|threads?|files?|from|off)\b)[\w"'“”’-]+"#
+        let labelRemoval = #"(?i)\bremov(?:e|es|ing)\b(?=[ \t]+(?:"# + labelNameWord
+            + #"[ \t]+){0,6}(?:e-?mail[ \t]+)?labels?(?:[ \t]+"# + labelNameWord + #"){0,4}[ \t]+(?:from|off)\b)"#
+        let removingLabels = planText.replacingOccurrences(
+            of: labelRemoval, with: "detach", options: .regularExpression)
+        let mailNoun = #"(?i)(\b(?:label(?:s|ing)?|unlabel|tag(?:s|ging)?|find|fetch|read|review|search for|categorize|remove|delete|trash|existing|matching|selected|these|those|this|that|my|your|their|the|an?|all|from|off|in|labels? to)[ \t]+)e-?mails?\b"#
+        let mailPlural = #"(?i)(\b(?:label(?:s|ing)?|tag(?:s|ging)?|categorize|from|off|labels? to)(?:[ \t]+"#
+            + labelNameWord + #"){0,4}[ \t]+)e-?mails\b"#
+        let mailReferences = removingLabels
+            .replacingOccurrences(of: mailNoun, with: "$1mail", options: .regularExpression)
+            .replacingOccurrences(of: mailPlural, with: "$1mail", options: .regularExpression)
+        return reasonOperationNeedsHuman(mailReferences)
+    }
+
+    /// Command and UI approval checks use the original, conservative vocabulary.
+    static func reasonOperationNeedsHuman(_ text: String) -> String? {
+        let words = Set(text.lowercased()
             .components(separatedBy: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-")).inverted)
             .filter { !$0.isEmpty })
-        for trigger in planTriggers where trigger.words.contains(where: words.contains) {
+        for trigger in operationTriggers where trigger.words.contains(where: words.contains) {
             return trigger.reason
         }
         return nil

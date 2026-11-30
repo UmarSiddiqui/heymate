@@ -686,6 +686,9 @@
 
     // The screen changed while the answer is still told: erase only what points at it. JSON {dropped, left}.
     dropPointing() { return d.session && d.session.dropPointing ? JSON.stringify(d.session.dropPointing()) : null; },
+    screenMarks(includeOpacity = false) { return JSON.stringify(d.session?.screenMarks(includeOpacity) || []); },
+    hideUnvalidatedScreenMarks() { d.session?.hideUnvalidatedScreenMarks(); },
+    scrollScreenMarks(updates) { d.session?.scrollScreenMarks(updates); },
 
     // The cards the user can drag, each with its marks and the units the host drew for them (they follow the pointer):
     // JSON [{box [x, y, w, h], marks, units, window}], in canvas units.

@@ -484,6 +484,8 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				ar,
+				es,
 				Base,
 			);
 			mainGroup = 28F22CB62F56440300A0FC59;
@@ -1174,7 +1176,7 @@ A10001012F90010100000101 /* HeyMateAgentRunnerMain.swift in Sources */,
 			repositoryURL = "https://github.com/PostHog/posthog-ios.git";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 3.0.0;
+				minimumVersion = 4.0.11;
 			};
 		};
 		AA00BB072F6500070039DA55 /* XCRemoteSwiftPackageReference "FluidAudio" */ = {
@@ -1187,13 +1189,13 @@ A10001012F90010100000101 /* HeyMateAgentRunnerMain.swift in Sources */,
 			);
 			requirement = {
 				kind = upToNextMinorVersion;
-				minimumVersion = 0.18.0;
+				minimumVersion = 0.18.4;
 			};
 		};
 		AA70AA052F6500010039DA55 /* XCRemoteSwiftPackageReference "GoogleSignIn-iOS" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/google/GoogleSignIn-iOS";
-			requirement = { kind = exactVersion; version = 9.0.0; };
+			requirement = { kind = exactVersion; version = 10.1.0; };
 		};
 /* End XCRemoteSwiftPackageReference section */
 

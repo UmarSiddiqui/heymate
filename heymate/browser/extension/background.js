@@ -71,7 +71,7 @@ function connect() {
     barrier = stopped;
     workers.clear(); lanes.clear(); cancelled.clear(); latestScopes.clear();
   });
-  port.postMessage({ type: "hello", protocol: 4, version: chrome.runtime.getManifest().version });
+  port.postMessage({ type: "hello", protocol: 5, version: chrome.runtime.getManifest().version });
 }
 
 async function onMessage(message, connection) {
@@ -97,6 +97,14 @@ async function onMessage(message, connection) {
       await restored;
       if (port !== connection) return;
       if (cancelled.has(key)) throw Error("Browser turn cancelled; queued action was not run.");
+      if (message.op === "open_handoff") {
+        const tab = await ownedHandoffTab(message, owner);
+        if (port !== connection || cancelled.has(key)) return;
+        await chrome.tabs.update(tab.id, { active: true });
+        await chrome.windows.update(tab.windowId, { focused: true });
+        if (port === connection) connection.postMessage({ type: "result", id, ok: true, result: { shown: tab.id } });
+        return;
+      }
       const previousScope = latestScopes.get(owner);
       if (previousScope && previousScope !== scope) cancelled.add(JSON.stringify([owner, previousScope]));
       latestScopes.set(owner, scope);
@@ -110,6 +118,7 @@ async function onMessage(message, connection) {
       }
       if (!worker) { worker = { scope, task: crypto.randomUUID() }; workers.set(owner, worker); }
       const result = await run(message, owner, worker);
+      if (Number.isInteger(result?.tabId)) result.owned = bridge.ownedTabs.get(result.tabId) === owner;
       if (port === connection) connection.postMessage({ type: "result", id, ok: true, result });
     } catch (error) {
       if (port === connection) connection.postMessage({ type: "result", id, ok: false, error: String(error && error.message ? error.message : error) });
@@ -117,6 +126,17 @@ async function onMessage(message, connection) {
   });
   lanes.set(owner, lane);
   try { await lane; } finally { if (lanes.get(owner) === lane) lanes.delete(owner); }
+}
+
+async function ownedHandoffTab(message, owner) {
+  const tabId = message.tabId;
+  if (!Number.isInteger(tabId) || bridge.ownedTabs.get(tabId) !== owner) throw Error("This task no longer owns that Chrome tab.");
+  const tab = await chrome.tabs.get(tabId);
+  if (bridge.ownedTabs.get(tabId) !== owner || tab.incognito || !message.expectedURL ||
+      tab.url !== message.expectedURL || (tab.pendingUrl && tab.pendingUrl !== tab.url)) {
+    throw Error("This task’s Chrome page changed.");
+  }
+  return tab;
 }
 
 const engineRef = (ref) => (typeof ref === "string" && /^e\d+$/.test(ref) ? ref : `e${Number(ref)}`);
@@ -219,9 +239,17 @@ async function run(message, owner, worker) {
       return { closed: message.tabId };
     }
     case "end": {
+      let handoffKept = false;
+      if (message.tabId != null) {
+        try {
+          const tab = await ownedHandoffTab(message, owner);
+          await request("keep", { tabId: tab.id, why: "waiting" });
+          handoffKept = true;
+        } catch { /* End normally even when the handoff page is unavailable. */ }
+      }
       const out = await request("end", { tidy: true });
       if (workers.get(owner) === worker) workers.delete(owner);
-      return { closed: out.closed ?? [] };
+      return { closed: out.closed ?? [], handoffKept };
     }
     default:
       throw new Error("unknown request");

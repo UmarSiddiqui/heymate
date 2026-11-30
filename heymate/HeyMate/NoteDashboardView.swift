@@ -87,8 +87,8 @@ struct DashboardBoardView: View {
 
 /// What the editor can do to a routine. Wired to CompanionManager in DesktopRootView.
 struct RoutineActions {
-    var pause: (UUID) -> Void = { _ in }
-    var resume: (UUID) -> Void = { _ in }
+    var pause: (UUID) -> Bool = { _ in false }
+    var resume: (UUID) -> Bool = { _ in false }
     var runNow: (UUID) -> Void = { _ in }
     /// Returns an inline error message, or nil when saved.
     var save: (UUID, String, String) -> String? = { _, _, _ in nil }
@@ -162,8 +162,11 @@ struct RoutineEditorView: View {
             if let error { Text(error).font(DS.Fonts.caption).foregroundColor(DS.Colors.destructiveText) }
             HStack {
                 Button("Save") { error = actions.save(routine.id, task, phrase) }.buttonStyle(.borderedProminent)
-                if control.isPaused { Button("Resume") { actions.resume(routine.id) } }
-                else { Button("Pause") { actions.pause(routine.id) } }
+                if control.isPaused {
+                    Button("Resume") { error = actions.resume(routine.id) ? nil : "Couldn’t resume the routine." }
+                } else {
+                    Button("Pause") { error = actions.pause(routine.id) ? nil : "Couldn’t pause the routine." }
+                }
                 Button("Run now") { actions.runNow(routine.id) }.disabled(control.isRunning)
             }
             Spacer()

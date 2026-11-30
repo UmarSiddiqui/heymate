@@ -276,6 +276,7 @@ final class MateAgentServeSession {
                 workID: UUID? = nil, isWorkContinuation: Bool = false,
                 allowsContinuation: Bool = false,
                 heartbeatReadRoot: String?? = nil,
+                toolsDisabled: Bool = false,
                 timeout: Duration = .seconds(300)) async throws -> Result {
         let request = ScreenContextPrompt.withImageLabels(request, images: images)
         if let recovery { await recovery.value }
@@ -361,6 +362,7 @@ final class MateAgentServeSession {
                             if let heartbeatReadRoot {
                                 params["heartbeat"] = .object(heartbeatReadRoot.map { ["read_root": .string($0)] } ?? [:])
                             }
+                            if toolsDisabled { params["tools_disabled"] = .bool(true) }
                             let accepted = try await self.connection.request(method: "prompt.submit", params: .object(params),
                                 timeout: .seconds(60))
                             guard self.turn?.id == id else { return }

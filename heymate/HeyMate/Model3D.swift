@@ -86,6 +86,11 @@ nonisolated struct Model3DSpec: Equatable {
 }
 
 nonisolated enum Model3DParser {
+    static func savedBlock(in reply: String) -> String? {
+        guard let range = blockRange(in: reply), reply[range].utf8.count <= 96_000 else { return nil }
+        let block = String(reply[range])
+        return extract(from: block).model == nil ? nil : block
+    }
 
     /// Pulls the {"model3d": …} block out of a reply. Returns the text with
     /// the block (and its code fence) removed, and the model when it has at

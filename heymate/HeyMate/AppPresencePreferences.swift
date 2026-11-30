@@ -17,6 +17,18 @@ import Combine
 import Foundation
 import ServiceManagement
 
+@MainActor
+protocol LoginItemManaging {
+    var status: SMAppService.Status { get }
+    func register() throws
+    func unregister() throws
+    func openLoginItemsSettings()
+}
+
+extension SMAppService: LoginItemManaging {
+    func openLoginItemsSettings() { Self.openSystemSettingsLoginItems() }
+}
+
 /// Where HeyMate lives on a display with no camera housing.
 enum NoNotchPlacement: String, CaseIterable, Identifiable {
     /// A black tab flush with the top edge, sized like the menu bar, that
@@ -41,7 +53,6 @@ final class AppPresencePreferences: ObservableObject {
     static let shared = AppPresencePreferences()
 
     private static let showsInDockKey = "showsInDock"
-    private static let launchesAtLoginKey = "launchesAtLogin"
     private static let appearsInScreenRecordingsKey = "appearsInScreenRecordings"
     private static let noNotchPlacementKey = "noNotchPlacement"
 
@@ -57,15 +68,13 @@ final class AppPresencePreferences: ObservableObject {
         }
     }
 
-    /// The app used to force-register itself as a login item on every launch
-    /// with no way to say no. This makes it a real preference; on by default
-    /// so existing installs keep the behavior they already have.
-    @Published var launchesAtLogin: Bool {
-        didSet {
-            guard launchesAtLogin != oldValue else { return }
-            UserDefaults.standard.set(launchesAtLogin, forKey: Self.launchesAtLoginKey)
-            applyLoginItemRegistration()
-        }
+    private let loginItemService: any LoginItemManaging
+    @Published private(set) var loginItemStatus: SMAppService.Status
+    @Published private(set) var loginItemError: String?
+
+    var launchesAtLogin: Bool { loginItemStatus == .enabled }
+    var loginItemSubtitle: String? {
+        loginItemError ?? (loginItemStatus == .requiresApproval ? "Enable in System Settings." : nil)
     }
 
     /// On by default, which is the behavior the app already had — the notch
@@ -98,14 +107,13 @@ final class AppPresencePreferences: ObservableObject {
 
     private var ambientWindows: [WeakWindowBox] = []
 
-    private init() {
+    init(loginItemService: any LoginItemManaging = SMAppService.mainApp) {
+        self.loginItemService = loginItemService
+        loginItemStatus = loginItemService.status
         let defaults = UserDefaults.standard
         showsInDock = defaults.object(forKey: Self.showsInDockKey) == nil
             ? true
             : defaults.bool(forKey: Self.showsInDockKey)
-        launchesAtLogin = defaults.object(forKey: Self.launchesAtLoginKey) == nil
-            ? true
-            : defaults.bool(forKey: Self.launchesAtLoginKey)
         noNotchPlacement = defaults.string(forKey: Self.noNotchPlacementKey)
             .flatMap(NoNotchPlacement.init(rawValue:)) ?? .fakeNotch
         appearsInScreenRecordings = defaults.object(forKey: Self.appearsInScreenRecordingsKey) == nil
@@ -116,7 +124,7 @@ final class AppPresencePreferences: ObservableObject {
     /// Called once on launch, after the notch surface exists.
     func applyOnLaunch() {
         applyActivationPolicy()
-        applyLoginItemRegistration()
+        refreshLoginItemStatus()
     }
 
     // MARK: Dock presence
@@ -141,17 +149,34 @@ final class AppPresencePreferences: ObservableObject {
 
     // MARK: Login item
 
-    private func applyLoginItemRegistration() {
-        let loginItemService = SMAppService.mainApp
+    func refreshLoginItemStatus() {
+        let status = loginItemService.status
+        guard status != loginItemStatus else { return }
+        loginItemStatus = status
+        loginItemError = nil
+    }
+
+    /// macOS owns the saved state. Register only after an explicit request.
+    func setLaunchesAtLogin(_ enabled: Bool) {
+        loginItemError = nil
+        defer {
+            refreshLoginItemStatus()
+            if enabled, loginItemStatus == .requiresApproval {
+                loginItemError = nil
+                loginItemService.openLoginItemsSettings()
+            }
+        }
         do {
-            if launchesAtLogin {
-                guard loginItemService.status != .enabled else { return }
+            switch (enabled, loginItemService.status) {
+            case (true, .enabled), (true, .requiresApproval), (false, .notRegistered), (false, .notFound):
+                break
+            case (true, _):
                 try loginItemService.register()
-            } else {
-                guard loginItemService.status == .enabled else { return }
+            case (false, _):
                 try loginItemService.unregister()
             }
         } catch {
+            loginItemError = "Couldn’t update Login Items."
             HeyMateLog.log("⚠️ HeyMate: Failed to update login item registration: \(error)")
         }
     }

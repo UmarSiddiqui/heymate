@@ -16,6 +16,7 @@ final class MateAgentServeConversationClient: VisionConversationClient {
     /// Set for a heartbeat session: the turn runs read-only in the runtime, and
     /// `read` reaches only this folder (the inner nil means no folder at all).
     var heartbeatReadRoot: String??
+    var toolsDisabled = false
     /// The mate whose remembered approvals apply to this chat's requests.
     var approvalRuleScope: MateApprovalRuleScope?
     var verifyReply:(@MainActor (String) -> String)?
@@ -50,6 +51,8 @@ final class MateAgentServeConversationClient: VisionConversationClient {
         Use the registered MCP tools whose names contain COMPOSIO_SEARCH_TOOLS to find each app's actions,
         then COMPOSIO_MULTI_EXECUTE_TOOL to execute them. Search results are capability discovery,
         not proof that an action ran or that an account is authenticated. Check execution results.
+        For requested reads and routine reversible changes, call the tool directly. HeyMate handles any
+        required approval through the tool. If a call is denied or expires, respect that outcome.
         Never report an app disconnected merely because you cannot find a tool. Distinguish enabled,
         tool delivery, authentication failure and action failure, using actual returned evidence.
         Earlier replies about unavailable integrations are stale; use this turn's tools.
@@ -338,7 +341,8 @@ final class MateAgentServeConversationClient: VisionConversationClient {
                         brain: preferredBrain, skills: enabledSkillNames,
                         workID: chainWorkID, isWorkContinuation: step.isContinuation,
                         allowsContinuation: step.allowsContinuation,
-                        heartbeatReadRoot: heartbeatReadRoot
+                        heartbeatReadRoot: heartbeatReadRoot,
+                        toolsDisabled: toolsDisabled
                     )
                 },
                 status: \.status, continues: \.continues,

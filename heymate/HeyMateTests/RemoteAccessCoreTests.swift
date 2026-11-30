@@ -463,6 +463,10 @@ struct RemoteAccessCoreTests {
             source: .proposal(title: "Draft the newsletter", whyNow: "It's Thursday.\nSecond line")), excludedNames: [])
         #expect(proposal == RemoteInboxEntry(id: id.uuidString, mate: "Writer Injected", kind: "proposal", title: "Draft the newsletter",
             detail: "It's Thursday. Second line", choices: [], actions: ["approve", "skip"], atMac: false, createdAt: at))
+        let recurring = RemotePayload.inboxEntry(RemoteInboxInput(id: id, mateName: "Writer", createdAt: at,
+            source: .proposal(title: "Draft the newsletter weekly", whyNow: "It repeats", requiresScheduleReview: true)), excludedNames: [])
+        #expect(recurring.actions == ["skip"])
+        #expect(recurring.atMac)
 
         let question = RemotePayload.inboxEntry(RemoteInboxInput(id: id, mateName: "Ops", createdAt: at,
             source: .question(prompt: "Which day?", choices: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"])), excludedNames: [])

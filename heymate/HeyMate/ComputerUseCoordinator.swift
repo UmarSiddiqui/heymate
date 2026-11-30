@@ -127,7 +127,8 @@ final class ComputerUseCoordinator: ObservableObject {
     /// short sentence describing what happened, suitable for speaking back
     /// or appending to the transcript. A refusal is instructions for the
     /// model: finish the other work, then emit a computer-use request.
-    func perform(_ action: ComputerUseAction, statedReason: String) async -> String {
+    func perform(_ action: ComputerUseAction, statedReason: String,
+                 validateTarget: (() -> Bool)? = nil, didExecute: (() -> Void)? = nil) async -> String {
         guard !Task.isCancelled else { return "This action was cancelled." }
         guard isEnabled else {
             return "Computer control is switched off. Turn it on in Settings if you want me to click things."
@@ -154,6 +155,7 @@ final class ComputerUseCoordinator: ObservableObject {
 
         do {
             try Task.checkCancellation()
+            guard validateTarget?() != false else { return "The target moved or is no longer visible. No action was taken." }
             let executor = executor
             let execution = Task { try await executor.execute(request, approval: approvalToken) }
             currentExecution = execution
@@ -164,6 +166,7 @@ final class ComputerUseCoordinator: ObservableObject {
                 execution.cancel()
             }
             lastOutcomeSummary = outcome.summary
+            didExecute?()
             if let payload = outcome.payload, !payload.isEmpty {
                 return "\(outcome.summary)\n\(payload)"
             }

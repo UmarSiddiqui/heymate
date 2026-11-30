@@ -8,12 +8,22 @@ import Foundation
 /// Push-to-talk explicitly shares the current screen. Typed conversation can
 /// skip pixels when the request does not need them.
 nonisolated enum TalkContextPolicy {
+    static func asksAboutActiveDocument(_ transcript: String) -> Bool {
+        let text = SpokenText.normalizedSpokenCommandText(SpokenText.normalizedCommandCandidate(from: transcript))
+        let document = #"\b(?:this|current|open|the whole|the entire|the rest of the)\s+(?:pdf|document|file|article|page|web ?page|report|spreadsheet)\b"#
+        let request = #"\b(?:summarize|summarise|read|explain|review|analy[sz]e|translate|compare|find|extract|outline|what|where|why|how|does|can|which|according to)\b"#
+        let refersToDocument = text.range(of: document, options: .regularExpression) != nil
+        let requestsReading = text.range(of: request, options: .regularExpression) != nil
+        let implicitSummary = text.range(of: #"\b(?:summari[sz]e|outline)\s+(?:this|what i(?:m| am) reading)\s*$"#, options: .regularExpression) != nil
+        return (refersToDocument && requestsReading) || implicitSummary
+    }
+
     static func shouldCaptureScreen(
         for transcript: String,
         hasSpatialSelection: Bool,
         isPushToTalk: Bool = false
     ) -> Bool {
-        if isPushToTalk || hasSpatialSelection { return true }
+        if isPushToTalk || hasSpatialSelection || asksAboutActiveDocument(transcript) { return true }
 
         let candidate = SpokenText.normalizedCommandCandidate(from: transcript)
         let normalized = SpokenText.normalizedSpokenCommandText(candidate)
@@ -25,13 +35,17 @@ nonisolated enum TalkContextPolicy {
         if VoiceRouter.isPerceptionQuestion(normalized) { return true }
         if asksToActOnScreen(transcript) { return true }
 
-        // "how do i export this" and "walk me through it" are asking to be
-        // shown, and showing needs the screen the buddy will point at.
-        let guidanceCue = #"^(?:how\s+(?:do|can|would|should)\s+i|where\s+(?:is|are|do\s+i|can\s+i)|wheres|show\s+me|walk\s+me\s+through|guide\s+me|teach\s+me|help\s+me\s+(?:find|get\s+to|set\s+up|use))\b"#
-        if normalized.range(of: guidanceCue, options: .regularExpression) != nil { return true }
+        if asksForGuidance(transcript) { return true }
 
         let explicitVisualCue = #"\b(?:screen|display|window|page|button|menu|icon|field|selected|highlighted|visible|cursor|point|click|press|scroll)\b"#
         return normalized.range(of: explicitVisualCue, options: .regularExpression) != nil
+    }
+
+    static func asksForGuidance(_ transcript: String) -> Bool {
+        let candidate = SpokenText.normalizedCommandCandidate(from: transcript)
+        let normalized = SpokenText.normalizedSpokenCommandText(candidate)
+        let cue = #"^(?:(?:can|could|would|will)\s+you\s+|please\s+)?(?:how\s+(?:(?:do|can|would|should)\s+i|to)|where\s+(?:is|are|(?:do|can)\s+i)|wheres|show\s+me|walk\s+me\s+through|guide\s+me|teach\s+me|help\s+me\s+(?:find|get\s+to|set\s+up|use))\b"#
+        return normalized.range(of: cue, options: .regularExpression) != nil
     }
 
     /// "Use the browser to …", "open chrome", "go to my inbox": the request

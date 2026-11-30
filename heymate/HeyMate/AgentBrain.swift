@@ -236,10 +236,3 @@ extension AgentBrain {
         }
     }
 }
-
-extension HeadlessExecutor {
-    /// The usage meter for this CLI's signed-in account.
-    var usageProvider: NotchUsageProvider? {
-        AgentBrain.allCases.first { $0.executor == self }?.usageProvider
-    }
-}

@@ -27,6 +27,19 @@ nonisolated struct ChatMessage: Codable, Equatable, Identifiable {
     /// Link presentation to a specific result without rewriting answer history.
     var taskRunID: UUID? = nil
     var taskResultKey: String? = nil
+    var followUpSuggestions: [String]? = nil
+    var drawing: ChatDrawing? = nil
+    var replyFollowUps: [ReplyFollowUps.Suggestion]? = nil
+    /// Links a confirmation to the current routine without duplicating scheduler state.
+    var routineIDs: [UUID]? = nil
+    var activeDocument: ActiveDocumentContext.Coverage? = nil
+    var savedModel: String? = nil
+
+    var hasSavedVisualAnswer: Bool { drawing != nil || savedModel != nil }
+
+    var followUpActions: [ReplyFollowUps.Suggestion] {
+        replyFollowUps ?? ReplyFollowUps.validated(followUpSuggestions ?? [])
+    }
 
     /// Replies saved before directives were stripped still carry them.
     var visibleText: String {
@@ -46,6 +59,36 @@ nonisolated struct ChatMessage: Codable, Equatable, Identifiable {
         let task = String(text[text.index(text.startIndex, offsetBy: prefix.count)..<boundary.lowerBound])
         return task.isEmpty ? nil : task
     }
+}
+
+/// A self-contained command block and the canvas proportions it was drawn on.
+nonisolated struct ChatDrawing: Codable, Equatable {
+    let source: String
+    let width: Double
+    let height: Double
+
+    init?(reply: String, canvas: CGSize) {
+        guard Self.validDimension(canvas.width), Self.validDimension(canvas.height),
+              let start = reply.range(of: ExplanationProgram.fence) else { return nil }
+        let tail = reply[start.upperBound...]
+        let body = tail[..<(tail.range(of: "```")?.lowerBound ?? tail.endIndex)]
+        guard body.utf8.count <= ExplanationProgram.maximumBytes else { return nil }
+        let source = ExplanationProgram.fence + body + "\n```"
+        guard let drawing = ExplanationProgram.compile(source, availableIDs: [:]), drawing.error == nil,
+              drawing.hasDrawingCommands else { return nil }
+        self.source = source
+        width = canvas.width
+        height = canvas.height
+    }
+
+    func compile() -> ExplanationProgram.Compiled? {
+        guard Self.validDimension(width), Self.validDimension(height),
+              let drawing = ExplanationProgram.compile(source, availableIDs: [:]),
+              drawing.closed, drawing.error == nil, drawing.hasDrawingCommands else { return nil }
+        return drawing
+    }
+
+    private static func validDimension(_ dimension: Double) -> Bool { (1...16_384).contains(dimension) }
 }
 
 nonisolated struct ChatSession: Codable, Equatable, Identifiable {

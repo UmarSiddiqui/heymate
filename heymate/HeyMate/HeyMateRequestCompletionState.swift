@@ -13,6 +13,7 @@ import os
 final class HeyMateRequestCompletionState: @unchecked Sendable {
     let id = UUID()
     private let didCompleteStorage = OSAllocatedUnfairLock(initialState: false)
+    @MainActor var savedRoutineIDs: [UUID] = []
 
     var didComplete: Bool {
         get { didCompleteStorage.withLock { $0 } }

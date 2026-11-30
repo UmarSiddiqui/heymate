@@ -34,6 +34,8 @@ nonisolated enum SkillOrigin: Equatable, Hashable, Codable {
     /// (Application Support/heymate/skills).
     case userSkillsFolder
 
+    case privateImport
+
     /// A skill in the user's personal Claude Code folder (`~/.claude/skills`).
     /// Written by the user for another agent, so HeyMate reads it but never
     /// writes to it.
@@ -57,6 +59,8 @@ nonisolated enum SkillOrigin: Equatable, Hashable, Codable {
             return "bundled"
         case .userSkillsFolder:
             return "user"
+        case .privateImport:
+            return "private-import"
         case .claudeCodeUserFolder:
             return "claude-user"
         case .claudeCodeProjectFolder(let projectRootPath):
@@ -73,6 +77,8 @@ nonisolated enum SkillOrigin: Equatable, Hashable, Codable {
             return "Built in"
         case .userSkillsFolder:
             return "Your folder"
+        case .privateImport:
+            return "Private import"
         case .claudeCodeUserFolder:
             return "Claude Code"
         case .claudeCodeProjectFolder(let projectRootPath):
@@ -89,6 +95,8 @@ nonisolated enum SkillOrigin: Equatable, Hashable, Codable {
             return .shippedWithApp
         case .userSkillsFolder, .claudeCodeUserFolder, .claudeCodeProjectFolder:
             return .authoredLocally
+        case .privateImport:
+            return .remoteUnverified
         case .remoteRegistry(let registryIdentifier):
             return registryIdentifier == AnthropicSkillRegistry.registryIdentifier
                 ? .remoteVerified
@@ -101,7 +109,7 @@ nonisolated enum SkillOrigin: Equatable, Hashable, Codable {
     /// user keeps for another tool remain strictly read-only.
     var isWritableByHeyMate: Bool {
         switch self {
-        case .bundledDefault, .userSkillsFolder, .remoteRegistry:
+        case .bundledDefault, .userSkillsFolder, .remoteRegistry, .privateImport:
             return true
         case .claudeCodeUserFolder, .claudeCodeProjectFolder:
             return false
@@ -167,7 +175,10 @@ nonisolated struct DiscoveredSkill: Equatable, Identifiable {
     }
 
     /// Unique across sources: two folders may both define `code-explainer`.
-    var identifier: String { "\(origin.identifierPrefix):\(skill.name)" }
+    var identifier: String {
+        let identity = origin == .privateImport ? fileURL.lastPathComponent : skill.name
+        return "\(origin.identifierPrefix):\(identity)"
+    }
     var id: String { identifier }
 
     var trustTier: SkillTrustTier { origin.trustTier }
@@ -339,7 +350,7 @@ nonisolated enum SkillActivationPolicy {
         switch origin {
         case .bundledDefault, .userSkillsFolder:
             return true
-        case .claudeCodeUserFolder, .claudeCodeProjectFolder, .remoteRegistry:
+        case .claudeCodeUserFolder, .claudeCodeProjectFolder, .remoteRegistry, .privateImport:
             return false
         }
     }

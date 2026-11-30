@@ -93,7 +93,8 @@ nonisolated struct NotchUsageWindow: Identifiable, Codable, Equatable, Sendable 
     var group: String? = nil
     var duration: TimeInterval? = nil
     var fraction: Double? { usedPercent.map { min(1, max(0, $0 / 100)) } }
-    func hasReset(at date: Date) -> Bool { resetsAt.map { $0 <= date } ?? false }
+    var reportedReset: Date? { NotchUsageResetText.validDate(resetsAt) }
+    func hasReset(at date: Date) -> Bool { reportedReset.map { $0 <= date } ?? false }
     func headline(remaining: Bool = false) -> String {
         let qualifier = fidelity == .derived ? "~" : ""
         if let percent = usedPercent {
@@ -102,28 +103,66 @@ nonisolated struct NotchUsageWindow: Identifiable, Codable, Equatable, Sendable 
         }
         return qualifier + (valueText ?? "Unavailable")
     }
-    func detail(remaining: Bool = false) -> String {
-        headline(remaining: remaining) + (usedPercent == nil ? "" : remaining ? " left" : " used")
+    func displayTitle(bundle: Bundle = .main) -> String {
+        let codexWindow = id.hasSuffix("primary_window") || id.hasSuffix("secondary_window")
+        let windowTitle = duration.flatMap { seconds in
+            codexWindow && (1...31_622_400).contains(seconds) ? NotchUsageParser.codexTitle(seconds, bundle: bundle) : nil
+        }
+        if let group, title.hasPrefix(group + " · ") {
+            let label = id.hasPrefix("review_") ? SetupLocalization.text(group, bundle: bundle) : group
+            let window = windowTitle
+                ?? SetupLocalization.text(String(title.dropFirst(group.count + 3)), bundle: bundle)
+            return SetupLocalization.format("%@ · %@", bundle: bundle, label, window)
+        }
+        return windowTitle ?? SetupLocalization.text(title, bundle: bundle)
+    }
+
+    func detail(remaining: Bool = false, bundle: Bundle = .main) -> String {
+        guard let usedPercent else {
+            return (fidelity == .derived ? "~" : "") + (valueText ?? SetupLocalization.text("Unavailable", bundle: bundle))
+        }
+        let halves = CNPercent.halves(for: usedPercent / 100)
+        let value = remaining ? halves.left : halves.used
+        let digits = value.drop(while: { $0 == "<" || $0 == ">" })
+        let amount = Double(digits).map {
+            ($0 / 100).formatted(.percent.grouping(.never).precision(.fractionLength(0...1))
+                .locale(SetupLocalization.locale(bundle: bundle)))
+        } ?? String(digits) + "%"
+        let prefix = (fidelity == .derived ? "~" : "") + value.prefix(value.count - digits.count)
+        return SetupLocalization.format(remaining ? "%@ left" : "%@ used", bundle: bundle, prefix + amount)
     }
 }
 
 /// Reset copy shared by the quota cards and their regression tests.
 nonisolated enum NotchUsageResetText {
-    static func label(_ reset: Date?, now: Date) -> String {
-        guard let reset else { return "Reset time unavailable" }
-        guard reset > now else { return "Reset passed · refresh needed" }
+    static func validDate(_ reset: Date?) -> Date? {
+        // Keep timestamps within the supported four-digit calendar range.
+        guard let reset, (0...253_402_300_799).contains(reset.timeIntervalSince1970) else { return nil }
+        return reset
+    }
+
+    static func timestamp(_ reset: Date, bundle: Bundle = .main) -> String {
+        reset.formatted(.dateTime.year().month(.abbreviated).day().hour().minute().timeZone(.specificName(.short))
+            .locale(SetupLocalization.locale(bundle: bundle)))
+    }
+
+    static func label(_ reset: Date?, now: Date, bundle: Bundle = .main) -> String {
+        guard let reset = validDate(reset) else { return SetupLocalization.text("Reset time unavailable", bundle: bundle) }
+        guard reset > now else { return SetupLocalization.text("Reset passed · refresh needed", bundle: bundle) }
         let seconds = reset.timeIntervalSince(now)
-        if seconds < 60 { return "Resets in <1m" }
+        if seconds < 60 { return SetupLocalization.text("Resets in <1m", bundle: bundle) }
         let minutes = Int(seconds / 60)
-        if minutes < 60 { return "Resets in \(minutes)m" }
+        if minutes < 60 { return SetupLocalization.format("Resets in %lldm", bundle: bundle, Int64(minutes)) }
         let hours = minutes / 60
         if hours < 48 {
             let remainder = minutes % 60
-            return remainder == 0 ? "Resets in \(hours)h" : "Resets in \(hours)h \(remainder)m"
+            return remainder == 0 ? SetupLocalization.format("Resets in %lldh", bundle: bundle, Int64(hours))
+                : SetupLocalization.format("Resets in %lldh %lldm", bundle: bundle, Int64(hours), Int64(remainder))
         }
         let days = hours / 24
         let remainder = hours % 24
-        return remainder == 0 ? "Resets in \(days)d" : "Resets in \(days)d \(remainder)h"
+        return remainder == 0 ? SetupLocalization.format("Resets in %lldd", bundle: bundle, Int64(days))
+            : SetupLocalization.format("Resets in %lldd %lldh", bundle: bundle, Int64(days), Int64(remainder))
     }
 }
 
@@ -132,8 +171,102 @@ nonisolated struct NotchUsageReading: Codable, Sendable {
     let fetchedAt: Date
     // Model names/details and session metadata stay memory-only.
     var runtimeDetails: [String] = []
+    var resetCreditsSummary: NotchUsageResetCredits? = nil
     private enum CodingKeys: String, CodingKey { case windows, fetchedAt }
-    func isStale(at date: Date) -> Bool { date.timeIntervalSince(fetchedAt) > 300 || windows.contains { $0.hasReset(at: date) } }
+    func isStale(at date: Date, for window: NotchUsageWindow? = nil) -> Bool {
+        date.timeIntervalSince(fetchedAt) > 300 || window?.hasReset(at: date) == true
+    }
+
+    var quotaResetDates: [Date] {
+        Set(windows.compactMap(\.reportedReset).filter { $0 > fetchedAt }).sorted()
+    }
+}
+
+nonisolated struct NotchUsageResetCredits: Equatable, Sendable {
+    let available: Int
+    let nextExpiration: Date?
+
+    nonisolated struct Observation: Equatable, Sendable {
+        let credits: NotchUsageResetCredits
+        let date: Date
+    }
+
+    static func current(detail: Observation?, summary: Observation?, now: Date) -> Self? {
+        // Prefer details on a tie, since they may include expiration dates.
+        let latest = if let detail, let summary {
+            detail.date >= summary.date ? detail : summary
+        } else {
+            detail ?? summary
+        }
+        guard let latest, (0...300).contains(now.timeIntervalSince(latest.date)),
+              latest.credits.nextExpiration.map({ $0 > now }) ?? true else { return nil }
+        return latest.credits
+    }
+
+    /// CodeNotch's Codex detail reads the account's reset-credit response.
+    /// A missing or unrecognized payload is distinct from a reported zero.
+    static func codex(from data: Data, now: Date = .now) -> Self? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return codex(object, now: now)
+    }
+
+    static func codexUsageSummary(from data: Data, now: Date = .now) -> Self? {
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let summary = object["rate_limit_reset_credits"] as? [String: Any] else { return nil }
+        return codex(summary, now: now)
+    }
+
+    static func claudeUsageSummary(from data: Data, now: Date = .now) -> Self? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let summary = root["cedar_ember"] as? [String: Any],
+              let eligible = boolean(summary["eligible"]),
+              let grants = summary["grants"] as? [Any] else { return nil }
+        if !eligible {
+            return summary["ineligible_reason"] as? String == "surface" ? nil : .init(available: 0, nextExpiration: nil)
+        }
+
+        var validGrant = false
+        var seen = Set<String>()
+        var count = 0
+        var nextExpiration: Date?
+        for grant in grants.compactMap({ $0 as? [String: Any] }) {
+            guard let id = grant["id"] as? String, !id.isEmpty,
+                  let number = grant["resets_left"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  let available = Int(exactly: number.doubleValue),
+                  let starts = NotchUsageParser.date(grant["starts_at"]),
+                  let ends = NotchUsageParser.date(grant["ends_at"]), starts < ends,
+                  let paused = boolean(grant["paused"]) else { continue }
+            validGrant = true
+            guard seen.insert(id).inserted, available > 0, !paused, starts <= now, ends > now else { continue }
+            let (total, overflow) = count.addingReportingOverflow(available)
+            guard !overflow else { return nil }
+            count = total
+            nextExpiration = min(nextExpiration ?? ends, ends)
+        }
+        guard grants.isEmpty || validGrant else { return nil }
+        return .init(available: count, nextExpiration: nextExpiration)
+    }
+
+    private static func boolean(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
+    private static func codex(_ object: [String: Any], now: Date) -> Self? {
+        let rawCredits = object["credits"] as? [[String: Any]]
+        let active = (rawCredits ?? []).filter { credit in
+            guard credit["status"] as? String == "available" else { return false }
+            return NotchUsageParser.date(credit["expires_at"]).map { $0 > now } ?? true
+        }
+        let reportedCount = (object["available_count"] as? NSNumber).flatMap { number -> Int? in
+            guard CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  let count = Int(exactly: number.doubleValue), count >= 0 else { return nil }
+            return count
+        }
+        guard let count = reportedCount ?? rawCredits.map({ _ in active.count }) else { return nil }
+        return Self(available: count, nextExpiration: count > 0
+            ? active.compactMap { NotchUsageParser.date($0["expires_at"]) }.min() : nil)
+    }
 }
 
 nonisolated enum NotchUsageFailure: Error {
@@ -143,13 +276,16 @@ nonisolated enum NotchUsageFailure: Error {
 
 /// Never substitutes zero for missing fields or a changed provider response.
 nonisolated enum NotchUsageParser {
-    static func parse(_ data: Data, provider: NotchUsageProvider) throws -> [NotchUsageWindow] {
+    static func parse(_ data: Data, provider: NotchUsageProvider, now: Date = .now) throws -> [NotchUsageWindow] {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw NotchUsageFailure.unavailable }
         var windows: [NotchUsageWindow] = []
-        func add(_ id: String, _ title: String, percent: Any?, reset: Any?) {
+        func add(_ id: String, _ title: String, percent: Any?, reset: Date?,
+                 duration: TimeInterval? = nil, group: String? = nil) {
             guard let number = percent as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
                   number.doubleValue.isFinite, (0...100_000).contains(number.doubleValue) else { return }
-            windows.append(NotchUsageWindow(id: id, title: title, usedPercent: number.doubleValue, resetsAt: date(reset)))
+            guard !windows.contains(where: { $0.id == id }) else { return }
+            windows.append(NotchUsageWindow(id: id, title: title, usedPercent: number.doubleValue,
+                                           resetsAt: reset, group: group, duration: duration))
         }
         if let spec = provider.spec {
             let found = try parseCustom(root, spec: spec)
@@ -157,45 +293,112 @@ nonisolated enum NotchUsageParser {
         }
         switch provider {
         case .codex:
-            let limits = root["rate_limit"] as? [String: Any] ?? [:]
-            for (id, fallback) in [("primary_window", "Session"), ("secondary_window", "Weekly")] {
-                if let window = limits[id] as? [String: Any] {
-                    // The plan decides what each window is (a 5h session, a week, a month),
-                    // so the title comes from the length Codex sent, as upstream labels it.
-                    let seconds = number(window["limit_window_seconds"]).flatMap { $0 > 0 && $0.isFinite ? $0 : nil }
-                    add(id, seconds.map(codexTitle) ?? fallback, percent: window["used_percent"], reset: window["reset_at"])
-                    if let seconds, let index = windows.indices.last, windows[index].id == id { windows[index].duration = seconds }
+            func resetDate(_ window: [String: Any]) -> Date? {
+                date(window["reset_at"]) ?? number(window["reset_after_seconds"]).flatMap {
+                    $0 > 0 ? NotchUsageResetText.validDate(now.addingTimeInterval($0)) : nil
                 }
+            }
+            func addWindows(_ value: Any?, prefix: String = "", group: String? = nil) {
+                guard let limits = value as? [String: Any] else { return }
+                for (id, fallback) in [("primary_window", "Session"), ("secondary_window", "Weekly")] {
+                    guard let window = limits[id] as? [String: Any] else { continue }
+                    let duration = number(window["limit_window_seconds"]).flatMap { (1...31_622_400).contains($0) ? $0 : nil }
+                    let title = [group, duration.map { codexTitle($0) } ?? fallback].compactMap { $0 }.joined(separator: " · ")
+                    add(prefix + id, title, percent: window["used_percent"],
+                        reset: resetDate(window), duration: duration, group: group)
+                }
+            }
+            addWindows(root["rate_limit"])
+            for extra in root["additional_rate_limits"] as? [[String: Any]] ?? [] {
+                func cleaned(_ key: String) -> String? {
+                    let text = (extra[key] as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    return text.isEmpty ? nil : text
+                }
+                let name = cleaned("limit_name")
+                let feature = cleaned("metered_feature")
+                let identifier = (feature ?? name)?.lowercased()
+                if name?.localizedCaseInsensitiveContains("spark") == true || identifier == "codex_bengalfox" {
+                    addWindows(extra["rate_limit"], prefix: "spark_", group: "Spark")
+                } else if let identifier, let label = name ?? feature {
+                    let title = String(label.replacingOccurrences(of: "_", with: " ").prefix(64))
+                    addWindows(extra["rate_limit"], prefix: "extra:\(identifier):", group: title)
+                }
+            }
+            addWindows(root["code_review_rate_limit"], prefix: "review_", group: "Code review")
+            if let spend = value(at: "spend_control.individual_limit", in: root) as? [String: Any],
+               let usedPercent = number(spend["used_percent"]) {
+                add("workspace_credits", "Workspace credits", percent: usedPercent, reset: resetDate(spend), group: "Workspace")
             }
         case .claude:
-            for (id, title) in [("five_hour", "5 hours"), ("seven_day", "Weekly"), ("seven_day_sonnet", "Sonnet weekly")] {
-                if let window = root[id] as? [String: Any] {
-                    add(id, title, percent: window["utilization"], reset: window["resets_at"])
+            let named: [(id: String, kind: String, title: String, model: String?, duration: TimeInterval)] = [
+                ("five_hour", "session", "5 hours", nil, 5 * 3600),
+                ("seven_day", "weekly_all", "Weekly", nil, 7 * 86_400),
+                ("seven_day_sonnet", "weekly_sonnet", "Sonnet weekly", "Sonnet", 7 * 86_400),
+                ("seven_day_opus", "weekly_opus", "Opus · Weekly", "Opus", 7 * 86_400),
+            ]
+            let limits = (root["limits"] as? [Any] ?? []).prefix(32)
+            for limit in limits.compactMap({ $0 as? [String: Any] }) {
+                guard let kind = limit["kind"] as? String, !kind.isEmpty, kind.utf8.count <= 64,
+                      kind.rangeOfCharacter(from: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-")).inverted) == nil else { continue }
+                let scopedModel = value(at: "scope.model", in: limit) as? [String: Any]
+                let name = claudeLimitLabel(scopedModel?["display_name"] as? String)
+                let reset = date(limit["resets_at"])
+                if let spec = named.first(where: { $0.kind == kind }) {
+                    let namedWindow = root[spec.id] as? [String: Any]
+                    add(spec.id, spec.title, percent: limit["percent"], reset: reset ?? date(namedWindow?["resets_at"]),
+                        duration: spec.duration, group: spec.model)
+                } else {
+                    let weekly = kind.hasPrefix("weekly_")
+                    let label = name ?? (weekly ? kind.dropFirst(7) : kind[...]).replacingOccurrences(of: "_", with: " ").capitalized
+                    guard !label.isEmpty else { continue }
+                    let scopeID = claudeLimitLabel(scopedModel?["id"] as? String) ?? label
+                    let title = weekly ? "\(label) · Weekly" : label
+                    add("claude:\(kind):\(scopeID)", title, percent: limit["percent"], reset: reset,
+                        duration: weekly ? 7 * 86_400 : nil, group: label)
                 }
             }
+            for spec in named {
+                let (id, _, title, model, duration) = spec
+                if let window = root[id] as? [String: Any] {
+                    add(id, title, percent: window["utilization"], reset: date(window["resets_at"]), duration: duration, group: model)
+                }
+            }
+            let core = ["five_hour": 0, "seven_day": 1]
+            windows.sort { (core[$0.id] ?? 2, $0.title, $0.id) < (core[$1.id] ?? 2, $1.title, $1.id) }
         case .cursor:
             let usage = root["individualUsage"] as? [String: Any] ?? [:]
             let plan = usage["plan"] as? [String: Any] ?? [:]
-            add("auto", "Auto", percent: plan["autoPercentUsed"], reset: root["billingCycleEnd"])
-            add("api", "API", percent: plan["apiPercentUsed"], reset: root["billingCycleEnd"])
+            let reset = date(root["billingCycleEnd"])
+            add("auto", "Auto", percent: plan["autoPercentUsed"], reset: reset)
+            add("api", "API", percent: plan["apiPercentUsed"], reset: reset)
             if windows.isEmpty, let overall = usage["overall"] as? [String: Any],
                let used = overall["used"] as? Double, let limit = overall["limit"] as? Double, limit > 0 {
-                add("included", "Included", percent: used / limit * 100, reset: root["billingCycleEnd"])
+                add("included", "Included", percent: used / limit * 100, reset: reset)
             }
         default: throw NotchUsageFailure.unavailable
         }
         guard !windows.isEmpty else { throw NotchUsageFailure.unavailable }
         return windows
     }
+    private static func claudeLimitLabel(_ text: String?) -> String? {
+        guard let text else { return nil }
+        let label = String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(64))
+        return label.isEmpty ? nil : label
+    }
+
     /// Upstream `CodexUsage.label(windowSeconds:)`, in HeyMate's short titles.
-    static func codexTitle(_ seconds: Double) -> String {
+    static func codexTitle(_ seconds: Double, bundle: Bundle? = nil) -> String {
         let minutes = seconds / 60
-        if minutes < 60 { return "\(Int(minutes))m" }
-        if minutes < 60 * 24 { return "\(Int(minutes / 60)) hours" }
+        func title(_ format: String, _ value: Int) -> String {
+            if let bundle { return SetupLocalization.format(format, bundle: bundle, Int64(value)) }
+            return String(format: format, Int64(value))
+        }
+        if minutes < 60 { return title("%lldm", Int(minutes)) }
+        if minutes < 60 * 24 { return title("%lld hours", Int(minutes / 60)) }
         switch Int((minutes / (60 * 24)).rounded()) {
-        case 7: return "Weekly"
-        case 30: return "Monthly"
-        case let days: return "\(days) days"
+        case 7: return bundle.map { SetupLocalization.text("Weekly", bundle: $0) } ?? "Weekly"
+        case 30: return bundle.map { SetupLocalization.text("Monthly", bundle: $0) } ?? "Monthly"
+        case let days: return title("%lld days", days)
         }
     }
     static func value(at path: String, in root: Any) -> Any? {
@@ -222,13 +425,15 @@ nonisolated enum NotchUsageParser {
         return [NotchUsageWindow(id: "usage", title: "Usage", usedPercent: percent, resetsAt: reset)]
     }
     static func date(_ value: Any?) -> Date? {
-        if let epoch = value as? Double, epoch.isFinite, epoch > 0 {
-            return Date(timeIntervalSince1970: epoch > 1e11 ? epoch / 1000 : epoch)
+        if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+            let epoch = number.doubleValue
+            guard epoch > 0 else { return nil }
+            return NotchUsageResetText.validDate(Date(timeIntervalSince1970: epoch > 1e11 ? epoch / 1000 : epoch))
         }
         guard let text = value as? String else { return nil }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text)
+        return NotchUsageResetText.validDate(formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text))
     }
 }
 
@@ -251,24 +456,23 @@ final class NotchUsageStore: ObservableObject {
     var providers: [NotchUsageProvider] {
         CNProviderOrder.arrange(NotchUsageProvider.allCases + customProviders.map { NotchUsageProvider(rawValue: $0.id) }, by: providerOrder, id: \.rawValue)
     }
-    /// Set by the app to the usage providers of the selected brain and every
-    /// signed-in brain account. When set, Usage shows and polls only those;
-    /// nil (tests, previews) keeps every connected provider.
-    @Published var brainFocus: Set<NotchUsageProvider>? = nil {
-        didSet { if brainFocus != oldValue, timer != nil { refresh() } }
-    }
-    var displayedProviders: [NotchUsageProvider] {
-        let connected = providers.filter { provider in enabled.contains(provider) && (brainFocus?.contains(provider) ?? true) }
-        guard ringOrder == .remaining else { return connected }
-        return connected.enumerated().sorted {
-            let left = headline($0.element)?.usedPercent
-            let right = headline($1.element)?.usedPercent
+    var displayedProviders: [NotchUsageProvider] { displayedProviders(at: .now) }
+    func displayedProviders(at date: Date) -> [NotchUsageProvider] {
+        let configured = providers.filter { enabled.contains($0) }
+        guard ringOrder == .remaining else { return configured }
+        func currentUsed(_ provider: NotchUsageProvider) -> Double? {
+            guard let window = headline(provider), !quotaIsStale(window, for: provider, at: date) else { return nil }
+            return window.usedPercent
+        }
+        return configured.enumerated().sorted {
+            let left = currentUsed($0.element)
+            let right = currentUsed($1.element)
             // Upstream ProviderOrder tiers: usable, shut with room, spent,
             // then unknown/count-only. Manual order breaks ties.
             @MainActor func tier(_ provider: NotchUsageProvider, _ used: Double?) -> Int {
-                guard let used else { return 3 }
-                if used >= 100 { return 2 }
-                return isBlocked(provider) ? 1 : 0
+                if let used, used >= 100 { return 2 }
+                if isBlocked(provider, at: date) { return 1 }
+                return used == nil ? 3 : 0
             }
             let leftTier = tier($0.element, left), rightTier = tier($1.element, right)
             if leftTier != rightTier { return leftTier < rightTier }
@@ -279,12 +483,16 @@ final class NotchUsageStore: ObservableObject {
     /// Connected custom sources stay beside existing accounts; adding opt-in
     /// providers must not bury them behind nine disconnected placeholders.
     var overviewProviders: [NotchUsageProvider] { displayedProviders + providers.filter { !enabled.contains($0) } }
-    var idleProviders: [NotchUsageProvider] { showsIdleUsage ? displayedProviders.filter { !hiddenIdleProviders.contains($0.rawValue) } : [] }
+    var idleProviders: [NotchUsageProvider] { idleProviders(at: .now) }
+    func idleProviders(at date: Date) -> [NotchUsageProvider] {
+        showsIdleUsage ? displayedProviders(at: date).filter { !hiddenIdleProviders.contains($0.rawValue) } : []
+    }
     @Published private(set) var hiddenIdleProviders: Set<String> = []
     @Published var showsIdleUsage = true { didSet { defaults.set(showsIdleUsage, forKey: "heymate.notch.showsIdleUsage") } }
     @Published var showsRemaining = false { didSet { defaults.set(showsRemaining, forKey: "heymate.notch.showsRemaining") } }
     @Published var showsWeeklyRing = false { didSet { defaults.set(showsWeeklyRing, forKey: "heymate.notch.showsWeeklyRing") } }
-    @Published var reducesMotion = false { didSet { defaults.set(reducesMotion, forKey: "heymate.notch.reducesMotion") } }
+    nonisolated static let reduceMotionKey = "heymate.notch.reducesMotion"
+    @Published var reducesMotion = false { didSet { defaults.set(reducesMotion, forKey: Self.reduceMotionKey) } }
     @Published var ringOrder: NotchRingOrder = .manual { didSet { defaults.set(ringOrder.rawValue, forKey: "heymate.notch.ringOrder") } }
     @Published private(set) var providerOrder: [String] = []
     @Published private(set) var sessions: [NotchUsageProvider: [CNAgentSession]] = [:]
@@ -295,6 +503,8 @@ final class NotchUsageStore: ObservableObject {
     @Published private(set) var refreshing: Set<NotchUsageProvider> = []
     private var tasks: [NotchUsageProvider: Task<Void, Never>] = [:]
     private var generations: [NotchUsageProvider: UUID] = [:]
+    private var attemptedQuotaResets: [NotchUsageProvider: Date] = [:]
+    private var queuedQuotaResets: [NotchUsageProvider: Set<Date>] = [:]
     private var timer: Timer?
     private let defaults: UserDefaults
     private let client: URLSession
@@ -316,7 +526,7 @@ final class NotchUsageStore: ObservableObject {
         showsIdleUsage = defaults.object(forKey: "heymate.notch.showsIdleUsage") as? Bool ?? true
         showsRemaining = defaults.bool(forKey: "heymate.notch.showsRemaining")
         showsWeeklyRing = defaults.bool(forKey: "heymate.notch.showsWeeklyRing")
-        reducesMotion = defaults.bool(forKey: "heymate.notch.reducesMotion")
+        reducesMotion = defaults.bool(forKey: Self.reduceMotionKey)
         ringOrder = NotchRingOrder(rawValue: defaults.string(forKey: "heymate.notch.ringOrder") ?? "") ?? .manual
         hiddenIdleProviders = Set(defaults.stringArray(forKey: "heymate.notch.hiddenIdleProviders") ?? [])
         providerOrder = defaults.stringArray(forKey: "heymate.notch.providerOrder") ?? []
@@ -349,16 +559,20 @@ final class NotchUsageStore: ObservableObject {
         activityTask?.cancel(); activityTask = nil
         activityGeneration = UUID(); sessions.removeAll()
         tasks.values.forEach { $0.cancel() }; tasks.removeAll(); generations.removeAll(); refreshing.removeAll()
+        queuedQuotaResets.removeAll()
     }
     func setIdleVisible(_ visible: Bool, provider: NotchUsageProvider) {
         if visible { hiddenIdleProviders.remove(provider.rawValue) } else { hiddenIdleProviders.insert(provider.rawValue) }
         defaults.set(Array(hiddenIdleProviders), forKey: "heymate.notch.hiddenIdleProviders")
     }
     func headline(_ provider: NotchUsageProvider) -> NotchUsageWindow? {
+        let windows = readings[provider]?.windows ?? []
+        if provider == .claude {
+            return windows.first { $0.id == "five_hour" } ?? windows.first { $0.id == "seven_day" }
+        }
         let preferred: String?
         switch provider {
         case .codex: preferred = "primary_window"
-        case .claude: preferred = "five_hour"
         case .cursor: preferred = "auto"
         case .kimi, .opencode: preferred = "rolling"
         case .copilot: preferred = "premium_interactions"
@@ -366,11 +580,13 @@ final class NotchUsageStore: ObservableObject {
         case .grok: preferred = "credits"
         default: preferred = nil
         }
-        let windows = readings[provider]?.windows ?? []
         return preferred.flatMap { id in windows.first { $0.id == id } } ?? windows.first
     }
     func weeklyQuota(_ provider: NotchUsageProvider) -> NotchUsageWindow? {
         let head = headline(provider)
+        if provider == .claude {
+            return head?.id == "five_hour" ? readings[provider]?.windows.first { $0.id == "seven_day" } : nil
+        }
         return readings[provider]?.windows.first {
             $0.id != head?.id && $0.group == head?.group
                 && ($0.id.lowercased().contains("week") || $0.id == "secondary_window" || $0.id == "seven_day" || ($0.duration ?? 0) >= 6 * 86400)
@@ -379,8 +595,13 @@ final class NotchUsageStore: ObservableObject {
     func weeklyWindow(_ provider: NotchUsageProvider) -> NotchUsageWindow? {
         showsWeeklyRing ? weeklyQuota(provider) : nil
     }
-    func isBlocked(_ provider: NotchUsageProvider) -> Bool {
-        (headline(provider)?.usedPercent ?? 0) >= 100 || (weeklyQuota(provider)?.usedPercent ?? 0) >= 100
+    func quotaIsStale(_ window: NotchUsageWindow?, for provider: NotchUsageProvider, at date: Date) -> Bool {
+        status[provider] != nil || readings[provider]?.isStale(at: date, for: window) == true
+    }
+    func isBlocked(_ provider: NotchUsageProvider, at date: Date = .now) -> Bool {
+        [headline(provider), weeklyQuota(provider)].compactMap { $0 }.contains { window in
+            (window.usedPercent ?? 0) >= 100 && !quotaIsStale(window, for: provider, at: date)
+        }
     }
     func moveProvider(_ provider: NotchUsageProvider, offset: Int) {
         var order = providers.map(\.rawValue)
@@ -415,6 +636,8 @@ final class NotchUsageStore: ObservableObject {
             tasks.removeValue(forKey: provider)?.cancel()
             refreshing.remove(provider)
             readings.removeValue(forKey: provider)
+            attemptedQuotaResets.removeValue(forKey: provider)
+            queuedQuotaResets.removeValue(forKey: provider)
             status.removeValue(forKey: provider)
             sessions.removeValue(forKey: provider)
             defaults.removeObject(forKey: "heymate.notch.usage.\(provider.rawValue)")
@@ -445,14 +668,30 @@ final class NotchUsageStore: ObservableObject {
     private func persistCustom() {
         if let data = try? JSONEncoder().encode(customProviders) { defaults.set(data, forKey: Self.customKey) }
     }
-    /// Timer refresh: only what Usage shows, and Claude's CLI no more than once per interval.
+    /// Refresh enabled usage sources. Limit Claude's CLI to once per interval.
     func refresh() {
-        for provider in brainFocus == nil ? Array(enabled) : displayedProviders {
+        for provider in enabled {
             if provider == .claude, claudeCLIReading != nil, status[provider] == nil,
                let fetched = readings[provider]?.fetchedAt, Date().timeIntervalSince(fetched) < Self.claudeCLIInterval { continue }
             refresh(provider)
         }
     }
+
+    /// One automatic attempt for a just-elapsed threshold, even if multiple
+    /// quota rows share it or the provider repeats the old timestamp.
+    func refreshAfterQuotaReset(_ provider: NotchUsageProvider, now: Date = .now) {
+        guard enabled.contains(provider),
+              let reset = readings[provider]?.quotaResetDates.last(where: { $0 <= now }),
+              now.timeIntervalSince(reset) <= 30,
+              reset > (attemptedQuotaResets[provider] ?? .distantPast) else { return }
+        attemptedQuotaResets[provider] = reset
+        if tasks[provider] != nil {
+            queuedQuotaResets[provider, default: []].insert(reset)
+            return
+        }
+        refresh(provider)
+    }
+
     func refresh(_ provider: NotchUsageProvider, interactive: Bool = false) {
         guard enabled.contains(provider), tasks[provider] == nil else { return }
         let retryKey = "heymate.notch.usageRetry.\(provider.rawValue)"
@@ -461,7 +700,7 @@ final class NotchUsageStore: ObservableObject {
         // The CLI does not share the endpoint's backoff, so Claude still reads.
         let claudeCLI = provider == .claude ? claudeCLIReading : nil
         if endpointHeld && claudeCLI == nil {
-            status[provider] = "Rate limited — waiting to retry"
+            status[provider] = SetupLocalization.text("Rate limited — waiting to retry")
             return
         }
         let generation = UUID()
@@ -473,6 +712,13 @@ final class NotchUsageStore: ObservableObject {
                 if self.generations[provider] == generation {
                     self.tasks[provider] = nil
                     self.refreshing.remove(provider)
+                    // A read started before the reset may still return the old window.
+                    if let queued = self.queuedQuotaResets.removeValue(forKey: provider),
+                       self.readings[provider]?.windows.contains(where: { window in
+                           window.reportedReset.map(queued.contains) == true
+                       }) == true {
+                        self.refresh(provider)
+                    }
                 }
             }
             do {
@@ -499,18 +745,18 @@ final class NotchUsageStore: ObservableObject {
                 case NotchUsageFailure.signIn, CNUsageProviderError.needsAuth:
                     self.readings[provider] = nil
                     self.defaults.removeObject(forKey: "heymate.notch.usage.\(provider.rawValue)")
-                    self.status[provider] = "Sign in to \(provider.name)"
-                case NotchUsageFailure.keychainAccess: self.status[provider] = "Allow Keychain access to read usage"
+                    self.status[provider] = SetupLocalization.format("Sign in to %@", bundle: .main, provider.name)
+                case NotchUsageFailure.keychainAccess: self.status[provider] = SetupLocalization.text("Allow Keychain access to read usage")
                 case NotchUsageFailure.expired, CNUsageProviderError.credentialExpired:
-                    self.status[provider] = "Session expired — open \(provider.name) to renew"
+                    self.status[provider] = SetupLocalization.format("Session expired — open %@ to renew", bundle: .main, provider.name)
                 case NotchUsageFailure.scanLimit:
-                    self.status[provider] = "Local history exceeds scan limits — reading unavailable"
+                    self.status[provider] = SetupLocalization.text("Local history exceeds scan limits — reading unavailable")
                 case NotchUsageFailure.guidance(let message), CNUsageProviderError.nothingMetered(let message):
                     self.status[provider] = message
                 case NotchUsageFailure.rateLimited(let delay), CNUsageProviderError.rateLimited(let delay):
                     self.defaults.set(Date().addingTimeInterval(max(120, delay)).timeIntervalSince1970, forKey: retryKey)
-                    self.status[provider] = "Rate limited — waiting to retry"
-                default: self.status[provider] = "Usage unavailable"
+                    self.status[provider] = SetupLocalization.text("Rate limited — waiting to retry")
+                default: self.status[provider] = SetupLocalization.text("Usage unavailable")
                 }
             }
         }
@@ -520,7 +766,30 @@ final class NotchUsageStore: ObservableObject {
         if provider.capability != nil { return try await NotchCodenotchReader.fetch(provider, client: client) }
         let request = try CNReadBudget.scan { try Self.request(provider, interactive: interactive) }
         let data = try await NotchCodenotchReader.response(request, client: client)
-        return NotchUsageReading(windows: try NotchUsageParser.parse(data, provider: provider), fetchedAt: Date())
+        let now = Date()
+        let credits: NotchUsageResetCredits? = switch provider {
+        case .codex: NotchUsageResetCredits.codexUsageSummary(from: data, now: now)
+        case .claude: NotchUsageResetCredits.claudeUsageSummary(from: data, now: now)
+        default: nil
+        }
+        return NotchUsageReading(windows: try NotchUsageParser.parse(data, provider: provider, now: now), fetchedAt: now,
+                                 resetCreditsSummary: credits)
+    }
+
+    func codexResetCredits() async -> NotchUsageResetCredits? {
+        guard enabled.contains(.codex), !HeyMateDataDirectory.isHostingTests else { return nil }
+        let client = client
+        let worker = Task.detached(priority: .utility) {
+            guard var request = try? CNReadBudget.scan({ try Self.request(.codex, interactive: false) }) else {
+                return nil as NotchUsageResetCredits?
+            }
+            request.url = URL(string: "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")
+            request.setValue("codex-1", forHTTPHeaderField: "OpenAI-Beta")
+            guard let data = try? await NotchCodenotchReader.response(request, client: client) else { return nil }
+            return NotchUsageResetCredits.codex(from: data)
+        }
+        let credits = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
+        return !Task.isCancelled && enabled.contains(.codex) ? credits : nil
     }
 
     nonisolated private static func request(_ provider: NotchUsageProvider, interactive: Bool) throws -> URLRequest {
@@ -565,7 +834,7 @@ final class NotchUsageStore: ObservableObject {
             guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let oauth = root["claudeAiOauth"] as? [String: Any],
                   let token = oauth["accessToken"] as? String, !token.isEmpty else { throw NotchUsageFailure.signIn }
-            request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
+            request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage?cedar_ember=1")!)
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
         case .cursor:
