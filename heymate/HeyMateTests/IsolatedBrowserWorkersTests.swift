@@ -27,7 +27,11 @@ struct IsolatedBrowserWorkersTests {
             active += 1; maximumActive = max(maximumActive, active)
             defer { active -= 1 }
             if tool == "browser_navigate" { onNavigate?() }
-            try await Task.sleep(for: delay)
+            do { try await Task.sleep(for: delay) }
+            catch {
+                if tool == "get_window_state" { stop() }
+                throw error
+            }
             guard !stopped else { throw CancellationError() }
             if failure { throw CuaDriverClientError.toolFailed("synthetic refusal") }
             if tool == "get_browser_state" {
@@ -275,13 +279,19 @@ struct IsolatedBrowserWorkersTests {
         try #require(!opened.isError)
         let pageID = try #require(pool.captureHandoffPage(for: mate, scope: scope))
 
+        driver.delay = .milliseconds(100)
+        let preview = Task { await pool.liveImage(for: mate) }
+        while driver.active == 0 { await Task.yield() }
         let handoff = Task { await pool.takeOver(for: mate, pageID: pageID) }
         try await Task.sleep(for: .milliseconds(60))
         #expect(!shown)
         #expect(pool.control(for: mate) == .mate)
+        preview.cancel()
         pool.finishTurn(owner: owner, scope: scope.uuidString, cancelled: false)
 
         #expect(await handoff.value == nil)
+        #expect(await preview.value == nil)
+        #expect(!driver.stopped)
         #expect(shown)
         #expect(pool.control(for: mate, pageID: pageID) == .person)
     }

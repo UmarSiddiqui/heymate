@@ -65,7 +65,8 @@ final class IsolatedBrowserWorkers: ObservableObject {
         var expiry: Task<Void, Never>?
         var activity = UUID()
         var controlEpoch = UUID()
-        var ioInProgress = false
+        var activeIOCount = 0
+        var ioInProgress: Bool { activeIOCount > 0 }
         var lastUsed: UInt64 = DispatchTime.now().uptimeNanoseconds
         var windowID: Int?
         var pageObservation: (id: UUID, scope: String, url: String)?
@@ -391,8 +392,8 @@ final class IsolatedBrowserWorkers: ObservableObject {
     }
 
     private func withBrowserIO<T>(_ worker: Worker, _ action: () async throws -> T) async rethrows -> T {
-        worker.ioInProgress = true
-        defer { worker.ioInProgress = false }
+        worker.activeIOCount += 1
+        defer { worker.activeIOCount -= 1 }
         return try await action()
     }
 
@@ -625,7 +626,8 @@ final class IsolatedBrowserWorkers: ObservableObject {
     /// capture. Nil during takeover, before the browser is ready, while it is
     /// mid-step, or when the capture fails. The file is deleted after reading.
     func liveImage(for mateID: UUID) async -> Data? {
-        guard control(for: mateID) == .mate, let worker = liveWorker(for: mateID), worker.valid, worker.ready,
+        guard !Task.isCancelled, control(for: mateID) == .mate,
+              let worker = liveWorker(for: mateID), worker.valid, worker.ready,
               !worker.ioInProgress, let pid = worker.pid, let windowID = worker.windowID else { return nil }
         let folder = HeyMateDataDirectory.url.appendingPathComponent("browser-live", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -633,12 +635,18 @@ final class IsolatedBrowserWorkers: ObservableObject {
         defer { try? FileManager.default.removeItem(at: file) }
         let epoch = worker.controlEpoch
         do {
-            _ = try await worker.transport.call("get_window_state", [
-                "pid": Int(pid), "window_id": windowID, "include_accessibility_tree": false,
-                "include_screenshot": true, "screenshot_out_file": file.path
-            ])
+            // View refreshes cancel when work finishes or control changes.
+            // Let the capture drain without cancelling the shared transport.
+            try await withBrowserIO(worker) {
+                try await Task { @MainActor in
+                    _ = try await worker.transport.call("get_window_state", [
+                        "pid": Int(pid), "window_id": windowID, "include_accessibility_tree": false,
+                        "include_screenshot": true, "screenshot_out_file": file.path
+                    ])
+                }.value
+            }
         } catch { return nil }
-        guard worker.valid, worker.controlEpoch == epoch, control(for: mateID) == .mate else { return nil }
+        guard !Task.isCancelled, worker.valid, worker.controlEpoch == epoch, control(for: mateID) == .mate else { return nil }
         return try? Data(contentsOf: file)
     }
 
