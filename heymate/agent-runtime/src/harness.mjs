@@ -377,13 +377,15 @@ export class HeyMateHarness {
       // when its instructions, tool set, per-chat brain, or skill scope change.
       // A heartbeat turn sees reads only (heartbeat.mjs), on a session built for it.
       const heartbeat = state.heartbeat ?? null;
-      const tools = heartbeat ? heartbeatTools(await this.tools(state)) : await this.tools(state);
-      const key = JSON.stringify([system, tools.map(tool => tool.name), brain ?? null, skills ?? null, heartbeat]);
+      const toolsDisabled = state.toolsDisabled === true;
+      const available = toolsDisabled ? [] : await this.tools(state);
+      const tools = heartbeat ? heartbeatTools(available) : available;
+      const key = JSON.stringify([system, tools.map(tool => tool.name), brain ?? null, skills ?? null, heartbeat, toolsDisabled]);
       if (!state.session || state.sessionKey !== key) {
         state.session?.dispose(); state.session = null;
         state.session = await this.createSession({ home: this.home, record: state.record, access: this.access,
           tools, system, seed, brainOverride: brain, skillNames: skills, modelSpeeds: this.modelSpeeds ?? {},
-          heartbeat, ...(heartbeat ? { limits: heartbeatLimits } : {}),
+          heartbeat, toolsDisabled, ...(heartbeat ? { limits: heartbeatLimits } : {}),
           approve: (name, args, signal) => this.approve(state, name, args, signal),
           sideEffect: (name, args, id, run, beforeRun) => this.sideEffect(state, name, args, id, run, beforeRun),
           previewNote: call => this.previewNote(state, call), effectsNote: () => this.effectsNote(state), stats: stats => this.logStats(state, stats),
@@ -579,11 +581,12 @@ export class HeyMateHarness {
         throw new Error('Invalid session skills.');
       }
       if (p.allow_continuation !== undefined && typeof p.allow_continuation !== 'boolean') throw new Error('Invalid continuation flag.');
+      if (p.tools_disabled !== undefined && typeof p.tools_disabled !== 'boolean') throw new Error('Invalid tool setting.');
       const heartbeat = heartbeatOptions(p.heartbeat);
       state.running = true; state.cancelled = false;
       state.heartbeat = heartbeat;
-      // A heartbeat is one bounded turn: it never continues into another.
-      state.allowContinuation = !heartbeat && p.allow_continuation === true;
+      state.toolsDisabled = p.tools_disabled === true;
+      state.allowContinuation = !heartbeat && !state.toolsDisabled && p.allow_continuation === true;
       const rowID = state.record.rows.length + 1;
       state.record.rows.push({ id: rowID, role: 'user', content: p.text }); state.record.pending = true;
       state.record.activeTurnID = randomUUID();

@@ -45,6 +45,10 @@ nonisolated enum PushToTalkShortcut {
             }
         }
 
+        var usesVoiceOverModifiers: Bool {
+            modifiers.isSuperset(of: [.control, .option])
+        }
+
         /// The modifiers that must be down for the chord.
         fileprivate var modifiers: NSEvent.ModifierFlags {
             switch self {

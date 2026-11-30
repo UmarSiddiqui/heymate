@@ -44,6 +44,7 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
     /// What the app's activation policy was before we made the window
     /// visible, so closing restores exactly that rather than assuming.
     private var activationPolicyBeforeShowing: NSApplication.ActivationPolicy?
+    private var section: DesktopSection = .chat
 
     init(companionManager: CompanionManager) {
         self.companionManager = companionManager
@@ -51,6 +52,10 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
     }
 
     var isVisible: Bool { window?.isVisible == true }
+
+    var isShowingDetachedChat: Bool {
+        isVisible && window?.isMiniaturized == false && !(window is AttachedDesktopPanel) && section == .chat
+    }
 
     /// True while the panel hanging from the notch is on screen.
     var isAttachedPanelVisible: Bool { (window as? AttachedDesktopPanel)?.isVisible == true }
@@ -66,6 +71,7 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
 
     func show(initialSection: DesktopSection = .chat) {
         guard let companionManager else { return }
+        section = initialSection.landingSection
 
         if window == nil {
             window = DesktopWindowPlacement.isAttached
@@ -101,6 +107,7 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        companionManager.desktopChatVisibilityChanged()
     }
 
     /// Moves the window between hanging from the notch and floating free,
@@ -132,7 +139,11 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
     ) -> NSWindow {
         let rootView = DesktopRootView(
             companionManager: companionManager,
-            initialSection: initialSection
+            initialSection: initialSection,
+            onSectionChange: { [weak self] section in
+                self?.section = section
+                self?.companionManager?.desktopChatVisibilityChanged()
+            }
         )
 
         let newWindow = NSWindow(
@@ -351,6 +362,9 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         // new window closes, not now. Restoring here would deactivate the
         // app mid-switch and fold the new attached panel straight away.
         if isSwitchingPlacement { return }
+        DispatchQueue.main.async { [weak self] in
+            self?.companionManager?.desktopChatVisibilityChanged()
+        }
         // An attached panel never changed the policy unless it replaced a
         // detached window, in which case the remembered policy is restored.
         if notification.object is AttachedDesktopPanel, activationPolicyBeforeShowing == nil { return }
@@ -368,6 +382,14 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         DispatchQueue.main.async {
             NSApp.setActivationPolicy(restoredPolicy)
         }
+    }
+
+    func windowDidMiniaturize(_ notification: Notification) {
+        companionManager?.desktopChatVisibilityChanged()
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        companionManager?.desktopChatVisibilityChanged()
     }
 }
 

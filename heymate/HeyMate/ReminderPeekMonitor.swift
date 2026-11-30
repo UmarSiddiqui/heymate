@@ -150,7 +150,7 @@ final class ReminderPeekMonitor: ObservableObject {
         }
     }
 
-    private nonisolated static func snapshot(_ reminder: EKReminder) -> DueReminder? {
+    nonisolated static func snapshot(_ reminder: EKReminder) -> DueReminder? {
         guard !reminder.isCompleted,
               let title = reminder.title?.trimmingCharacters(in: .whitespacesAndNewlines),
               !title.isEmpty,

@@ -99,6 +99,16 @@ struct SettingsVoicePane: View {
                 .disabled(true)
             }
             SettingsDivider()
+            SettingsRow(SettingsItem.dictationLanguage.title,
+                subtitle: dictationLanguageSubtitle, item: .dictationLanguage) {
+                DSMenuPicker(accessibilityTitle: SettingsItem.dictationLanguage.title,
+                    selection: Binding(get: { companionManager.selectedDictationLanguage },
+                                       set: { companionManager.setDictationLanguage($0) }),
+                    options: dictationLanguageOptions,
+                    placeholder: DictationLanguage.title(for: companionManager.selectedDictationLanguage))
+                    .disabled(companionManager.voiceDictation.isDictationInProgress || companionManager.voiceState != .idle)
+            }
+            SettingsDivider()
             SettingsRow(
                 SettingsItem.learnedWords.title,
                 subtitle: learnedWordsSubtitle,
@@ -121,6 +131,38 @@ struct SettingsVoicePane: View {
                 isOn: $companionManager.isUISoundEnabled
             )
         }
+    }
+
+    private var dictationLanguageOptions: [DSMenuOption<String>] {
+        let provider = companionManager.selectedListenProvider
+        let selected = companionManager.selectedDictationLanguage
+        var languages = Set(DictationLanguage.options(for: provider))
+        if selected != DictationLanguage.automatic { languages.insert(selected) }
+        let options = languages.map { DSMenuOption(value: $0, title: DictationLanguage.title(for: $0)) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        return [DSMenuOption(value: DictationLanguage.automatic, title: "Automatic")] + options
+    }
+
+    private var dictationLanguageSubtitle: String {
+        let provider = companionManager.selectedListenProvider
+        let language = companionManager.selectedDictationLanguage
+        let engine = SpeechToTextProviders.resolve(provider, language: language)
+        if let reason = engine.unavailableExplanation { return reason }
+        if engine is ElevenLabsScribeTranscriptionProvider {
+            return language == DictationLanguage.automatic
+                ? "ElevenLabs detects the language over an internet connection."
+                : "\(DictationLanguage.title(for: language)) · ElevenLabs uses an internet connection."
+        }
+        if language == DictationLanguage.automatic {
+            return "Automatic detects 25 European languages on-device. Choose a language for more options."
+        }
+        if let local = engine as? ParakeetTranscriptionProvider, let code = local.languageCode {
+            if Locale(identifier: language).region != nil {
+                return "\(DictationLanguage.title(for: language)) is unavailable through Apple Speech. Using \(DictationLanguage.title(for: code)) on-device."
+            }
+            return "\(DictationLanguage.title(for: code)) · \(local.displayName)"
+        }
+        return "\(DictationLanguage.title(for: language)) · \(engine.displayName)"
     }
 
     private var learnedWordsSubtitle: String {

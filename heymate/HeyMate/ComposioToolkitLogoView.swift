@@ -4,8 +4,8 @@
 //
 //  Composio serves toolkit artwork as SVG. SwiftUI's AsyncImage does not
 //  reliably turn those responses into an Image on macOS, while NSImage does.
-//  This small loader keeps vendor artwork dynamic instead of bundling a logo
-//  catalog that would immediately drift from Composio's directory.
+//  Bundle artwork for passive prompts so their product identity
+//  is available before a network read. Other artwork comes from the catalog.
 //
 
 import AppKit
@@ -18,8 +18,28 @@ struct ComposioToolkitLogoView: View {
     /// dark brand marks (GitHub, Notion) stay legible on the matte surface.
     var compactSize: CGFloat?
 
-    @State private var logoImage: NSImage?
-    @State private var hasFinishedLoading = false
+    @State private var loadedLogo: (slug: String, image: NSImage?)?
+
+    // Search Console uses its published product icon. The remaining marks
+    // match the artwork from logos.composio.dev/api/<slug>.
+    private static let bundledLogos = [
+        "asana": "BrandAsana",
+        "figma": "BrandFigma",
+        "github": "BrandGitHub",
+        "gmail": "BrandGmail",
+        "google_search_console": "BrandGoogleSearchConsole",
+        "googlecalendar": "BrandGoogleCalendar",
+        "googledrive": "BrandGoogleDrive",
+        "notion": "BrandNotion",
+        "slack": "BrandSlack",
+        "trello": "BrandTrello",
+        "youtube": "BrandYouTube",
+    ].compactMapValues { NSImage(named: NSImage.Name($0)) }
+
+    private var bundledLogo: NSImage? { Self.bundledLogos[toolkit.slug.lowercased()] }
+    private var logoImage: NSImage? {
+        bundledLogo ?? (loadedLogo?.slug == toolkit.slug ? loadedLogo?.image : nil)
+    }
 
     var body: some View {
         if let compactSize {
@@ -34,12 +54,12 @@ struct ComposioToolkitLogoView: View {
             .fill(Color.white)
             .frame(width: size, height: size)
             .overlay {
-                if let logoImage {
-                    Image(nsImage: logoImage)
+                if let image = logoImage {
+                    Image(nsImage: image)
                         .resizable()
                         .scaledToFit()
                         .padding(size * 0.2)
-                } else if hasFinishedLoading {
+                } else {
                     Text(toolkit.logoMonogram)
                         .font(DS.Fonts.title)
                         .foregroundStyle(Color.black)
@@ -71,12 +91,12 @@ struct ComposioToolkitLogoView: View {
                 .frame(width: 32, height: 32)
                 .blur(radius: 7)
 
-            if let logoImage {
-                Image(nsImage: logoImage)
+            if let image = logoImage {
+                Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
                     .padding(9)
-            } else if hasFinishedLoading {
+            } else if loadedLogo?.slug == toolkit.slug {
                 Text(toolkit.logoMonogram)
                     .font(DS.Fonts.title)
                     .foregroundStyle(DS.Colors.textPrimary)
@@ -108,8 +128,8 @@ struct ComposioToolkitLogoView: View {
     }
 
     private func loadLogo() async {
-        logoImage = nil
-        hasFinishedLoading = false
+        guard bundledLogo == nil else { return }
+        let slug = toolkit.slug
 
         for url in toolkit.logoCandidates {
             guard !Task.isCancelled else { return }
@@ -122,12 +142,12 @@ struct ComposioToolkitLogoView: View {
                   (200...299).contains(httpResponse.statusCode),
                   let image = NSImage(data: data) else { continue }
 
-            logoImage = image
-            hasFinishedLoading = true
+            guard !Task.isCancelled else { return }
+            loadedLogo = (slug, image)
             return
         }
 
-        hasFinishedLoading = true
+        if !Task.isCancelled { loadedLogo = (slug, nil) }
     }
 }
 

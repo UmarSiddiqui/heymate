@@ -413,7 +413,7 @@ struct PermissionChecklist: View {
             }
             group(HeyMatePermission.core)
             if showsExtras {
-                Text("Also useful")
+                Text(SetupLocalization.text("Also useful"))
                     .font(DS.Fonts.sectionLabel)
                     .foregroundColor(DS.Colors.textTertiary)
                     .padding(.top, compact ? 4 : 8)
@@ -432,17 +432,18 @@ struct PermissionChecklist: View {
     private var header: some View {
         HStack(spacing: 10) {
             let done = visible.filter(guide.isGranted).count
-            Text(done == visible.count ? "Everything is on" : "\(done) of \(visible.count) on")
+            Text(done == visible.count ? SetupLocalization.text("Everything is on")
+                 : SetupLocalization.format("%lld of %lld on", done, visible.count))
                 .font(compact ? DS.Fonts.headline : DS.Fonts.title)
                 .foregroundColor(DS.Colors.textPrimary)
             Spacer(minLength: 8)
             if !guide.allGranted(visible) {
-                Button(guide.isAllowingAll ? "Allowing…" : "Allow all") {
+                Button(SetupLocalization.text(guide.isAllowingAll ? "Allowing…" : "Allow all")) {
                     Task { await guide.allowAll(includeExtras: showsExtras) }
                 }
                 .dsCapsuleButtonStyle(.primary, height: compact ? DS.ControlSize.small : DS.ControlSize.regular)
                 .disabled(guide.isAllowingAll)
-                .help("Asks for each one in turn. Some open System Settings so you can flip the switch.")
+                .help(SetupLocalization.text("Asks for each one in turn. Some open System Settings so you can flip the switch."))
             }
         }
     }
@@ -450,12 +451,12 @@ struct PermissionChecklist: View {
     private func waitingBanner(_ permission: HeyMatePermission) -> some View {
         HStack(spacing: 8) {
             ProgressView().controlSize(.small)
-            Text("Turn on HeyMate under \(permission.title) in System Settings. This moves on by itself.")
+            Text(SetupLocalization.format("Turn on HeyMate under %@ in System Settings. This moves on by itself.", SetupLocalization.text(permission.title)))
                 .font(DS.Fonts.caption)
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
-            Button("Skip") { guide.skipWaiting() }
+            Button(SetupLocalization.text("Skip")) { guide.skipWaiting() }
                 .dsCapsuleButtonStyle(.quiet, height: DS.ControlSize.small)
         }
         .padding(10)
@@ -475,7 +476,8 @@ struct PermissionChecklist: View {
 
     private func row(_ permission: HeyMatePermission) -> some View {
         let isOn = guide.isGranted(permission)
-        let status = isOn ? "On" : "Off"
+        let status = SetupLocalization.text(isOn ? "On" : "Off")
+        let title = SetupLocalization.text(permission.title)
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 10) {
                 Image(systemName: permission.systemImage)
@@ -483,25 +485,25 @@ struct PermissionChecklist: View {
                     .foregroundStyle(isOn ? DS.Colors.success : DS.Colors.textTertiary)
                     .frame(width: 18)
                     .accessibilityHidden(true)
-                Text("\(permission.title) · \(status)")
+                Text("\(title) · \(status)")
                     .font(DS.Fonts.headline)
                     .foregroundStyle(DS.Colors.textPrimary)
-                    .accessibilityLabel("\(permission.title), \(status)")
+                    .accessibilityLabel("\(title), \(status)")
                 Spacer(minLength: 8)
                 if !isOn {
-                    Button("Allow") { Task { await guide.request(permission) } }
+                    Button(SetupLocalization.text("Allow")) { Task { await guide.request(permission) } }
                         .dsCapsuleButtonStyle(.secondary, height: DS.ControlSize.small)
                         .disabled(guide.isAllowingAll)
-                        .accessibilityLabel("Allow \(permission.title)")
+                        .accessibilityLabel(SetupLocalization.format("Allow %@", title))
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
                 if !compact {
-                    Text(permission.purpose)
+                    Text(SetupLocalization.text(permission.purpose))
                         .foregroundStyle(DS.Colors.textSecondary)
                 }
                 if !isOn || compact {
-                    Text(isOn ? permission.onText : permission.offText)
+                    Text(SetupLocalization.text(isOn ? permission.onText : permission.offText))
                         .foregroundStyle(isOn ? DS.Colors.textSecondary : DS.Colors.warningText)
                 }
             }

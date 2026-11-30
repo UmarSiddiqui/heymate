@@ -6,7 +6,7 @@ struct MateBrowserToolbarButton: View {
     @State private var error: String?
 
     var body: some View {
-        if browsers.isPersistent(mateID) {
+        if browsers.isPersistent(mateID) || browsers.control(for: mateID) != .mate {
             Button {
                 if browsers.control(for: mateID) == .person {
                     browsers.handBack(for: mateID)

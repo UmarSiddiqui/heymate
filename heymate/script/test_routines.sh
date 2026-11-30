@@ -18,8 +18,11 @@ let package = Package(name: "HeyMateRoutines", platforms: [.macOS(.v14)],
               .testTarget(name: "HeyMateTests", dependencies: ["HeyMate"])],
     swiftLanguageModes: [.v5])
 ''')
-for name in ['MateRoutine', 'MateRoutineScheduler', 'RoutinePhraseParser', 'SpokenFailure']:
+for name in ['MateRoutine', 'MateRoutineScheduler', 'RoutinePhraseParser', 'SpokenFailure', 'MateHeartbeat']:
     shutil.copy2(root/f'HeyMate/{name}.swift', source/f'{name}.swift')
+settings = (root/'HeyMate/MateAgentSettings.swift').read_text()
+quiet_hours = settings.split('// MARK: - Quiet hours', 1)[1].split('// MARK: - Notifications', 1)[0]
+(source/'MateQuietHours.swift').write_text('import Foundation\n' + quiet_hours)
 # The brain ledger and Markdown import need app types, so Xcode checks those tests.
 (source/'BrainUsageLimit.swift').write_text(
     (root/'HeyMate/BrainUsageLimit.swift').read_text().split('nonisolated struct BrainLimitLedger')[0])
@@ -35,6 +38,12 @@ s = (root/'HeyMateTests/MateRoutineTests.swift').read_text()
 a = s.index('@MainActor\nstruct MateRoutineUpdateTests')
 b = s.index('@MainActor\nprivate final class FakeRoutinePower')
 (tests/'MateRoutineTests.swift').write_text(s[:a] + s[b:])
+# Inbox, notifications and digest require the app host. The parser, persisted
+# proposal, context and scheduler run against their production sources here.
+s = (root/'HeyMateTests/MateHeartbeatTests.swift').read_text()
+a = s.index('struct MateHeartbeatSurfaceTests')
+b = s.index('@MainActor\nstruct MateHeartbeatSchedulerHookTests')
+(tests/'MateHeartbeatTests.swift').write_text(s[:a] + s[b:])
 # Prompt notes are independent from the rest of the harness declarations.
 (source/'HarnessTurnNotes.swift').write_text(
     (root/'HeyMate/HarnessTurnNotes.swift').read_text().split('struct HarnessReplyChrome:')[0])

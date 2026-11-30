@@ -45,12 +45,34 @@ struct HarnessWiringTests {
         #expect(TalkToolCatalog.getMateStatusToolName == HarnessToolName.getMateStatus.rawValue)
     }
 
-    @Test func everyMinutesBecomesHourlySlots() {
+    @Test func declaredCadencePreservesMinutes() {
         #expect(HarnessRoutineDeclaration.schedule(everyMinutes: 120) == .everyHours(2))
         #expect(HarnessRoutineDeclaration.schedule(everyMinutes: 60) == .everyHours(1))
-        #expect(HarnessRoutineDeclaration.schedule(everyMinutes: 90) == .everyHours(1))
-        #expect(HarnessRoutineDeclaration.schedule(everyMinutes: 30) == .everyHours(1))
+        #expect(HarnessRoutineDeclaration.schedule(everyMinutes: 90) == .everyMinutes(90))
+        #expect(HarnessRoutineDeclaration.schedule(everyMinutes: 30) == .everyMinutes(30))
+        #expect(HarnessRoutineDeclaration.schedule(everyMinutes: 10) == .everyMinutes(15))
         #expect(HarnessRoutineDeclaration.schedule(everyMinutes: nil) == .everyHours(1))
+    }
+
+    @Test func declarationEditsPreserveWorkAndNextRunUnlessChanged() throws {
+        let calendar = Calendar(identifier: .gregorian)
+        let original = MateRoutine.scheduled(mateID: mateID, task: "Inbox\nReview overnight mail",
+            schedule: .everyMinutes(90), now: now, calendar: calendar)
+        let rename = AgentRoutineRequest(action: .update, everyMinutes: nil, title: "Inbox", task: nil, newTitle: "Morning inbox")
+        let changes = HarnessRoutineDeclaration.changes(for: rename, mateID: mateID, existing: [original], now: now, calendar: calendar)
+        guard case .upsert(let renamed) = try #require(changes.first) else { Issue.record("Rename was not saved"); return }
+        #expect(renamed.id == original.id)
+        #expect(renamed.task == "Morning inbox\nReview overnight mail")
+        #expect(renamed.schedule == .everyMinutes(90))
+        #expect(renamed.nextRunAt == original.nextRunAt)
+
+        let cadence = AgentRoutineRequest(action: .update, everyMinutes: 30, title: "Morning inbox", task: nil, newTitle: nil)
+        let updated = HarnessRoutineDeclaration.changes(for: cadence, mateID: mateID, existing: [renamed], now: now, calendar: calendar)
+        guard case .upsert(let routine) = try #require(updated.first) else { Issue.record("Cadence was not saved"); return }
+        #expect(routine.id == original.id)
+        #expect(routine.task == renamed.task)
+        #expect(routine.schedule == .everyMinutes(30))
+        #expect(routine.nextRunAt == now.addingTimeInterval(30 * 60))
     }
 
     @Test func createUpdateAndDeleteMatchByTitleWithinTheMate() {

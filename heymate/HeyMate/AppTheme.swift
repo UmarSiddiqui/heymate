@@ -16,7 +16,7 @@ import SwiftUI
 
 enum AppTheme {
 
-    static let defaultHex = "3380FF"
+    static let defaultHex = HeyMatePalette.defaultAccentHex
 
     struct Swatch: Equatable, Identifiable, Hashable {
         let hex: String
@@ -43,7 +43,7 @@ enum AppTheme {
         )
     )
 
-    static var color: Color { Color(hex: currentHex) }
+    static var color: Color { HeyMatePalette.accent(currentHex) }
 
     static func resolvedHex(storedRawValue: String?) -> String {
         let normalized = storedRawValue?

@@ -32,13 +32,14 @@ struct SettingsPermissionsPane: View {
             }
             approvalsSection
             chromeSection
-            SettingsSection("All permissions") {
+            SettingsSection(SetupLocalization.text("All permissions")) {
                 PermissionChecklist()
                     .settingsRowInsets()
                     .settingsAnchor(.permissionList)
             }
             repairSection
         }
+        .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
         .onChange(of: navigation.revealRequest, initial: true) { _, request in
             if request?.item == .repairShortcuts { showsTroubleshooting = true }
         }

@@ -241,7 +241,9 @@ struct NotchExpandedView: View {
     var onClose: () -> Void
 
     private let permissionGuide: PermissionGuide
+    @ObservedObject private var fileShelf: NotchFileShelf
     @State private var selectedTab: NotchExpandedTab
+    let showsTabs: Bool
     @State private var isShowingAboutPopover = false
 
     init(
@@ -252,6 +254,7 @@ struct NotchExpandedView: View {
         transitionModel: NotchSurfaceTransitionModel,
         initialTab: NotchExpandedTab = .apps,
         permissionGuide: PermissionGuide = .shared,
+        showsTabs: Bool = true,
         onClose: @escaping () -> Void
     ) {
         self.companionManager = companionManager
@@ -261,6 +264,8 @@ struct NotchExpandedView: View {
         self.transitionModel = transitionModel
         self.onClose = onClose
         self.permissionGuide = permissionGuide
+        self.fileShelf = companionManager.notchFileShelf
+        self.showsTabs = showsTabs
         _selectedTab = State(initialValue: initialTab)
     }
 
@@ -298,8 +303,10 @@ struct NotchExpandedView: View {
                 // so every engine gets the same full-size controls there.
                 Group {
                     switch selectedTab {
-                    case .home: NotchHomeTab(companionManager: companionManager, permissionGuide: permissionGuide)
-                    case .apps: NotchUsageView(companionManager: companionManager)
+                    case .home:
+                        NotchHomeTab(companionManager: companionManager, permissionGuide: permissionGuide)
+                    case .apps:
+                        NotchUsageView(companionManager: companionManager)
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -311,7 +318,9 @@ struct NotchExpandedView: View {
                     companionManager.shouldRevealAgentsTab = false
                 }
             }
+            .onChange(of: fileShelf.lastDrop) { _, _ in selectedTab = .home }
             .onAppear {
+                if !fileShelf.pending.isEmpty { selectedTab = .home }
                 if companionManager.shouldRevealAgentsTab {
                     selectedTab = .home
                     companionManager.shouldRevealAgentsTab = false
@@ -335,7 +344,7 @@ struct NotchExpandedView: View {
     private var notchWingHeader: some View {
         HStack(spacing: 0) {
             HStack(spacing: 4) {
-                NotchTabSwitcher(selectedTab: $selectedTab)
+                if showsTabs { NotchTabSwitcher(selectedTab: $selectedTab) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -571,19 +580,55 @@ struct NotchTabSwitcher: View {
 
 // MARK: - Home Tab
 
-private struct NotchHomeTab: View {
+struct NotchHomeTab: View {
+    static let fileShelfID = "file-shelf"
+
     @ObservedObject var companionManager: CompanionManager
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     @State private var typedMessageInput = ""
     @FocusState private var isComposerFocused: Bool
     @ObservedObject var permissionGuide: PermissionGuide
+    var floats = false
+    var shelfIsVisible = true
+    @State private var showsFileShelf = false
 
     private var needsSetup: Bool {
         !companionManager.hasCompletedOnboarding
     }
 
     var body: some View {
+        Group {
+            if floats {
+                VStack(alignment: .leading, spacing: 10) {
+                    NotchMatesPeek(companionManager: companionManager)
+                    Divider()
+                    typedMessageInputRow
+                    HStack {
+                        Button("Chat") { companionManager.openDesktopWindow(section: .chat) }
+                            .buttonStyle(NotchCapsuleControlStyle())
+                        Button("Settings") { companionManager.openDesktopWindow(section: .settings) }
+                            .buttonStyle(NotchCapsuleControlStyle())
+                    }
+                    DisclosureGroup("File shelf", isExpanded: $showsFileShelf) {
+                        NotchHomeFiles(companionManager: companionManager, isVisible: shelfIsVisible).padding(.top, 6)
+                    }
+                    .disclosureGroupStyle(.ds)
+                    .id(Self.fileShelfID)
+                    activityRows
+                }
+                .onReceive(companionManager.notchFileShelf.$pending) { files in
+                    if !files.isEmpty { showsFileShelf = true }
+                }
+            } else {
+                attachedBody
+            }
+        }
+        .onAppear { permissionGuide.startWatching() }
+        .onDisappear { permissionGuide.stopWatching() }
+    }
+
+    private var attachedBody: some View {
         GeometryReader { viewport in
             if needsSetup {
                 ScrollView(.vertical, showsIndicators: false) {
@@ -627,12 +672,10 @@ private struct NotchHomeTab: View {
                 HStack(alignment: .top, spacing: DS.Spacing.lg) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
+                            NotchHomeFiles(companionManager: companionManager)
                             typedMessageInputRow
-                            NotchPermissionFlow(guide: permissionGuide, openChecklist: openPermissionSettings)
-                            NotchSubscriptionSignInBanner(signIn: companionManager.subscriptionSignIn)
-                            ContextualConnectorSuggestionBanner(companionManager: companionManager)
-                            unfinishedAgentCards
-                            MateWakeOffers(companionManager: companionManager)
+                            NotchTodayProposals(companionManager: companionManager)
+                            activityRows
                         }
                         .frame(minHeight: columnHeight, alignment: .top)
                     }
@@ -647,8 +690,28 @@ private struct NotchHomeTab: View {
                 .frame(width: viewport.size.width, height: viewport.size.height, alignment: .top)
             }
         }
-        .onAppear { permissionGuide.startWatching() }
-        .onDisappear { permissionGuide.stopWatching() }
+    }
+
+    @ViewBuilder
+    private var activityRows: some View {
+        DraftRevisionReceipt(companionManager: companionManager)
+        if companionManager.voiceState == .idle, let message = companionManager.heyMateTalkSession.messages.last {
+            ActiveDocumentReceipt(coverage: message.activeDocument, companionManager: companionManager, asTalk: true)
+            RoutineReceiptRows(ids: message.routineIDs, companionManager: companionManager)
+            if !companionManager.areReplyFollowUpsPaused, !companionManager.dismissedReplyFollowUps.contains(message.id) {
+                ReplyFollowUpButtons(suggestions: message.followUpActions,
+                    onSelect: { companionManager.selectReplyFollowUp($0, messageID: message.id, asTalk: true) },
+                    onDismiss: { companionManager.dismissReplyFollowUp(message.id) },
+                    onPresent: { companionManager.noteReplyFollowUpsPresented(message.id) })
+                    .id(message.id)
+            }
+        }
+        if floats { AppUpdateReminderView() }
+        NotchPermissionFlow(guide: permissionGuide, openChecklist: openPermissionSettings)
+        NotchSubscriptionSignInBanner(signIn: companionManager.subscriptionSignIn)
+        ContextualConnectorSuggestionBanner(companionManager: companionManager)
+        unfinishedAgentCards
+        MateWakeOffers(companionManager: companionManager)
     }
 
     // MARK: Missing permissions
@@ -861,10 +924,13 @@ private struct NotchHomeTab: View {
     private func sendTypedMessageFromInput() {
         guard canSendTypedMessage else { return }
         let messageText = typedMessageInput
+        let previousReplyID = companionManager.heyMateTalkSession.messages.last?.id
         // A refused message keeps the text and the card: the reason renders
         // in the feedback row right below the field.
         guard companionManager.sendTypedMessage(messageText, asHeyMateTalk: true) else { return }
         typedMessageInput = ""
+        if let receipt = companionManager.heyMateTalkSession.messages.last,
+           receipt.id != previousReplyID, receipt.routineIDs?.isEmpty == false { return }
 
         // A slash command's answer (the /help listing, "no such command", the
         // memory-clear confirmation) renders right here, so collapsing the
@@ -962,61 +1028,97 @@ private struct ContextualConnectorSuggestionBanner: View {
     @ViewBuilder
     var body: some View {
         if let suggestion = suggestionMonitor.suggestion,
-           !connections.state(for: suggestion.toolkitSlug).isConnected {
+           !connections.state(for: suggestion.toolkitSlug).isConnected || suggestionMonitor.connectionConfirmation == suggestion {
+            let state = connections.state(for: suggestion.toolkitSlug)
             VStack(alignment: .leading, spacing: 9) {
                 HStack(spacing: 9) {
                     ComposioToolkitLogoView(toolkit: suggestion.toolkit, compactSize: 30)
+                        .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Connect \(suggestion.toolkitName) to HeyMate")
+                        Text(state.isConnected ? "\(suggestion.toolkitName) connected" : "Connect \(suggestion.toolkitName) to HeyMate")
                             .font(DS.Fonts.titleCompact)
                             .foregroundColor(DS.Colors.textPrimary)
-                        Text("Available for current \(suggestion.hostname) page")
-                            .font(DS.Fonts.micro)
-                            .foregroundColor(DS.Colors.textTertiary)
+                        if !state.isConnected {
+                            Text("Available for this page")
+                                .font(DS.Fonts.micro)
+                                .foregroundColor(DS.Colors.textSecondary)
+                        }
                     }
                     Spacer()
                 }
 
-                HStack(spacing: 5) {
-                    ForEach(suggestion.capabilities, id: \.self) { capability in
-                        Text(capability)
-                            .font(DS.Fonts.micro)
-                            .foregroundColor(DS.Colors.textSecondary)
-                            .lineLimit(1)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(Capsule().fill(DS.Colors.surface3.opacity(0.6)))
+                switch state {
+                case .connecting:
+                    Label((connections.signInStage(for: suggestion.toolkitSlug) ?? .preparing).message, systemImage: "link")
+                        .font(DS.Fonts.micro)
+                        .foregroundColor(DS.Colors.textSecondary)
+                case .needsAttention(let reason):
+                    Label(reason, systemImage: "exclamationmark.circle")
+                        .font(DS.Fonts.micro)
+                        .foregroundColor(DS.Colors.textSecondary)
+                case .notConnected:
+                    WrappingRowLayout(spacing: 5) {
+                        ForEach(suggestion.capabilities, id: \.self) { capability in
+                            Text(capability)
+                                .font(DS.Fonts.micro)
+                                .foregroundColor(DS.Colors.textSecondary)
+                                .fixedSize()
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(DS.Colors.surface3.opacity(0.6)))
+                        }
                     }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Available after connecting")
+                case .connected:
+                    EmptyView()
                 }
 
                 HStack(spacing: 8) {
                     Spacer()
-                    Button("No") { suggestionMonitor.declinePermanently(suggestion) }
-                        .dsCapsuleButtonStyle(.quiet)
-                    Button("Not now") { suggestionMonitor.snooze(suggestion) }
-                        .dsCapsuleButtonStyle(.secondary)
-                    Button("Connect") { connect(suggestion) }
-                        .buttonStyle(NotchCapsuleControlStyle())
+                    if state.isConnected {
+                        Button("Done") { suggestionMonitor.dismissConnectionConfirmation() }
+                            .buttonStyle(NotchCapsuleControlStyle())
+                    } else if state == .connecting {
+                        if connections.canStopWaitingForSignIn(suggestion.toolkitSlug) {
+                            Button("Stop waiting") { suggestionMonitor.stopWaiting(for: suggestion, using: connections) }
+                                .dsCapsuleButtonStyle(.quiet)
+                        }
+                    } else {
+                        Button("No") { suggestionMonitor.declinePermanently(suggestion) }
+                            .dsCapsuleButtonStyle(.quiet)
+                            .accessibilityHint("Stop suggesting this connection")
+                        Button("Not now") { suggestionMonitor.snooze(suggestion) }
+                            .dsCapsuleButtonStyle(.secondary)
+                            .accessibilityHint("Hide this suggestion for a day")
+                        Button(connectionTitle(for: state)) { connect(suggestion) }
+                            .buttonStyle(NotchCapsuleControlStyle())
+                    }
                 }
             }
             .padding(10)
             .dsSurface(.card)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Connect \(suggestion.toolkitName) to HeyMate")
+            .accessibilityLabel(state.isConnected ? "\(suggestion.toolkitName) connected" : "Connect \(suggestion.toolkitName) to HeyMate")
+        }
+    }
+
+    private func connectionTitle(for state: ComposioConnectionState) -> String {
+        switch state {
+        case .connecting: "Connecting…"
+        case .needsAttention: "Retry"
+        default: "Connect"
         }
     }
 
     private func connect(_ suggestion: ContextualConnectorSuggestion) {
         guard connections.isConfigured else {
-            companionManager.openDesktopWindow(section: .settings)
+            companionManager.openContextualConnectorSetup(for: suggestion)
             return
         }
         Task {
-            await connections.connect(suggestion.toolkit)
-            if connections.state(for: suggestion.toolkitSlug).isConnected {
-                suggestionMonitor.declinePermanently(suggestion)
-            }
+            await suggestionMonitor.connect(suggestion, using: connections)
         }
     }
 }

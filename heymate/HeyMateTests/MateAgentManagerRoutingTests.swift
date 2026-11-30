@@ -6,6 +6,48 @@ import Testing
 @Suite(.serialized)
 struct MateAgentManagerRoutingTests {
     enum RetiredPreference: String { case pi, native }
+
+    @Test func interruptedDictationAppendsToItsOriginalDraftAfterChatSwitch() throws {
+        let fixture = try Fixture(engine: .pi)
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        manager.startNewChat()
+        manager.updateCurrentDraft("existing draft")
+        let originalChat = manager.currentChat
+        manager.startNewChat()
+        manager.updateCurrentDraft("another draft")
+        let otherChat = manager.currentChat
+
+        manager.saveInterruptedDictation("partial words", reason: "Connection lost.", in: originalChat)
+
+        #expect(manager.currentChat.id == otherChat.id)
+        #expect(manager.currentChat.draftText == "another draft")
+        let reloaded = FileChatHistoryStore(fileURL: fixture.root.appendingPathComponent("chats.json"))
+        #expect(reloaded.session(id: originalChat.id)?.draftText == "existing draft\npartial words")
+        #expect(fixture.client.requests.isEmpty)
+    }
+
+    @Test func interruptedDictationInAnEmptyChatRestoresOnLaunch() throws {
+        let fixture = try Fixture(engine: .pi)
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        manager.startNewChat()
+        let originalChat = manager.currentChat
+
+        manager.saveInterruptedDictation("partial words", reason: "Microphone disconnected.", in: originalChat)
+        manager.finishMateLaunch()
+
+        #expect(manager.currentChat.id == originalChat.id)
+        #expect(manager.currentChat.draftText == "partial words")
+        #expect(manager.currentChat.messages.isEmpty)
+        #expect(fixture.client.requests.isEmpty)
+
+        manager.updateCurrentDraft("")
+        manager.finishMateLaunch()
+        #expect(manager.currentChat.draftText == nil)
+        #expect(!manager.savedChats.contains { $0.id == originalChat.id })
+    }
+
     @Test func failedDictationPreservesWordsAndExistingDraft() async throws {
         let fixture = try Fixture(engine: .pi)
         defer { fixture.cleanUp() }
@@ -37,7 +79,7 @@ struct MateAgentManagerRoutingTests {
         #expect(fixture.client.requests.isEmpty)
         #expect(manager.dictationUsesSmartMode)
         #expect(!manager.effectiveDictationUsesSmartMode)
-        #expect(manager.commandBarFeedback?.contains("Literal dictation") == true)
+        #expect(manager.commandBarFeedback == nil)
         #expect(manager.agentRuns.isEmpty)
     }
     /// Exercises a finalized transcript only: no microphone, STT or playback.

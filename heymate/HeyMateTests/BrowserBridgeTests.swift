@@ -12,6 +12,17 @@ import Testing
 
 struct BrowserBridgeTests {
 
+    @Test @MainActor func browserScrollAndTabActivationSignalDifferentGuidanceChanges() {
+        let scroll = BrowserCommand.scroll(tabID: 4, up: false)
+        let address = "https://example.com/guide"
+        let signal = scroll.guidanceNotification(for: ["ok": true, "result": ["url": address]])
+        #expect(signal?.name == BrowserBridge.pageScrolled)
+        #expect(signal?.object as? String == address)
+        #expect(scroll.guidanceNotification(for: ["ok": false]) == nil)
+        #expect(BrowserCommand.show(tabID: 4).guidanceNotification(for: ["ok": true])?.name == BrowserBridge.pageChanged)
+        #expect(BrowserCommand.snapshot(tabID: 4).guidanceNotification(for: ["ok": true]) == nil)
+    }
+
     @Test func commandsNeedTheirArgumentsAndOnlyOrdinaryPages() throws {
         #expect(try BrowserCommand.make(["op": "tabs"]).get() == .tabs)
         #expect(try BrowserCommand.make(["op": "read", "tab_id": 4]).get() == .snapshot(tabID: 4))

@@ -13,7 +13,7 @@ from compare_cua_drivers import MCP
 from verify_cua_workflows import initialize
 
 
-def run():
+def run(driver):
     observed = {"saved": None, "scroll": False, "clicks": 0}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *_):
@@ -42,7 +42,7 @@ def run():
             self.wfile.write(content)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    client = MCP(Path("/Applications/CuaDriver.app/Contents/MacOS/cua-driver"))
+    client = MCP(driver)
     initialize(client)
     session = "heymate-typed-browser-regression"
     checks = []
@@ -112,9 +112,10 @@ def run():
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--driver", type=Path, default=Path("/Applications/CuaDriver.app/Contents/MacOS/cua-driver"))
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    report = run()
+    report = run(args.driver)
     args.output.write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
     raise SystemExit(0 if report["passed"] else 1)

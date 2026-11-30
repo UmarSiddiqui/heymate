@@ -187,7 +187,7 @@ extension CompanionManager {
                     return .failure(RoutinePhraseParser.invalidScheduleMessage)
                 }
                 routine.task = task
-                addRoutine(routine)
+                guard addRoutine(routine) else { return .failure("Couldn’t save the routine.") }
             }
             return .init(reply: .init(text: "Routine saved", routines: phoneRoutines(activeIDs)))
         case .routineAction:
@@ -197,8 +197,10 @@ extension CompanionManager {
                 return .failure("This routine isn’t available for iPhone control.")
             }
             switch action {
-            case .pause: pauseRoutine(id: id)
-            case .resume: resumeRoutine(id: id)
+            case .pause:
+                guard pauseRoutine(id: id) else { return .failure("Couldn’t pause the routine.") }
+            case .resume:
+                guard resumeRoutine(id: id) else { return .failure("Couldn’t resume the routine.") }
             case .run: runRoutineNow(id: id)
             }
             return .init(reply: .init(text: action == .run ? "Run requested on the Mac." : "Routine updated",

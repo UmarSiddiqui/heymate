@@ -35,21 +35,23 @@ public struct CuaDriverRelease: Equatable, Sendable {
         self.installerSHA256 = installerSHA256
     }
 
-    /// Reviewed 2026-11-05. The driver binary is Developer ID signed by
+    /// Reviewed 2026-11-26. The driver binary is Developer ID signed by
     /// Cua AI, Inc. (YCK386LBJ7). Bump all three together.
     public static let pinned = CuaDriverRelease(
-        version: CuaDriverVersion(major: 0, minor: 38, patch: 0),
-        installerURL: URL(string: "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.38.0/_install-rust.sh")!,
-        installerSHA256: "0be0bd269056a7c0c5b15e77ff6c64c880267d091957c97efc19103380e4aeb7"
+        version: CuaDriverVersion(major: 0, minor: 62, patch: 1),
+        installerURL: URL(string: "https://github.com/trycua/cua/releases/download/cua-driver-rs-v0.62.1/_install-rust.sh")!,
+        installerSHA256: "2f9ab5d5237b21d40ec02e645784ca31cbd438aa273e2ad8a75c8c0560f79911"
     )
 
     /// The environment the installer runs with: the version pinned, and the
-    /// user's shell profile left alone (HeyMate resolves the driver by path,
-    /// not through PATH).
+    /// shell profile and other agent configurations left alone. HeyMate
+    /// manages its own integration and permission checks.
     public var installerEnvironment: [String: String] {
         [
             "CUA_DRIVER_RS_VERSION": version.description,
-            "CUA_DRIVER_RS_NO_MODIFY_PATH": "1"
+            "CUA_DRIVER_RS_NO_MODIFY_PATH": "1",
+            "CUA_DRIVER_NO_CONNECT": "1",
+            "CUA_DRIVER_NO_TEST": "1"
         ]
     }
 

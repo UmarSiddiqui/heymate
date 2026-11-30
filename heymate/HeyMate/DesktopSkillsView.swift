@@ -8,6 +8,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct DesktopSkillsView: View {
     @ObservedObject var companionManager: CompanionManager
@@ -23,6 +24,7 @@ struct DesktopSkillsView: View {
     @State private var skillPendingRemoval: RemoteSkillDescriptor?
     @State private var skillFilePendingRemoval: DiscoveredSkill?
     @State private var showsResetConfirmation = false
+    @State private var privateSkillForReview: PrivateSkillTransfer?
 
     private var activeSkills: [DiscoveredSkill] {
         companionManager.discoveredSkills
@@ -76,6 +78,9 @@ struct DesktopSkillsView: View {
         .onChange(of: selectedFilter) { _, _ in selectFirstSkillIfNeeded() }
         .onChange(of: searchText) { _, _ in selectFirstSkillIfNeeded() }
         .onChange(of: registry.skills) { _, _ in selectFirstSkillIfNeeded() }
+        .sheet(item: $privateSkillForReview) { transfer in
+            privateImportReview(transfer)
+        }
         .alert("Skill change failed", isPresented: Binding(
             get: { mutationError != nil },
             set: { if !$0 { mutationError = nil } }
@@ -123,7 +128,7 @@ struct DesktopSkillsView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Built-in and personal HeyMate skills return to active. Claude Code and installed remote skills return to inactive. Installed files remain on this Mac.")
+            Text("Built-in and personal HeyMate skills return to active. Private imports, Claude Code, and installed remote skills return to inactive. Installed files remain on this Mac.")
         }
     }
 
@@ -142,10 +147,91 @@ struct DesktopSkillsView: View {
             }
             .dsIconButtonStyle(size: 30, tooltip: "Reload local and Anthropic skills")
 
-            Button("Open folder") {
-                NSWorkspace.shared.open(SkillMarkdownParser.defaultDirectory())
+            Menu("Manage files") {
+                Button("Import private guide…", action: choosePrivateSkill)
+                Button("Open folder") {
+                    NSWorkspace.shared.open(SkillMarkdownParser.defaultDirectory())
+                }
             }
-            .buttonStyle(DSPrimaryButtonStyle(isFullWidth: false))
+        }
+    }
+
+    private func choosePrivateSkill() {
+        let panel = NSOpenPanel()
+        panel.title = "Import private guide"
+        panel.prompt = "Review"
+        panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+        panel.canChooseDirectories = false
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            do {
+                privateSkillForReview = try PrivateSkillTransfer(reading: url)
+            } catch {
+                mutationError = error.localizedDescription
+            }
+        }
+    }
+
+    private func privateImportReview(_ transfer: PrivateSkillTransfer) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Review private guide").font(DS.Fonts.title)
+            Text("Imported instructions can influence a mate once you activate the guide.")
+                .font(DS.Fonts.body)
+            ScrollView {
+                detailShell(
+                    name: transfer.skill.name,
+                    description: transfer.skill.trigger,
+                    accent: DS.Colors.accentText,
+                    badges: ["Private import"],
+                    author: nil,
+                    repository: nil,
+                    version: nil,
+                    tools: transfer.skill.tools,
+                    instructions: transfer.skill.instructions,
+                    sourcePath: transfer.fileName
+                ) { EmptyView() }
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", role: .cancel) { privateSkillForReview = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button("Import inactive") {
+                    do {
+                        let skill = try companionManager.importPrivateSkill(transfer)
+                        searchText = ""
+                        selectedFilter = .all
+                        selectLocalSkill(skill)
+                    } catch {
+                        mutationError = error.localizedDescription
+                    }
+                    privateSkillForReview = nil
+                }
+            }
+        }
+        .padding(24)
+        .frame(width: 600, height: 540)
+    }
+
+    private func exportPrivateSkill(_ skill: DiscoveredSkill) {
+        do {
+            let transfer = try PrivateSkillTransfer(reading: skill.fileURL)
+            let panel = NSSavePanel()
+            panel.title = "Export guide"
+            panel.prompt = "Export"
+            panel.message = "Exports the Markdown instructions and declared tools as a local file."
+            panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
+            let name = skill.skill.name.prefix(80).map { $0.isLetter || $0.isNumber || $0 == "-" ? $0 : "-" }
+            panel.nameFieldStringValue = "\(String(name)).md"
+            panel.begin { response in
+                guard response == .OK, let url = panel.url else { return }
+                do {
+                    try transfer.export(to: url)
+                } catch {
+                    mutationError = error.localizedDescription
+                }
+            }
+        } catch {
+            mutationError = error.localizedDescription
         }
     }
 
@@ -394,6 +480,9 @@ struct DesktopSkillsView: View {
                 if companionManager.isSkillActive(skill) { priorityButtons(for: skill) }
                 Spacer()
 
+                Button("Export guide…") { exportPrivateSkill(skill) }
+                    .buttonStyle(DSTertiaryButtonStyle())
+
                 if let descriptor = skill.remoteMetadata {
                     Button("Remove", role: .destructive) { skillPendingRemoval = descriptor }
                         .buttonStyle(DSTertiaryButtonStyle())
@@ -624,7 +713,7 @@ struct DesktopSkillsView: View {
         switch skill.origin {
         case .bundledDefault:
             return false
-        case .userSkillsFolder, .claudeCodeUserFolder, .claudeCodeProjectFolder:
+        case .userSkillsFolder, .claudeCodeUserFolder, .claudeCodeProjectFolder, .privateImport:
             return true
         case .remoteRegistry:
             return false
@@ -649,7 +738,7 @@ struct DesktopSkillsView: View {
         switch origin {
         case .bundledDefault: return "HeyMate"
         case .userSkillsFolder: return "You"
-        case .claudeCodeUserFolder, .claudeCodeProjectFolder, .remoteRegistry: return nil
+        case .claudeCodeUserFolder, .claudeCodeProjectFolder, .remoteRegistry, .privateImport: return nil
         }
     }
 

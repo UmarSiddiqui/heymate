@@ -70,7 +70,7 @@ def build(out, node, npm):
             files[relative] = hashlib.sha256(file.read_bytes()).hexdigest()
     if 'bin/node' not in native_images:
         raise ValueError('A macOS Mach-O Node binary is required.')
-    manifest = {'schema': 1, 'engine': 'heymate-pi', 'piVersion': '1.4.0', 'nodeVersion': version,
+    manifest = {'schema': 1, 'engine': 'heymate-pi', 'piVersion': stage.pinned_pi_version(), 'nodeVersion': version,
                 'sourceCommit': commit, 'architecture': architecture,
                 'executablePath': 'bin/heymate-agent', 'runtimePath': 'bin',
                 'files': files, 'nativeImages': native_images, 'nativeDigests': native_digests}

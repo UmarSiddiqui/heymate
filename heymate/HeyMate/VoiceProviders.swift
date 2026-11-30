@@ -10,6 +10,39 @@
 //
 
 import Foundation
+import Speech
+
+enum DictationLanguage {
+    static let automatic = "auto"
+    static let preferenceKey = "dictationLanguageIdentifier"
+    static let parakeetCodes = Set("bg hr cs da nl en et fi fr de el hu it lv lt mt pl pt ro ru sk sl es sv uk".split(separator: " ").map(String.init))
+    // Scribe v2's published ISO 639-3 language hints.
+    private static let scribeCodes = Set(("afr amh ara hye asm ast aze bel ben bos bul mya yue cat ceb nya hrv ces dan nld eng est fil fin fra ful glg lug kat deu ell guj hau heb hin hun isl ibo ind gle ita jpn jav kea kan kaz khm kor kur kir lao lav lin lit luo ltz mkd msa mal mlt zho mri mar mon nep nso nor oci ori pus fas pol por pan ron rus srp sna snd sin slk slv som spa swa swe tam tgk tel tha tur ukr umb urd uzb vie cym wol xho zul").split(separator: " ").map(String.init))
+
+    static var selected: String { UserDefaults.standard.string(forKey: preferenceKey) ?? automatic }
+
+    static func baseCode(for identifier: String) -> String {
+        Locale(identifier: identifier).language.languageCode?.identifier(.alpha2) ?? identifier
+    }
+
+    static func scribeCode(for identifier: String) -> String? {
+        let code = Locale(identifier: identifier).language.languageCode?.identifier(.alpha3)
+        if code == "nob" || code == "nno" { return "nor" }
+        return code.flatMap { scribeCodes.contains($0) ? $0 : nil }
+    }
+
+    static func options(for provider: VoiceListenProvider) -> [String] {
+        if provider == .elevenLabs { return Array(scribeCodes) }
+        let macLocales = SFSpeechRecognizer.supportedLocales().map { $0.identifier(.bcp47) }
+        return Array(parakeetCodes.union(macLocales))
+    }
+
+    static func title(for identifier: String) -> String {
+        guard identifier != automatic else { return "Automatic" }
+        let locale = Locale(identifier: identifier)
+        return Locale.current.localizedString(forIdentifier: locale.identifier) ?? identifier
+    }
+}
 
 enum VoiceListenProvider: String, CaseIterable, Hashable {
     case elevenLabs = "elevenlabs"

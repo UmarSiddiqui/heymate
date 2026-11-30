@@ -43,6 +43,7 @@ nonisolated enum ExplanationProgram {
         var error: String?
         var rows: [String] = []
         var resetsInventory = false
+        var hasDrawingCommands = false
     }
 
     private static let drawingCalls: Set<String> = [
@@ -124,6 +125,7 @@ nonisolated enum ExplanationProgram {
                 result.source += "step(\(result.lines.count + 1)); say(\(try json(say)));\n" + statements.joined(separator: "\n") + "\n"
                 result.lines.append(say)
                 result.rows.append(String(row))
+                if commands.contains(where: { $0["op"] as? String != "startOver" }) { result.hasDrawingCommands = true }
                 for command in commands {
                     if command["op"] as? String == "startOver" { result.inventory.removeAll(); result.resetsInventory = true }
                     if let name = command["id"] as? String {

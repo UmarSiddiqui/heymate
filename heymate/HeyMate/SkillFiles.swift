@@ -205,6 +205,80 @@ nonisolated enum SkillMarkdownParser {
     }
 }
 
+nonisolated struct PrivateSkillTransfer: Identifiable {
+    static let byteLimit = 128 * 1024
+
+    let id = UUID()
+    let skill: SkillFile
+    let fileName: String
+    private let data: Data
+
+    init(reading url: URL) throws {
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey])
+        guard url.pathExtension.lowercased() == "md", values.isRegularFile == true else {
+            throw TransferError.invalidMarkdown
+        }
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        let data = try file.read(upToCount: Self.byteLimit + 1) ?? Data()
+        guard data.count <= Self.byteLimit else { throw TransferError.tooLarge }
+        guard let markdown = String(data: data, encoding: .utf8),
+              let skill = SkillMarkdownParser.parse(markdown),
+              !skill.instructions.isEmpty else {
+            throw TransferError.invalidMarkdown
+        }
+        self.skill = skill
+        self.fileName = url.lastPathComponent
+        self.data = data
+    }
+
+    static func importDirectory(nextTo skillsDirectory: URL) -> URL {
+        skillsDirectory.deletingLastPathComponent()
+            .appendingPathComponent("private-skill-imports", isDirectory: true)
+    }
+
+    static func installedGuides(in directory: URL) -> [DiscoveredSkill] {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isRegularFileKey]
+        )) ?? []
+        return files.sorted { $0.lastPathComponent < $1.lastPathComponent }.compactMap { fileURL in
+            guard UUID(uuidString: fileURL.deletingPathExtension().lastPathComponent) != nil,
+                  let transfer = try? Self(reading: fileURL) else { return nil }
+            return DiscoveredSkill(skill: transfer.skill, origin: .privateImport, fileURL: fileURL)
+        }
+    }
+
+    func install(in directory: URL) throws -> URL {
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+        let destination = directory.appendingPathComponent("\(id.uuidString).md")
+        guard !fileManager.fileExists(atPath: destination.path) else {
+            throw TransferError.alreadyImported
+        }
+        try data.write(to: destination, options: .atomic)
+        return destination
+    }
+
+    func export(to url: URL) throws {
+        try data.write(to: url, options: .atomic)
+    }
+
+    enum TransferError: LocalizedError {
+        case invalidMarkdown
+        case tooLarge
+        case alreadyImported
+
+        var errorDescription: String? {
+            switch self {
+            case .invalidMarkdown: return "Choose a Markdown skill with a name, trigger or description, and instructions."
+            case .tooLarge: return "Choose a Markdown skill no larger than 128 KB."
+            case .alreadyImported: return "This copy is already in your Skills library."
+            }
+        }
+    }
+}
+
 nonisolated enum SkillRetrieval {
 
     /// Scores skills by case-insensitive word overlap between the skill's

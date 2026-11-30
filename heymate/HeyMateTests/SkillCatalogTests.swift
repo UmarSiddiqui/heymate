@@ -10,6 +10,62 @@ import Testing
 @MainActor
 struct SkillCatalogTests {
 
+    @Test func privateGuideRoundTripsTheReviewedBytesAndStartsInactive() throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("shared.md")
+        let reviewedMarkdown = heyMateMarkdown(name: "private-guide", trigger: "crop photo")
+        try reviewedMarkdown.write(to: source, atomically: true, encoding: .utf8)
+        let transfer = try PrivateSkillTransfer(reading: source)
+        try "Changed after review".write(to: source, atomically: true, encoding: .utf8)
+        let directory = PrivateSkillTransfer.importDirectory(nextTo: root.appendingPathComponent("skills"))
+        #expect(PrivateSkillTransfer.installedGuides(in: directory).isEmpty)
+        let importedFile = try transfer.install(in: directory)
+        let guide = try #require(PrivateSkillTransfer.installedGuides(in: directory).first)
+        #expect(guide.fileURL.resolvingSymlinksInPath() == importedFile.resolvingSymlinksInPath())
+        #expect(guide.skill == transfer.skill)
+        #expect(guide.origin == .privateImport)
+        #expect(guide.trustTier.requiresReviewBeforeActivation)
+
+        let suite = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let activation = SkillActivationStore(userDefaults: defaults)
+        #expect(activation.activeSkillsInPriorityOrder(from: [guide]).isEmpty)
+        activation.setActive(true, for: guide)
+        #expect(SkillActivationStore(userDefaults: defaults).isActive(guide))
+
+        let exportedFile = root.appendingPathComponent("exported.md")
+        try PrivateSkillTransfer(reading: importedFile).export(to: exportedFile)
+        #expect(try String(contentsOf: exportedFile, encoding: .utf8) == reviewedMarkdown)
+        #expect(throws: PrivateSkillTransfer.TransferError.alreadyImported) {
+            try transfer.install(in: directory)
+        }
+        let reimportedFile = try PrivateSkillTransfer(reading: exportedFile).install(in: directory)
+        let guides = PrivateSkillTransfer.installedGuides(in: directory)
+        let reimported = try #require(guides.first {
+            $0.fileURL.resolvingSymlinksInPath() == reimportedFile.resolvingSymlinksInPath()
+        })
+        #expect(guides.count == 2)
+        #expect(!activation.isActive(reimported))
+        activation.resetAllActivationChoices()
+        #expect(!activation.isActive(guide))
+    }
+
+    @Test func privateGuideRejectsInvalidAndOversizedInput() throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("invalid.md")
+        try "# Missing frontmatter".write(to: source, atomically: true, encoding: .utf8)
+        #expect(throws: PrivateSkillTransfer.TransferError.invalidMarkdown) {
+            try PrivateSkillTransfer(reading: source)
+        }
+        try Data(repeating: 65, count: PrivateSkillTransfer.byteLimit + 1).write(to: source)
+        #expect(throws: PrivateSkillTransfer.TransferError.tooLarge) {
+            try PrivateSkillTransfer(reading: source)
+        }
+    }
+
     @Test func scannerReadsFlatAndClaudeCodeLayouts() throws {
         let testDirectoryURL = try makeTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: testDirectoryURL) }

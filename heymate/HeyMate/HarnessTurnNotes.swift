@@ -276,11 +276,11 @@ enum HarnessRoutineChange: Equatable {
 
 enum HarnessRoutineDeclaration {
     static func schedule(everyMinutes: Int?) -> RoutineSchedule {
-        let minutes = max(1, everyMinutes ?? 60)
+        let minutes = max(RoutineSchedule.minimumMinutes, everyMinutes ?? 60)
         if minutes % 60 == 0 {
             return .everyHours(minutes / 60)
         }
-        return .everyHours(max(1, minutes / 60))
+        return .everyMinutes(minutes)
     }
 
     static func title(of routine: MateRoutine) -> String {
@@ -313,29 +313,29 @@ enum HarnessRoutineDeclaration {
         let title = (titled?.isEmpty == false) ? titled : nil
         switch request.action {
         case .create:
-            return [upsert(
-                matching: title,
-                mateID: mateID,
-                existing: existing,
-                everyMinutes: request.everyMinutes,
-                task: storedTask(title: title, work: request.task),
-                now: now,
-                calendar: calendar,
-                createIfMissing: true
-            )].compactMap { $0 }
+            let task = storedTask(title: title, work: request.task)
+            let cadence = schedule(everyMinutes: request.everyMinutes)
+            if let title, var current = match(title, mateID: mateID, existing: existing) {
+                current.task = task
+                updateSchedule(cadence, in: &current, now: now, calendar: calendar)
+                return [.upsert(current)]
+            }
+            return [.upsert(.scheduled(mateID: mateID, task: task, schedule: cadence, now: now, calendar: calendar))]
         case .update:
-            let renamed = request.newTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
-            let nextTitle = (renamed?.isEmpty == false) ? renamed : title
-            return [upsert(
-                matching: title,
-                mateID: mateID,
-                existing: existing,
-                everyMinutes: request.everyMinutes,
-                task: storedTask(title: nextTitle, work: request.task),
-                now: now,
-                calendar: calendar,
-                createIfMissing: false
-            )].compactMap { $0 }
+            guard let title, var current = match(title, mateID: mateID, existing: existing) else { return [] }
+            let originalTitle = self.title(of: current)
+            let renamed = (request.newTitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let nextTitle = renamed.isEmpty ? originalTitle : renamed
+            if let work = request.task {
+                current.task = storedTask(title: nextTitle, work: work)
+            } else if nextTitle != originalTitle {
+                let body = current.task.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).dropFirst().first
+                current.task = storedTask(title: nextTitle, work: body.map(String.init))
+            }
+            if let minutes = request.everyMinutes {
+                updateSchedule(schedule(everyMinutes: minutes), in: &current, now: now, calendar: calendar)
+            }
+            return [.upsert(current)]
         case .pause:
             guard let title, let routine = match(title, mateID: mateID, existing: existing) else { return [] }
             return [.upsert(MateRoutineAccounting.pauseManually(routine))]
@@ -362,37 +362,10 @@ enum HarnessRoutineDeclaration {
         return trimmedTitle + "\n" + trimmedWork
     }
 
-    private static func upsert(
-        matching title: String?,
-        mateID: UUID,
-        existing: [MateRoutine],
-        everyMinutes: Int?,
-        task: String,
-        now: Date,
-        calendar: Calendar,
-        createIfMissing: Bool
-    ) -> HarnessRoutineChange? {
-        let schedule = schedule(everyMinutes: everyMinutes)
-        if let title, let existing = match(title, mateID: mateID, existing: existing) {
-            var copy = existing
-            copy.task = task
-            copy.schedule = schedule
-            copy.nextRunAt = schedule.advance(from: now, now: now, calendar: calendar)
-            return .upsert(copy)
-        }
-        guard createIfMissing else { return nil }
-        let routine = MateRoutine(
-            id: UUID(),
-            mateID: mateID,
-            task: task,
-            enabled: true,
-            schedule: schedule,
-            nextRunAt: schedule.advance(from: now, now: now, calendar: calendar),
-            lastRunAt: nil,
-            lastStatusMessage: nil,
-            consecutiveFailures: 0,
-            pausedReason: nil
-        )
-        return .upsert(routine)
+    private static func updateSchedule(_ schedule: RoutineSchedule, in routine: inout MateRoutine, now: Date, calendar: Calendar) {
+        guard routine.schedule != schedule else { return }
+        routine.schedule = schedule
+        routine.nextRunAt = schedule.advance(from: now, now: now, calendar: routine.scheduleCalendar(calendar))
+        routine.pendingRetryAt = nil
     }
 }

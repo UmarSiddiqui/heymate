@@ -193,6 +193,9 @@ struct ComposioProvisioner: Sendable {
             // COMPOSIO_SEARCH_TOOLS immediately.
             body["connected_accounts"] = connectedAccounts
         }
+        if connectedAccounts.values.contains(where: { $0.count > 1 }) {
+            body["multi_account"] = ["enable": true, "max_accounts_per_toolkit": 10, "require_explicit_selection": true]
+        }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         return request
     }
@@ -313,9 +316,12 @@ nonisolated enum ComposioAgentAttachment {
                   [String: ComposioConnectionRecord].self,
                   from: data
               ) else { return [] }
-        return records.values
+        let selected = records.values
             .map { "\($0.toolkitSlug):\($0.connectedAccountID)" }
-            .sorted()
+        let alternates = connectedAccounts(userDefaults: userDefaults).flatMap { slug, ids in
+            ids.map { "\(slug):\($0)" }
+        }
+        return Array(Set(selected + alternates)).sorted()
     }
 
     /// Account selection map accepted by Tool Router session creation.
@@ -327,9 +333,18 @@ nonisolated enum ComposioAgentAttachment {
                   [String: ComposioConnectionRecord].self,
                   from: data
               ) else { return [:] }
+        let inventoryData = userDefaults.data(forKey: ComposioConnectionsRuntime.accountInventoryKey)
+        let inventory = inventoryData.flatMap {
+            try? JSONDecoder().decode([String: [ComposioConnectedAccountSummary]].self, from: $0)
+        } ?? [:]
         return records.values.reduce(into: [:]) { result, record in
             guard !record.connectedAccountID.isEmpty else { return }
-            result[record.toolkitSlug] = [record.connectedAccountID]
+            if let accounts = inventory[record.toolkitSlug], !accounts.contains(where: {
+                $0.connectedAccountID == record.connectedAccountID
+            }) { return }
+            let others = (inventory[record.toolkitSlug] ?? []).map(\.connectedAccountID)
+                .filter { !$0.isEmpty && $0 != record.connectedAccountID }
+            result[record.toolkitSlug] = [record.connectedAccountID] + Array(Set(others).sorted().prefix(9))
         }
     }
 
@@ -386,12 +401,18 @@ nonisolated enum ComposioAgentAttachment {
         let appsLine = names.isEmpty
             ? "no composio apps are enabled for this chat. do not search for or call composio tools."
             : "connected through composio: \(names.joined(separator: ", "))."
+        let routedApps = enabledRecords
+            .filter { ComposioConnectionsRuntime.multiAccountToolkits.contains($0.toolkitSlug) }
+            .map { $0.displayName.isEmpty ? $0.toolkitSlug : $0.displayName }
+            .sorted()
+        let routingLine = routedApps.isEmpty ? "" :
+            "\n- for \(routedApps.joined(separator: " and ")), pass the account label explicitly named by the user as tools[].account. if the tool asks which account to use for a write, ask the person and wait. use the account identity in the result when reporting which account you used."
         return """
         connected apps:
         - \(appsLine)
         - those are the user's live accounts, not general knowledge. when the question is about one of them — their own videos, subscriptions, playlists, mail, issues — read the answer out of the account instead of answering from what you already know about the service.
         - some of your tools are not listed up front. if you do not see a composio tool in your list, use your own tool search first to find one whose name contains COMPOSIO — codex keeps mcp tools behind that search, and a turn that skips it sees nothing and wrongly concludes there is no connection.
-        - the composio tools come as a pair: COMPOSIO_SEARCH_TOOLS finds the tool for the app and action, then COMPOSIO_MULTI_EXECUTE_TOOL runs it. one search then one execute is the normal shape of such a turn.
+        - the composio tools come as a pair: COMPOSIO_SEARCH_TOOLS finds the tool for the app and action, then COMPOSIO_MULTI_EXECUTE_TOOL runs it. one search then one execute is the normal shape of such a turn.\(routingLine)
         - when the search comes back with tools for the app, run one. the search only returns tools for accounts that are already authorised, so a result *is* the proof the account works — there is nothing to verify first.
         - you cannot connect or disconnect apps, and there is no tool for it here. if an app really is missing, say so and tell the user to open Tools in HeyMate, where they connect it themselves.
         - never say an app is out of reach before the search has actually come back empty.

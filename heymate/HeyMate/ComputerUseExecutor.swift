@@ -150,8 +150,22 @@ final class ComputerUseExecutor {
             return ComputerUseOutcome(summary: "Dragged.", payload: nil)
 
         case .typeText(let text):
+            let before = DictationInserter.focusedDraftField()
+            RecentDraftRevision.invalidate()
             try await typeText(text)
+            if let before {
+                try await Task.sleep(for: .milliseconds(90))
+                RecentDraftRevision.record(text, replacing: before)
+            }
             return ComputerUseOutcome(summary: "Typed \(text.count) characters.", payload: nil)
+
+        case .replaceRecentDraft(let id, let text):
+            try await RecentDraftRevision.replace(id: id, with: text)
+            return ComputerUseOutcome(summary: "Revised the draft in place.", payload: nil)
+
+        case .undoRecentDraft(let id):
+            try await RecentDraftRevision.undo(id: id)
+            return ComputerUseOutcome(summary: "Restored the previous draft.", payload: nil)
 
         case .pressKeyCombination(let combination):
             try Task.checkCancellation()

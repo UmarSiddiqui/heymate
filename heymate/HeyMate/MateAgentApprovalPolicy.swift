@@ -24,9 +24,9 @@ nonisolated enum MateAgentApprovalPolicy {
         guard mode == .fullAccess, let tool = toolName(params), let subject = subject(params, tool: tool) else { return false }
         switch tool {
         case "write", "edit":
-            return ApprovalFloor.reasonPlanNeedsHuman(subject) == nil
+            return ApprovalFloor.reasonOperationNeedsHuman(subject) == nil
         case "bash":
-            return ApprovalFloor.reasonPlanNeedsHuman(subject) == nil && !runsTriggeredProgram(subject)
+            return ApprovalFloor.reasonOperationNeedsHuman(subject) == nil && !runsTriggeredProgram(subject)
         default:
             return false
         }

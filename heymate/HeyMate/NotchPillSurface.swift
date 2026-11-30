@@ -27,11 +27,13 @@ final class NotchPillModel: ObservableObject {
     /// Pointer is resting on the tab. Highlights compact surface without
     /// changing geometry; open-on-hover remains controller policy.
     @Published var isHovered = false
+    @Published var isFileDragTargeted = false
     @Published var openingCue: NotchOpenCue?
     @Published var reducesMotion = false
 
     @Published var hasUsage = false
     @Published var usageProviderCount = 0
+    @Published var todaySuggestionCount = 0
 
     /// Highest-priority ambient fact from the micro-apps (media, timer,
     /// battery…). Shown in the trailing slot when the companion is
@@ -60,7 +62,7 @@ final class NotchPillModel: ObservableObject {
 
     /// Only live status or usage needs space outside the camera housing.
     var wantsWidenedFrame: Bool {
-        showsStatusText || hasUsage
+        showsStatusText || hasUsage || todaySuggestionCount > 0
     }
 }
 
@@ -72,16 +74,19 @@ final class NotchPillModel: ObservableObject {
 struct NotchPillView: View {
     @ObservedObject var model: NotchPillModel
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    private var reduceMotion: Bool { accessibilityReduceMotion || model.reducesMotion }
 
     var body: some View {
         VStack(spacing: 0) {
             pillCore
+                .padding(.bottom, model.occludedTopInset > 0 ? NotchLayoutMath.shelfDropEdgeHeight : 0)
             if model.isOutlineEnabled {
                 Spacer(minLength: 0)
             }
         }
         .padding(.horizontal, model.isOutlineEnabled ? NotchLayoutMath.outlinePad : 0)
         .padding(.bottom, model.isOutlineEnabled ? NotchLayoutMath.outlinePad : 0)
+        .environment(\.companionMotionSuppressed, reduceMotion)
     }
 
     private var housingCornerRadius: CGFloat {
@@ -129,6 +134,7 @@ struct NotchPillView: View {
             .frame(width: geometry.size.width, height: geometry.size.height)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("notch-pill-\(Int(model.occludedTopInset))")
         .accessibilityLabel(Text(accessibilitySummary))
         .background(housingFill)
@@ -139,10 +145,12 @@ struct NotchPillView: View {
             .allowsHitTesting(false)
         }
         .overlay { closeEchoGlow }
-        .animation(accessibilityReduceMotion ? nil : .easeOut(duration: 0.18), value: model.isHovered)
-        .animation(accessibilityReduceMotion ? nil : .easeInOut(duration: 0.22), value: model.voiceState)
-        .animation(accessibilityReduceMotion ? nil : .easeInOut(duration: 0.22), value: model.activity)
-        .animation(accessibilityReduceMotion ? nil : .easeInOut(duration: 0.2), value: model.isOutlineEnabled)
+        .clipShape(Rectangle().inset(by: model.occludedTopInset > 0 && !model.wantsWidenedFrame
+            ? 0 : -NotchLayoutMath.outlinePad))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: model.isHovered)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.voiceState)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: model.activity)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.isOutlineEnabled)
     }
 
     // MARK: Chrome
@@ -196,7 +204,7 @@ struct NotchPillView: View {
     @ViewBuilder
     private var leadingSlot: some View {
         if let cue = model.openingCue {
-            NotchOpenRing(cue: cue, reduceMotion: accessibilityReduceMotion || model.reducesMotion)
+            NotchOpenRing(cue: cue, reduceMotion: reduceMotion)
                 .frame(width: 16, height: 16)
                 .accessibilityHidden(true)
         } else {
@@ -228,6 +236,13 @@ struct NotchPillView: View {
                     Image(systemName: activity.symbolName)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(activity.tintColor)
+                } else if model.todaySuggestionCount > 0 {
+                    Label("\(model.todaySuggestionCount)", systemImage: "rectangle.stack")
+                        .font(.system(size: 10, weight: .medium))
+                        .monospacedDigit()
+                        .fixedSize()
+                        .foregroundStyle(DS.Colors.textSecondary)
+                        .accessibilityHidden(true)
                 }
             }
         }
@@ -266,7 +281,7 @@ struct NotchPillView: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(model.themeColor)
                 } else {
-                    NotchSpeakingWaveform(reduceMotion: accessibilityReduceMotion || model.reducesMotion)
+                    NotchSpeakingWaveform(reduceMotion: reduceMotion)
                 }
             case .idle:
                 if let status = model.agentStatus {
@@ -295,8 +310,15 @@ struct NotchPillView: View {
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .foregroundColor(DS.Colors.textPrimary.opacity(0.92))
-            .contentTransition(.opacity)
+            // Countdowns roll digit by digit instead of crossfading the
+            // whole label once a second.
+            .contentTransition(rollsDigits ? .numericText(countsDown: true) : .opacity)
+            .animation(rollsDigits ? .snappy(duration: 0.28) : nil, value: text)
             .padding(.horizontal, 3)
+    }
+
+    private var rollsDigits: Bool {
+        !reduceMotion
     }
 
     private var accessibilitySummary: String {
@@ -310,7 +332,10 @@ struct NotchPillView: View {
             if let activity = model.activity {
                 return "HeyMate, \(activity.kind.rawValue) \(activity.trailingText)"
             }
-            return model.isSilentModeEnabled ? "HeyMate, ready, silent mode" : "HeyMate, ready"
+            let ready = model.isSilentModeEnabled ? "HeyMate, ready, silent mode" : "HeyMate, ready"
+            let count = model.todaySuggestionCount
+            guard count > 0 else { return ready }
+            return "\(ready), \(count) \(count == 1 ? "suggestion" : "suggestions") for Today"
         case .listening: return "HeyMate, listening"
         case .processing: return "HeyMate, thinking"
         case .responding: return model.isSilentModeEnabled ? "HeyMate, replying" : "HeyMate, speaking"
@@ -369,6 +394,7 @@ struct NotchSpeakingRings: View {
 /// not because a 24fps clock ticked. Only instantiated while listening.
 struct NotchLiveWaveform: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.companionMotionSuppressed) private var motionSuppressed
     let audioPowerLevel: CGFloat
     let themeColor: Color
 
@@ -388,7 +414,7 @@ struct NotchLiveWaveform: View {
                     .cueMotion(.listenStart, part: .item(barIndex))
             }
         }
-        .animation(accessibilityReduceMotion ? nil : .easeOut(duration: 0.09), value: audioPowerLevel)
+        .animation(accessibilityReduceMotion || motionSuppressed ? nil : .easeOut(duration: 0.09), value: audioPowerLevel)
     }
 
     private func height(forWeight weight: CGFloat) -> CGFloat {

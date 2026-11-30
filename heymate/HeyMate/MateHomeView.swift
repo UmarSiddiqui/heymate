@@ -225,7 +225,6 @@ struct MateHomeView: View {
             }
         }
         .onDisappear {
-            companionManager.updateCurrentDraft(typedMessageInput)
             companionManager.unregisterTaskUpdates(owner: taskUpdatesOwner)
             removeImagePasteMonitor()
         }
@@ -1482,6 +1481,18 @@ struct MateHomeView: View {
                         }.buttonStyle(.plain).font(DS.Fonts.caption)
                     }
                 }
+                ForEach(mateInbox.blockingItems.filter { item in
+                    guard item.chatID == companionManager.currentChat.id else { return false }
+                    if case .question = item.kind { return true }
+                    return false
+                }) { item in
+                    MateInboxQuestionRow(
+                        item: item,
+                        answer: { companionManager.answerMateInboxItem(id: item.id, answer: $0) },
+                        dismiss: { _ = mateInbox.resolve(id: item.id, summary: "Dismissed") }
+                    )
+                    .frame(maxWidth: 580, alignment: .leading)
+                }
                 Color.clear.frame(height: 1).id("mate-transcript-bottom")
             }
             .frame(maxWidth: MateHomeLayout.readingMeasure, alignment: .leading)
@@ -1706,7 +1717,7 @@ struct MateHomeView: View {
     }
 
     private var taskUpdateCount: Int {
-        (inboxApprovalMateID == nil ? 0 : 1) + mateInbox.pendingItems.filter { item in
+        (inboxApprovalMateID == nil ? 0 : 1) + mateInbox.blockingItems.filter { item in
             companionManager.mates.contains { $0.id == item.mateID && !$0.archived }
         }.count + companionManager.agentRuns.filter { run in
             run.status.needsUser && run.chatOwner != nil && companionManager.mates.contains {
@@ -1749,6 +1760,7 @@ struct MateHomeView: View {
                 ChatTaskCard(run: run, mateName: taskMateName(run), manager: companionManager,
                              artifactPaths: companionManager.harnessReplyChrome[message.id]?.artifactPaths ?? [])
                     .id("task-\(run.id)")
+                visualAnswerActions(message)
                 ChatMessageActionBar(
                     text: message.visibleText, isUser: false,
                     isRevealed: hovered || message.id == messageWindow.visible.last?.id,
@@ -1843,6 +1855,17 @@ struct MateHomeView: View {
                         .chatReplyCopyMenu(shown)
                         .cueMotion(.messageReceived, bornAt: message.createdAt, anchor: .topLeading)
                         .cueMotion(.question, part: .item(0), bornAt: message.createdAt, anchor: .topLeading)
+                        visualAnswerActions(message)
+                        ActiveDocumentReceipt(coverage: message.activeDocument, companionManager: companionManager, asTalk: false)
+                        RoutineReceiptRows(ids: message.routineIDs, companionManager: companionManager)
+                        if isLatest, !companionManager.isComposerStopVisible,
+                           !companionManager.areReplyFollowUpsPaused,
+                           !companionManager.dismissedReplyFollowUps.contains(message.id) {
+                            ReplyFollowUpButtons(suggestions: message.followUpActions,
+                                onSelect: { companionManager.selectReplyFollowUp($0, messageID: message.id, asTalk: false) },
+                                onDismiss: { companionManager.dismissReplyFollowUp(message.id) },
+                                onPresent: { companionManager.noteReplyFollowUpsPresented(message.id) })
+                        }
                         if let work {
                             let paths = report.presentedArtifacts.filter {
                                 $0.hasPrefix("/") && AgentWorkResults.verifiedFile(URL(fileURLWithPath: $0))
@@ -1904,6 +1927,19 @@ struct MateHomeView: View {
         }
     }
 
+    @ViewBuilder
+    private func visualAnswerActions(_ message: ChatMessage) -> some View {
+        if message.hasSavedVisualAnswer {
+            HStack(spacing: 6) {
+                Button("Replay") { companionManager.replayChatDrawing(messageID: message.id) }
+                    .dsCapsuleButtonStyle(.secondary)
+                Button("Inspect") { companionManager.replayChatDrawing(messageID: message.id, inspect: true) }
+                    .dsCapsuleButtonStyle(.secondary)
+            }
+            .disabled(companionManager.isComposerStopVisible)
+        }
+    }
+
     private var streamingRow: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
@@ -1924,6 +1960,9 @@ struct MateHomeView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if isMainHeyMateActive {
+                DraftRevisionReceipt(companionManager: companionManager)
+            }
             if !imageAttachments.isEmpty {
                 ChatAttachmentPreviewStrip(attachments: imageAttachments, remove: removeImageAttachment)
             }
@@ -2258,8 +2297,11 @@ struct MateHomeView: View {
                 get: { !companionManager.isSilentModeEnabled },
                 set: { companionManager.isSilentModeEnabled = !$0 }
             ))
-            if companionManager.offersContinuousVoiceChat {
+            if companionManager.offersContinuousVoiceChat && !isSilent {
                 Divider()
+                if isVoiceChatActive && companionManager.voiceState != .listening {
+                    Button("Interrupt and talk") { companionManager.interruptSubscriptionVoiceChat() }
+                }
                 Button(isVoiceChatActive ? "Stop voice chat" : "Start voice chat") {
                     companionManager.toggleSubscriptionVoiceChat()
                 }
@@ -2398,10 +2440,14 @@ struct MateHomeView: View {
         isHoldingTalk = true
         let attachments = imageAttachments
         let documents = documentAttachments
+        let draftChat = companionManager.currentChat
         Task {
             await companionManager.voiceDictation.beginHoldToTalk(
                 existingDraft: typedMessageInput,
                 onDraftChange: { typedMessageInput = $0 },
+                onInterrupted: { transcript, reason in
+                    companionManager.saveInterruptedDictation(transcript, reason: reason, in: draftChat)
+                },
                 onSubmit: { finalText in
                     let trimmed = finalText.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !trimmed.isEmpty || !attachments.isEmpty || !documents.isEmpty else { return }
@@ -2912,13 +2958,62 @@ struct MateHomeView: View {
     }
 }
 
-/// One routine with its controls. Shared by the chat drawer and the mate's
-/// sheet, which both list that mate's routines.
+struct ActiveDocumentReceipt: View {
+    let coverage: ActiveDocumentContext.Coverage?
+    @ObservedObject var companionManager: CompanionManager
+    let asTalk: Bool
+
+    var body: some View {
+        if let coverage {
+            VStack(alignment: .leading, spacing: 5) {
+                Label(coverage.title, systemImage: "doc.text")
+                    .font(DS.Fonts.caption.weight(.semibold))
+                    .foregroundColor(DS.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(coverage.detail)
+                    .font(DS.Fonts.caption)
+                    .foregroundColor(DS.Colors.textSecondary)
+                if companionManager.canContinueActiveDocument(coverage, asTalk: asTalk) {
+                    Button("Read next section") {
+                        companionManager.continueActiveDocument(coverage, asTalk: asTalk)
+                    }
+                    .dsCapsuleButtonStyle(.secondary)
+                }
+            }
+            .padding(8)
+            .dsSurface(.card)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Document used in this answer")
+        }
+    }
+}
+
+struct RoutineReceiptRows: View {
+    let ids: [UUID]?
+    @ObservedObject var companionManager: CompanionManager
+
+    var body: some View {
+        ForEach(ids ?? [], id: \.self) { id in
+            if let routine = companionManager.routines.first(where: { $0.id == id }),
+               let mate = companionManager.mates.first(where: { $0.id == routine.mateID && !$0.archived }) {
+                RoutineRow(routine: routine, showsMateName: false, mateName: mate.name,
+                           companionManager: companionManager, isConfirmation: true)
+            } else {
+                Text("Routine unavailable")
+                    .font(DS.Fonts.caption)
+                    .foregroundColor(DS.Colors.textSecondary)
+            }
+        }
+    }
+}
+
+/// One routine with its controls, shared by saved receipts and mate settings.
 struct RoutineRow: View {
     let routine: MateRoutine
     var showsMateName: Bool
     var mateName: String
     @ObservedObject var companionManager: CompanionManager
+    var isConfirmation: Bool
     @State private var isEditing = false
     @State private var taskDraft = ""
     @State private var scheduleDraft = ""
@@ -2929,12 +3024,14 @@ struct RoutineRow: View {
         routine: MateRoutine,
         showsMateName: Bool,
         mateName: String,
-        companionManager: CompanionManager
+        companionManager: CompanionManager,
+        isConfirmation: Bool = false
     ) {
         self.routine = routine
         self.showsMateName = showsMateName
         self.mateName = mateName
         self.companionManager = companionManager
+        self.isConfirmation = isConfirmation
     }
 
     var body: some View {
@@ -2951,33 +3048,51 @@ struct RoutineRow: View {
                 Text(routine.task)
                     .font(DS.Fonts.headline)
                     .foregroundColor(DS.Colors.textPrimary)
-                    .lineLimit(2)
-                Text(routine.pausedReason ?? routine.schedule.summary)
+                    .lineLimit(isConfirmation ? nil : 2)
+                Text(isConfirmation ? routine.schedule.summary : (routine.pausedReason ?? routine.schedule.summary))
                     .font(DS.Fonts.body)
-                    .foregroundColor(routine.pausedReason == nil ? DS.Colors.textSecondary : DS.Colors.warningText)
+                    .foregroundColor(isConfirmation || !routine.isPaused ? DS.Colors.textSecondary : DS.Colors.warningText)
                     .lineLimit(2)
-                if let status = routine.lastStatusMessage, !status.isEmpty {
-                    Text(status)
-                        .font(DS.Fonts.body)
-                        .foregroundColor(DS.Colors.textTertiary)
-                        .lineLimit(3)
-                }
-                RoutineHistoryStrip(routine: routine)
-                HStack(spacing: 10) {
-                    if routine.pausedReason == nil {
-                        Button("Pause") { companionManager.pauseRoutine(id: routine.id) }
-                        Button("Run now") { companionManager.runRoutineNow(id: routine.id) }
-                    } else {
-                        Button("Resume") { companionManager.resumeRoutine(id: routine.id) }
+                if isConfirmation {
+                    Text(routine.isPaused ? (routine.pausedReason ?? "Paused") : "Next run \(routine.nextRunLabel())")
+                        .font(DS.Fonts.caption)
+                        .foregroundColor(routine.isPaused ? DS.Colors.warningText : DS.Colors.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if let status = routine.lastStatusMessage, !status.isEmpty {
+                        Text(status)
+                            .font(DS.Fonts.body)
+                            .foregroundColor(DS.Colors.textTertiary)
+                            .lineLimit(3)
                     }
+                    RoutineHistoryStrip(routine: routine)
+                }
+                HStack(spacing: 10) {
                     Button("Edit") { beginEditing() }
-                    Button("Delete") { confirmingDelete = true }
-                    RoutineRunLimitMenu(routine: routine, companionManager: companionManager)
+                    if !routine.isPaused {
+                        Button("Pause") {
+                            errorText = companionManager.pauseRoutine(id: routine.id) ? nil : "Couldn’t pause the routine."
+                        }
+                        if !isConfirmation { Button("Run now") { companionManager.runRoutineNow(id: routine.id) } }
+                    } else {
+                        Button("Resume") {
+                            errorText = companionManager.resumeRoutine(id: routine.id) ? nil : "Couldn’t resume the routine."
+                        }
+                    }
+                    if !isConfirmation {
+                        Button("Delete") { confirmingDelete = true }
+                        RoutineRunLimitMenu(routine: routine, companionManager: companionManager)
+                    }
                 }
                 .font(DS.Fonts.control)
                 .buttonStyle(.plain)
                 .foregroundColor(DS.Colors.textSecondary)
                 .pointerCursor()
+            }
+            if let errorText {
+                Text(errorText)
+                    .font(DS.Fonts.micro)
+                    .foregroundColor(DS.Colors.destructiveText)
             }
         }
         .padding(10)
@@ -2988,7 +3103,7 @@ struct RoutineRow: View {
         )
         .confirmationDialog("Delete this routine?", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) {
-                companionManager.deleteRoutine(id: routine.id)
+                errorText = companionManager.deleteRoutine(id: routine.id) ? nil : "Couldn’t delete the routine."
             }
             Button("Cancel", role: .cancel) {}
         }
@@ -3015,11 +3130,6 @@ struct RoutineRow: View {
                         .fill(DS.Colors.background)
                 )
                 .onSubmit(save)
-            if let errorText {
-                Text(errorText)
-                    .font(DS.Fonts.micro)
-                    .foregroundColor(DS.Colors.destructiveText)
-            }
             HStack(spacing: 10) {
                 Button("Save", action: save)
                 Button("Cancel") {
@@ -3103,7 +3213,10 @@ struct RoutineAddField: View {
             errorText = RoutinePhraseParser.invalidScheduleMessage
             return
         }
-        companionManager.addRoutine(routine)
+        guard companionManager.addRoutine(routine) else {
+            errorText = "Couldn’t save the routine."
+            return
+        }
         draft = ""
         errorText = nil
     }

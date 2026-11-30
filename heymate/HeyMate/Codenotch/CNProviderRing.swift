@@ -9,15 +9,16 @@ struct CNProviderRing: View {
     var weeklyFraction: Double? = nil
     var showsRemaining = false
     var isStale = false
+    var isWeeklyStale = false
     var activity: CNActivitySummary?
     var isRefreshing = false
     var reduceMotion = false
     var isBlocked = false
+    var emphasizesBrand = false
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var spin: Double = 0
     private var still: Bool { systemReduceMotion || reduceMotion }
     private var band: CNUsageBand { CNUsageBand.band(for: usedFraction ?? 0) }
-    private var showsShutRings: Bool { isBlocked || (usedFraction ?? 0) >= 1 || (weeklyFraction ?? 0) >= 1 }
     private var sweep: CGFloat {
         CGFloat(min(max(CNPercent.metered(usedFraction ?? 0, showingRemaining: showsRemaining), 0), 1))
     }
@@ -25,8 +26,14 @@ struct CNProviderRing: View {
         CGFloat(min(max(CNPercent.metered(weeklyFraction ?? 0, showingRemaining: showsRemaining), 0), 1))
     }
     private var primaryColor: Color {
-        if showsShutRings { return showsRemaining ? .gray : CNUsageBand.exhausted.color }
+        if isStale { return .gray }
+        if isBlocked { return showsRemaining ? .gray : CNUsageBand.exhausted.color }
         return band == .ample ? provider.tint : band.color
+    }
+    private var weeklyColor: Color {
+        if isWeeklyStale { return .gray }
+        if isBlocked { return showsRemaining ? .gray : CNUsageBand.exhausted.color }
+        return CNUsageBand.band(for: weeklyFraction ?? 0).color
     }
 
     var body: some View {
@@ -41,18 +48,19 @@ struct CNProviderRing: View {
                         .animation(CNNotchMotion.respectingReduceMotion(CNNotchMotion.reading, still), value: sweep)
                         .animation(CNNotchMotion.respectingReduceMotion(CNNotchMotion.reading, still), value: band)
                 }
-                // Transient activity wins the inside band; week remains in details.
-                if weeklyFraction != nil, activity == nil || activity?.state == .idle {
+            }.opacity(isStale ? 0.45 : 1)
+            // Transient activity wins the inside band; week remains in details.
+            if weeklyFraction != nil, activity == nil || activity?.state == .idle {
+                ZStack {
                     Circle().inset(by: 6).stroke(.white.opacity(0.14), lineWidth: 1.4)
                     Circle().inset(by: 6).trim(from: 0, to: weeklySweep)
-                        .stroke(showsShutRings ? primaryColor : CNUsageBand.band(for: weeklyFraction ?? 0).color,
-                                style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                        .stroke(weeklyColor, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(CNNotchMotion.respectingReduceMotion(CNNotchMotion.reading, still), value: weeklySweep)
-                }
-                NotchProviderGlyph(provider: provider, size: 20)
-                    .opacity(showsShutRings ? 0.4 : usedFraction == nil ? 0.65 : 1)
-            }.opacity(isStale ? 0.45 : 1)
+                }.opacity(isWeeklyStale ? 0.45 : 1)
+            }
+            NotchProviderGlyph(provider: provider, size: emphasizesBrand ? 24 : 20, emphasizesBrand: emphasizesBrand)
+                .opacity(emphasizesBrand ? 1 : (isBlocked ? 0.4 : usedFraction == nil ? 0.65 : 1))
             if let activity, activity.state != .idle {
                 if activity.state == .working {
                     if still {

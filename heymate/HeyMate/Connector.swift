@@ -93,6 +93,20 @@ enum ConnectorToolRisk: Int, Codable, Comparable, Sendable {
     /// least — so `COMPOSIO_MULTI_EXECUTE_TOOL`, which can run anything, still
     /// stops for a yes.
     static func inferred(forToolNamed toolName: String, ceiling: ConnectorToolRisk) -> ConnectorToolRisk {
+        singleToolRisk(toolName, arguments: [:], ceiling: ceiling)
+    }
+
+    private static func singleToolRisk(
+        _ toolName: String,
+        arguments: [String: Any],
+        ceiling: ConnectorToolRisk
+    ) -> ConnectorToolRisk {
+        let slug = toolName.components(separatedBy: "__").last?.uppercased() ?? ""
+        if gmailTrashActions.contains(slug) { return min(.destructive, ceiling) }
+        if gmailLabelActions.contains(slug) {
+            // A label mutation can also move mail to Trash.
+            return min(containsGmailTrashLabel(arguments) ? .destructive : .reversibleWrite, ceiling)
+        }
         let orderedTokens = tokenize(toolName)
         var tokens = Set(orderedTokens)
         // Words like "message" and "post" are nouns after a read verb:
@@ -134,7 +148,7 @@ enum ConnectorToolRisk: Int, Codable, Comparable, Sendable {
         guard tokens.contains("composio"),
               tokens.contains("multi"),
               tokens.contains("execute") else {
-            return inferred(forToolNamed: toolName, ceiling: ceiling)
+            return singleToolRisk(toolName, arguments: arguments, ceiling: ceiling)
         }
         guard let tools = arguments["tools"] as? [Any], !tools.isEmpty else {
             return ceiling
@@ -152,11 +166,33 @@ enum ConnectorToolRisk: Int, Codable, Comparable, Sendable {
             // not a delivery. Every actual send still reaches the approval floor.
             let draftOnly: Set<String> = ["GMAIL_CREATE_EMAIL_DRAFT", "GMAIL_UPDATE_DRAFT",
                 "OUTLOOK_CREATE_DRAFT", "OUTLOOK_CREATE_DRAFT_REPLY", "OUTLOOK_CREATE_ME_MESSAGE_REPLY_ALL_DRAFT"]
+            let nestedArguments = tool["arguments"] as? [String: Any]
+            guard tool["arguments"] == nil || nestedArguments != nil else { return ceiling }
             let risk = draftOnly.contains(name.uppercased()) ? min(.reversibleWrite, ceiling)
-                : inferred(forToolNamed: name, ceiling: ceiling)
+                : singleToolRisk(name, arguments: nestedArguments ?? [:], ceiling: ceiling)
             batchRisk = max(batchRisk, risk)
         }
         return batchRisk
+    }
+
+    private static let gmailLabelActions: Set<String> = [
+        "GMAIL_ADD_LABEL_TO_EMAIL", "GMAIL_BATCH_MODIFY_MESSAGES", "GMAIL_MODIFY_THREAD_LABELS"
+    ]
+    private static let gmailTrashActions: Set<String> = [
+        "GMAIL_MOVE_TO_TRASH", "GMAIL_MOVE_THREAD_TO_TRASH"
+    ]
+
+    private static func containsGmailTrashLabel(_ value: Any) -> Bool {
+        switch value {
+        case let text as String:
+            return text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("TRASH") == .orderedSame
+        case let values as [Any]:
+            return values.contains(where: containsGmailTrashLabel)
+        case let fields as [String: Any]:
+            return fields.values.contains(where: containsGmailTrashLabel)
+        default:
+            return false
+        }
     }
 
     /// Whole tokens, never substrings: `forget_account` contains "get" and is
