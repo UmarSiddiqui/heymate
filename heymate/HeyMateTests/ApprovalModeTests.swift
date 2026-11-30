@@ -42,6 +42,14 @@ struct ApprovalModeTests {
         ("Run git push --force on main", "deletes something"),
         ("Buy the domain on Namecheap", "handles money or credentials"),
         ("Read the API token from .env", "handles money or credentials"),
+        ("Label matching emails and send a summary to Sam", "sends something"),
+        ("Apply the Receipts label, then email the team", "sends something"),
+        ("Label these emails and plan to email Sam", "sends something"),
+        ("Label the emails, then forward the latest thread", "sends something"),
+        ("Remove the Receipts label from these emails, then trash them", "deletes something"),
+        ("Label matching emails and delete the originals", "deletes something"),
+        ("Remove emails and labels from Gmail", "deletes something"),
+        ("Remove the Receipts label from these emails and buy a domain", "handles money or credentials"),
     ])
     func plansThatTouchTheFloorStillAsk(plan: String, reason: String) {
         #expect(ApprovalFloor.reasonPlanNeedsHuman(plan) == reason)
@@ -52,6 +60,13 @@ struct ApprovalModeTests {
         "1. Read invoices.csv\n2. Write a summary to output/summary.md",
         "Update the display settings copy and the payload parser",
         "Rename sections in the landing page draft",
+        "Apply the Receipts label to matching emails.",
+        "Find and label emails in Gmail.",
+        "Label the invoice emails in Gmail.",
+        "Remove the Review label from today's invoice emails.",
+        "1. Find the matching Gmail threads.\n2. Remove the Receipts label from these emails.",
+        "Remove label Receipts from these emails.",
+        "Remove labels from the selected email.",
     ])
     func ordinaryPlansStartOnTheirOwn(plan: String) {
         #expect(ApprovalFloor.reasonPlanNeedsHuman(plan) == nil)

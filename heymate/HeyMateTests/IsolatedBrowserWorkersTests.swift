@@ -11,6 +11,7 @@ struct IsolatedBrowserWorkersTests {
         var active = 0
         var maximumActive = 0
         var failure = false
+        var address = "https://fixture.test"
         var onNavigate: (() -> Void)?
         func start() async throws {}
         func stop() { stopped = true }
@@ -30,7 +31,7 @@ struct IsolatedBrowserWorkersTests {
             guard !stopped else { throw CancellationError() }
             if failure { throw CuaDriverClientError.toolFailed("synthetic refusal") }
             if tool == "get_browser_state" {
-                return ["page": ["title": "Fixture", "url": "https://fixture.test"], "outline": "Fixture content",
+                return ["page": ["title": "Fixture", "url": address], "outline": "Fixture content",
                     "refs": [["ref": "p1:0", "role": "textbox", "name": "Name", "actions": ["type"]],
                              ["ref": "p1:1", "role": "button", "name": "Send", "actions": ["click"]],
                              ["ref": "p1:2", "role": "textbox", "name": "Password", "actions": ["type"]]]]
@@ -215,5 +216,80 @@ struct IsolatedBrowserWorkersTests {
         #expect(await pendingApproval.value.isError)
         #expect(!driver.calls.contains { $0.0 == "browser_click" })
         pool.stopAll()
+    }
+
+    @Test func handoffOpensTheOwnedPageAfterTheBrowserTurnEnds() async throws {
+        let driver = Driver()
+        var shown: [Int32] = []
+        let pool = IsolatedBrowserWorkers(factory: { driver }, mode: { .fullAccess }, show: { shown.append($0); return true })
+        defer { pool.stopAll() }
+        let mate = UUID(), scope = UUID()
+        let owner = mate.uuidString + "/chat"
+        pool.setPersistentBrowser(true, for: mate)
+        let opened = await pool.perform(arguments: ["op": "open", "url": driver.address], owner: owner,
+                                        scope: scope.uuidString, mateID: mate) { _, _ in true }
+        try #require(!opened.isError)
+        #expect(pool.captureHandoffPage(for: mate, scope: UUID()) == nil)
+        let pageID = try #require(pool.captureHandoffPage(for: mate, scope: scope))
+        pool.finishTurn(owner: owner, scope: scope.uuidString, cancelled: false, mateID: mate)
+
+        #expect(await pool.takeOver(for: mate, pageID: pageID) == nil)
+        #expect(shown == [123])
+        #expect(pool.control(for: mate) == .person)
+        #expect(driver.calls.filter { $0.0 == "browser_navigate" }.count == 1)
+    }
+
+    @Test func handoffRejectsAChangedPageAndLeavesTheBrowserAvailable() async throws {
+        let driver = Driver()
+        var shows = 0
+        let pool = IsolatedBrowserWorkers(factory: { driver }, mode: { .fullAccess }, show: { _ in shows += 1; return true })
+        defer { pool.stopAll() }
+        let mate = UUID(), scope = UUID()
+        let owner = mate.uuidString + "/chat"
+        pool.setPersistentBrowser(true, for: mate)
+        let opened = await pool.perform(arguments: ["op": "open", "url": driver.address], owner: owner,
+                                        scope: scope.uuidString, mateID: mate) { _, _ in true }
+        try #require(!opened.isError)
+        let pageID = try #require(pool.captureHandoffPage(for: mate, scope: scope))
+        pool.finishTurn(owner: owner, scope: scope.uuidString, cancelled: false, mateID: mate)
+        driver.address = "https://fixture.test/changed"
+
+        #expect(await pool.takeOver(for: mate, pageID: pageID) != nil)
+        #expect(shows == 0)
+        #expect(!driver.stopped)
+        #expect(pool.control(for: mate) == .mate)
+        #expect(await pool.takeOver(for: mate, pageID: pageID) != nil)
+        #expect(await pool.takeOver(for: mate) == nil)
+    }
+
+    @Test func temporaryHandoffKeepsOnlyTheTaskBrowserAndBlocksItsAgentUntilHandBack() async throws {
+        let driver = Driver()
+        let pool = IsolatedBrowserWorkers(factory: { driver }, mode: { .fullAccess }, show: { $0 == 123 })
+        defer { pool.stopAll() }
+        let mate = UUID(), scope = UUID()
+        let owner = mate.uuidString + "/chat"
+        let opened = await pool.perform(arguments: ["op": "open", "url": driver.address], owner: owner,
+                                        scope: scope.uuidString) { _, _ in true }
+        try #require(!opened.isError)
+        #expect(pool.captureHandoffPage(for: UUID(), scope: scope) == nil)
+        let pageID = try #require(pool.captureHandoffPage(for: mate, scope: scope))
+        pool.finishTurn(owner: owner, scope: scope.uuidString, cancelled: false)
+        #expect(!driver.stopped)
+        #expect(await pool.takeOver(for: UUID(), pageID: pageID) != nil)
+        #expect(await pool.takeOver(for: mate, pageID: pageID) == nil)
+        #expect(pool.control(for: mate, pageID: pageID) == .person)
+
+        let next = UUID().uuidString
+        pool.beginTurn(owner: owner, scope: next)
+        let blocked = await pool.perform(arguments: ["op": "snapshot"], owner: owner, scope: next) { _, _ in true }
+        #expect(blocked.isError)
+        #expect(blocked.text.contains("Hand back"))
+        pool.handBack(for: mate)
+        pool.beginTurn(owner: owner, scope: next)
+        let resumed = await pool.perform(arguments: ["op": "snapshot"], owner: owner, scope: next) { _, _ in true }
+        #expect(!resumed.isError)
+        #expect(pool.control(for: mate, pageID: pageID) == .mate)
+        pool.finishTurn(owner: owner, scope: next, cancelled: false)
+        #expect(driver.stopped)
     }
 }

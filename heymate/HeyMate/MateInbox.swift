@@ -50,6 +50,8 @@ nonisolated struct MateInboxItem: Codable, Equatable, Identifiable, Sendable {
     /// Context of the paused task so answering resumes the mate cleanly.
     var resumeTaskContext: String?
     var workID: UUID? = nil
+    var browserPageID: UUID? = nil
+    var personalChromePageID: UUID? = nil
     var proposalQueuedAt: Date? = nil
 
     var isQueuedProposal: Bool { resolvedAt == nil && proposalQueuedAt != nil }
@@ -69,6 +71,14 @@ nonisolated struct MateInboxItem: Codable, Equatable, Identifiable, Sendable {
     var proposal: MateHeartbeatProposal? {
         if case .proposal(let proposal) = kind { return proposal }
         return nil
+    }
+
+    static func todayProposals(in items: [Self], for activeMates: Set<UUID>, now: Date = Date()) -> [Self] {
+        items.filter { item in
+            guard item.resolvedAt == nil, item.proposalQueuedAt == nil, activeMates.contains(item.mateID),
+                  let proposal = item.proposal else { return false }
+            return !proposal.isExpired(now: now)
+        }.sorted { $0.createdAt > $1.createdAt }
     }
 
     var canUndo: Bool {
@@ -148,17 +158,21 @@ final class MateInboxStore: ObservableObject {
         items.filter(\.isPendingAttention).sorted { $0.createdAt > $1.createdAt }
     }
 
+    var blockingItems: [MateInboxItem] {
+        pendingItems.filter { $0.proposal == nil }
+    }
+
     var queuedProposals: [MateInboxItem] {
         items.filter(\.isQueuedProposal)
             .sorted { ($0.proposalQueuedAt ?? $0.createdAt) < ($1.proposalQueuedAt ?? $1.createdAt) }
     }
 
     func queueProposal(id: UUID, now: Date = Date()) -> Bool {
-        guard let index = items.firstIndex(where: { $0.id == id && $0.isPendingAttention && $0.proposal != nil })
+        guard let index = items.firstIndex(where: { $0.id == id && $0.isPendingAttention && $0.proposal != nil && $0.proposal?.recurrence == nil })
         else { return false }
         var item = items[index]
         item.proposalQueuedAt = now
-        return persistQueuedProposal(item, at: index)
+        return persistProposalDecision(item, at: index)
     }
 
     var recentUndoableChanges: [MateInboxItem] {
@@ -258,8 +272,8 @@ final class MateInboxStore: ObservableObject {
         var updated = items[index]
         updated.resolvedAt = now
         updated.resolutionSummary = summary
-        if items[index].isQueuedProposal {
-            return persistQueuedProposal(updated, at: index) ? updated : nil
+        if items[index].isQueuedProposal || items[index].proposal?.recurrence != nil {
+            return persistProposalDecision(updated, at: index) ? updated : nil
         }
         items[index] = updated
         if let workID = updated.workID,
@@ -309,7 +323,7 @@ final class MateInboxStore: ObservableObject {
         try? write(items)
     }
 
-    private func persistQueuedProposal(_ item: MateInboxItem, at index: Int) -> Bool {
+    private func persistProposalDecision(_ item: MateInboxItem, at index: Int) -> Bool {
         var updated = items
         updated[index] = item
         do {
@@ -317,7 +331,7 @@ final class MateInboxStore: ObservableObject {
             items = updated
             return true
         } catch {
-            HeyMateLog.log("Couldn't save queued proposal: \(error.localizedDescription)")
+            HeyMateLog.log("Couldn't save proposal decision: \(error.localizedDescription)")
             return false
         }
     }
@@ -341,16 +355,28 @@ final class MateInboxStore: ObservableObject {
 extension CompanionManager {
     var mateInbox: MateInboxStore { MateInboxStore.shared }
 
+    private func attachBrowserHandoff(to item: MateInboxItem, owner: AgentChatOwner) -> MateInboxItem {
+        guard let scope = item.workID else { return item }
+        var item = item
+        item.browserPageID = IsolatedBrowserWorkers.shared.captureHandoffPage(for: owner.mateID, scope: scope)
+        if item.browserPageID == nil {
+            item.personalChromePageID = BrowserBridge.shared.captureHandoffPage(
+                owner: IsolatedBrowserWorkers.ownerKey(owner), scope: scope)
+        }
+        return item
+    }
+
     func finishMateInboxWork(
         id: UUID, owner: AgentChatOwner, reply: String, task: String, resultKey: String?, allowTextQuestion: Bool
     ) {
         if allowTextQuestion, !mateInbox.pendingItems.contains(where: { $0.workID == id }),
            let question = MateNeedsInputParser.extract(from: reply) {
             let mateName = mateDirectory.mates.first(where: { $0.id == owner.mateID })?.name ?? "Mate"
-            mateInbox.record(MateInboxItem(id: UUID(), mateID: owner.mateID, mateName: mateName, chatID: owner.chatID,
+            let item = MateInboxItem(id: UUID(), mateID: owner.mateID, mateName: mateName, chatID: owner.chatID,
                 createdAt: Date(), resolvedAt: nil, resolutionSummary: nil,
                 kind: .question(prompt: question.question, defaultAnswer: question.defaultAnswer, choices: question.choices),
-                resumeTaskContext: String(task.prefix(2_000)), workID: id))
+                resumeTaskContext: String(task.prefix(2_000)), workID: id)
+            mateInbox.record(attachBrowserHandoff(to: item, owner: owner))
         }
         let preview = AgentReplyBlocks.extract(from: reply).spokenText
         mateInbox.finishWork(id, state: .resultReady, result: preview, resultKey: resultKey)
@@ -431,6 +457,7 @@ extension CompanionManager {
             .filter { !$0.isEmpty }
         let context = (arguments["task_context"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
         let mateName = mateDirectory.mates.first(where: { $0.id == owner.mateID })?.name ?? "Agent"
+        let workID = mateInbox.activeWorkID(for: owner)
         let item = MateInboxItem(
             id: UUID(),
             mateID: owner.mateID,
@@ -445,9 +472,9 @@ extension CompanionManager {
                 choices: Array(choices.prefix(6))
             ),
             resumeTaskContext: context?.isEmpty == false ? String(context!.prefix(2_000)) : nil,
-            workID: mateInbox.activeWorkID(for: owner)
+            workID: workID
         )
-        mateInbox.record(item)
+        mateInbox.record(attachBrowserHandoff(to: item, owner: owner))
         if currentChat.id != owner.chatID {
             mateDirectory.incrementUnread(id: owner.mateID)
             syncMatePublications()
@@ -462,6 +489,8 @@ extension CompanionManager {
         let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
               let resolved = mateInbox.pendingItems.first(where: { $0.id == id }) else { return false }
+        if let pageID = resolved.browserPageID,
+           IsolatedBrowserWorkers.shared.control(for: resolved.mateID, pageID: pageID) != .mate { return false }
         let prompt: String
         switch resolved.kind {
         case .question(let question, _, _):

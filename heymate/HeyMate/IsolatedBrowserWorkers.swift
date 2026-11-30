@@ -39,6 +39,7 @@ final class IsolatedBrowserWorkers: ObservableObject {
     /// `controlledMateID` only, every other mate stays `.mate`.
     @Published private(set) var control: Control = .mate
     @Published private(set) var controlledMateID: UUID?
+    private var controlledWorkerKey: String?
     /// What each mate's browser shows now, for the live panel.
     @Published private(set) var live: [UUID: BrowserLiveState] = [:]
     private let preferences: UserDefaults?
@@ -67,6 +68,7 @@ final class IsolatedBrowserWorkers: ObservableObject {
         var ioInProgress = false
         var lastUsed: UInt64 = DispatchTime.now().uptimeNanoseconds
         var windowID: Int?
+        var pageObservation: (id: UUID, scope: String, url: String)?
         var mateID: UUID? { IsolatedBrowserProfiles.mateID(fromOwner: owner) }
 
         init(owner: String, scope: String, tabID: Int, transport: any BrowserWorkerTransport, profileName: String?) {
@@ -104,8 +106,14 @@ final class IsolatedBrowserWorkers: ObservableObject {
 
     func control(for mateID: UUID) -> Control { controlledMateID == mateID ? control : .mate }
 
+    func control(for mateID: UUID, pageID: UUID) -> Control {
+        guard let controlledWorkerKey, workers[controlledWorkerKey]?.pageObservation?.id == pageID else { return .mate }
+        return control(for: mateID)
+    }
+
     private func releaseControl(of worker: Worker) {
-        guard worker.profileName != nil, let id = controlledMateID, worker.owner == Self.persistentKey(id) else { return }
+        guard controlledWorkerKey == worker.owner else { return }
+        controlledWorkerKey = nil
         control = .mate
         controlledMateID = nil
     }
@@ -136,7 +144,7 @@ final class IsolatedBrowserWorkers: ObservableObject {
         if profileName != nil, let opening = IsolatedBrowserProfiles.mateID(fromOwner: owner) {
             let open = workers.values.filter { $0.profileName != nil }.compactMap { worker in
                 worker.mateID.map { IsolatedBrowserProfiles.OpenProfile(mateID: $0, lastUsed: worker.lastUsed,
-                    busy: !worker.scope.isEmpty || worker.ioInProgress || controlledMateID == $0) }
+                    busy: !worker.scope.isEmpty || worker.ioInProgress || controlledWorkerKey == worker.owner) }
             }
             guard let closing = IsolatedBrowserProfiles.profilesToClose(open: open, opening: opening, maximum: maximumPersistent) else {
                 throw Rejected("\(maximumPersistent) Mate browsers are already busy. Retry when one finishes.")
@@ -150,17 +158,35 @@ final class IsolatedBrowserWorkers: ObservableObject {
         return worker
     }
 
-    /// Reserve the whole profile before waiting. In-flight driver IO drains, but
+    /// Keep a temporary page through turn completion so the inbox can offer it.
+    func captureHandoffPage(for mateID: UUID, scope: UUID) -> UUID? {
+        guard let worker = workers.values.first(where: {
+            $0.mateID == mateID && $0.scope == scope.uuidString && $0.pageObservation?.scope == $0.scope
+        }), let id = worker.pageObservation?.id else { return nil }
+        worker.kept = true
+        return id
+    }
+
+    /// Reserve the whole browser before waiting. In-flight driver IO drains, but
     /// queued commands and suspended approvals lose their permission to act.
-    func takeOver(for mateID: UUID) async -> String? {
-        guard isPersistent(mateID) else { return "This Mate does not have its own browser." }
+    func takeOver(for mateID: UUID, pageID: UUID? = nil) async -> String? {
         guard control == .mate else {
             return controlledMateID == mateID ? "Browser control has already changed." : "You already have another Mate's browser. Hand it back first."
         }
-        let key = Self.persistentKey(mateID)
+        let unavailablePage = "This task’s browser page is no longer available. Open its chat to continue."
         let worker: Worker
-        do { worker = try workers[key] ?? makeWorker(owner: key, scope: "", profileName: key) }
-        catch { return error.localizedDescription }
+        if let pageID {
+            guard let existing = workers.values.first(where: { $0.mateID == mateID && $0.pageObservation?.id == pageID }),
+                  let page = existing.pageObservation,
+                  existing.scope.isEmpty || existing.scope == page.scope else { return unavailablePage }
+            worker = existing
+        } else {
+            guard isPersistent(mateID) else { return "This Mate does not have its own browser." }
+            let key = Self.persistentKey(mateID)
+            do { worker = try workers[key] ?? makeWorker(owner: key, scope: "", profileName: key) }
+            catch { return error.localizedDescription }
+        }
+        controlledWorkerKey = worker.owner
         control = .takingOver
         controlledMateID = mateID
         worker.expiry?.cancel()
@@ -176,6 +202,24 @@ final class IsolatedBrowserWorkers: ObservableObject {
             guard !worker.ioInProgress else { throw Rejected("Browser is still finishing a step. Try Take over again.") }
             try await withBrowserIO(worker) { try await prepare(worker) }
             try check(worker)
+            if let pageID {
+                guard let expected = worker.pageObservation, expected.id == pageID else {
+                    releaseControl(of: worker)
+                    scheduleExpiry(worker)
+                    return unavailablePage
+                }
+                let address = try await withBrowserIO(worker) {
+                    let state = try await readPage(worker)
+                    return (state["page"] as? [String: Any])?["url"] as? String
+                }
+                try check(worker)
+                guard address == expected.url else {
+                    worker.pageObservation = nil
+                    releaseControl(of: worker)
+                    scheduleExpiry(worker)
+                    return unavailablePage
+                }
+            }
             guard let pid = worker.pid, show(pid) else { throw Rejected("Could not show this Mate's Chrome window. Try Take over again.") }
             control = .person
             return nil
@@ -186,11 +230,10 @@ final class IsolatedBrowserWorkers: ObservableObject {
     }
 
     func handBack(for mateID: UUID) {
-        guard isPersistent(mateID), controlledMateID == mateID, control == .person,
-              let worker = workers[Self.persistentKey(mateID)] else { return }
+        guard controlledMateID == mateID, control == .person,
+              let controlledWorkerKey, let worker = workers[controlledWorkerKey] else { return }
         clearPageAccess(worker)
-        control = .mate
-        controlledMateID = nil
+        releaseControl(of: worker)
         scheduleExpiry(worker)
     }
 
@@ -214,7 +257,7 @@ final class IsolatedBrowserWorkers: ObservableObject {
         }
         let profile = mateID.flatMap { isPersistent($0) ? Self.persistentKey($0) : nil }
         let key = profile ?? owner
-        if profile != nil, let mateID, control(for: mateID) != .mate { return (Self.takeoverRefusal, true) }
+        if controlledWorkerKey == key { return (Self.takeoverRefusal, true) }
         let pageMode = operation == "extract" && (arguments["mode"] as? String)?.lowercased() == "page"
         let worker: Worker
         if let existing = workers[key] {
@@ -271,7 +314,7 @@ final class IsolatedBrowserWorkers: ObservableObject {
     /// Rebind kept pages only when the next native turn starts. Old turn cleanup
     /// cannot close a replacement worker or revoke a different mate's grant.
     func beginTurn(owner: String, scope: String) {
-        guard let worker = workers[owner], worker.scope.isEmpty else { return }
+        guard let worker = workers[owner], worker.scope.isEmpty, controlledWorkerKey != owner else { return }
         worker.scope = scope; worker.kept = false
         worker.grantedUntil = nil; worker.refs = [:]; worker.elements = [:]
     }
@@ -279,16 +322,21 @@ final class IsolatedBrowserWorkers: ObservableObject {
     func finishTurn(owner: String, scope: String, cancelled: Bool, mateID: UUID? = nil) {
         if let id = mateID ?? IsolatedBrowserProfiles.mateID(fromOwner: owner) { markLive(id) { $0.isWorking = false } }
         if let mateID, let worker = workers[Self.persistentKey(mateID)], worker.scope == scope {
-            if cancelled, control == .mate { retire(worker, interrupt: true) }
+            if cancelled, controlledWorkerKey != worker.owner { retire(worker, interrupt: true) }
             else {
                 worker.scope = ""
                 clearPageAccess(worker)
-                if control == .mate { scheduleExpiry(worker) }
+                if controlledWorkerKey != worker.owner { scheduleExpiry(worker) }
             }
         }
         guard let worker = workers[owner], worker.scope == scope else { return }
-        if cancelled || !worker.kept { retire(worker, interrupt: cancelled) }
-        else { worker.scope = ""; worker.grantedUntil = nil; scheduleExpiry(worker) }
+        if controlledWorkerKey != owner, cancelled || !worker.kept {
+            retire(worker, interrupt: cancelled)
+        } else {
+            worker.scope = ""
+            clearPageAccess(worker)
+            if controlledWorkerKey != owner { scheduleExpiry(worker) }
+        }
     }
 
     func stopAll() {
@@ -478,11 +526,15 @@ final class IsolatedBrowserWorkers: ObservableObject {
         return format(try await snapshot(worker, epoch: epoch), worker: worker)
     }
 
-    private func snapshot(_ worker: Worker, epoch: UUID) async throws -> [String: Any] {
+    private func readPage(_ worker: Worker) async throws -> [String: Any] {
         var fields = worker.target
         fields["snapshot_format"] = "semantic_v2"
         fields["include_screenshot"] = false
-        let page = try await agentIO(worker, epoch: epoch) { try await worker.transport.call("get_browser_state", fields) }
+        return try await worker.transport.call("get_browser_state", fields)
+    }
+
+    private func snapshot(_ worker: Worker, epoch: UUID) async throws -> [String: Any] {
+        let page = try await agentIO(worker, epoch: epoch) { try await readPage(worker) }
         worker.refs = [:]; worker.elements = [:]
         var elements: [[String: Any]] = []
         for ref in page["refs"] as? [[String: Any]] ?? [] {
@@ -497,6 +549,15 @@ final class IsolatedBrowserWorkers: ObservableObject {
             elements.append(["ref": id, "role": role, "name": name, "secret": secret, "editable": editable])
         }
         let metadata = page["page"] as? [String: Any] ?? [:]
+        if worker.mateID != nil, let address = metadata["url"] as? String,
+           let url = URL(string: address), let scheme = url.scheme?.lowercased(),
+           ["http", "https"].contains(scheme), url.host != nil {
+            if worker.pageObservation?.scope != worker.scope || worker.pageObservation?.url != address {
+                worker.pageObservation = (UUID(), worker.scope, address)
+            }
+        } else {
+            worker.pageObservation = nil
+        }
         if let id = worker.mateID {
             markLive(id) {
                 $0.url = metadata["url"] as? String ?? $0.url

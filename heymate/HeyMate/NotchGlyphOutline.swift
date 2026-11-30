@@ -1,5 +1,6 @@
 // Provider mark outlines adapted from vinzdg/codenotch (MIT, copyright 2026 Vinz).
 // See Codenotch-LICENSE.txt. Brand marks belong to their respective owners.
+import AppKit
 import SwiftUI
 
 nonisolated enum NotchGlyphOutline {
@@ -1554,13 +1555,31 @@ struct NotchGlyphShape: Shape {
 struct NotchProviderGlyph: View {
     let provider: NotchUsageProvider
     var size: CGFloat = 14
+    var emphasizesBrand = false
+
     var body: some View {
-        if let outline = NotchGlyphOutline.outline(provider.glyphKey) {
-            NotchGlyphShape(outline: outline).fill(.white, style: FillStyle(eoFill: true))
-                .frame(width: size, height: size)
-        } else {
-            Text(provider.initials).font(.system(size: size * 0.55, weight: .bold, design: .rounded))
-                .foregroundStyle(.white).frame(width: size, height: size)
+        Group {
+            if provider == .codex {
+                Image("BrandCodex").resizable().scaledToFit()
+            } else if emphasizesBrand, provider == .claude {
+                Image("BrandClaude").resizable().scaledToFit()
+            } else if provider == .cursor {
+                // Cursor brand assets, General Logos/Cube/PNG/CUBE_2D_DARK.png.
+                Image("BrandCursor").resizable().scaledToFit()
+            } else if provider == .opencode {
+                Image("BrandOpenCode").resizable().scaledToFit()
+                    .foregroundStyle(.white)
+            } else if provider == .lmstudio {
+                Image(emphasizesBrand ? "BrandLMStudio" : "BrandLMStudioOutline")
+                    .resizable().scaledToFit()
+            } else if let outline = NotchGlyphOutline.outline(provider.glyphKey) {
+                NotchGlyphShape(outline: outline).fill(.white, style: FillStyle(eoFill: true))
+            } else {
+                Text(provider.initials).font(.system(size: size * 0.55, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+            }
         }
+        .frame(width: size, height: size)
     }
+
 }

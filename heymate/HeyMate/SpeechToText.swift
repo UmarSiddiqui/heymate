@@ -21,7 +21,7 @@ nonisolated struct TranscriptionHandlers {
     let onError: (Error) -> Void
 }
 
-nonisolated protocol LiveTranscriptionSession: AnyObject {
+nonisolated protocol LiveTranscriptionSession: AnyObject, Sendable {
     /// How long to wait for `onFinal` after `finish()` before giving up and
     /// using the latest partial instead.
     var finalTranscriptTimeout: TimeInterval { get }
@@ -41,7 +41,7 @@ protocol SpeechToTextProvider {
 
     /// Opens a session that is ready to take audio. Throws if the engine
     /// cannot start, so the caller can fall back before the user speaks.
-    func openSession(
+    @MainActor func openSession(
         keyterms: [String],
         handlers: TranscriptionHandlers
     ) async throws -> any LiveTranscriptionSession
@@ -54,7 +54,7 @@ nonisolated struct SpeechToTextError: LocalizedError {
 
 enum SpeechToTextProviders {
     static func preferred() -> any SpeechToTextProvider {
-        let provider = resolve(VoiceListenProvider.fromUserDefaults())
+        let provider = resolve(VoiceListenProvider.fromUserDefaults(), language: DictationLanguage.selected)
         HeyMateLog.log("🎙️ Transcription: using \(provider.displayName)")
         return provider
     }
@@ -63,37 +63,37 @@ enum SpeechToTextProviders {
     /// the only one that needs the Speech Recognition permission. Setup asks
     /// for that permission only when this is true.
     static func needsSpeechRecognitionPermission(
-        for choice: VoiceListenProvider = VoiceListenProvider.fromUserDefaults()
+        for choice: VoiceListenProvider = VoiceListenProvider.fromUserDefaults(), language: String = DictationLanguage.selected
     ) -> Bool {
-        make(choice).needsSpeechRecognitionPermission
+        resolve(choice, language: language).needsSpeechRecognitionPermission
     }
 
     /// The chosen provider when it is set up, otherwise the best offline one.
-    static func resolve(_ choice: VoiceListenProvider) -> any SpeechToTextProvider {
-        let provider = make(choice)
-        guard !provider.isConfigured else { return provider }
-        HeyMateLog.log("⚠️ Transcription: \(provider.displayName) preferred but not set up, falling back")
-        return offlineFallback()
+    static func resolve(_ choice: VoiceListenProvider, language: String = DictationLanguage.automatic) -> any SpeechToTextProvider {
+        if choice == .elevenLabs, ElevenLabsCredentials.isAvailable {
+            let hint = DictationLanguage.scribeCode(for: language)
+            if language == DictationLanguage.automatic || hint != nil {
+                return ElevenLabsScribeTranscriptionProvider(languageIdentifier: language)
+            }
+        }
+        return offlineFallback(language: language)
     }
 
     /// Local voice stays selected while its automatic download prepares.
-    static func offlineFallback() -> any SpeechToTextProvider {
-        let onDevice = ParakeetTranscriptionProvider()
-        return onDevice
+    static func offlineFallback(language: String = DictationLanguage.automatic) -> any SpeechToTextProvider {
+        if language == DictationLanguage.automatic { return ParakeetTranscriptionProvider() }
+        let code = DictationLanguage.baseCode(for: language)
+        let apple = AppleSpeechTranscriptionProvider(languageIdentifier: language)
+        guard DictationLanguage.parakeetCodes.contains(code) else { return apple }
+        if Locale(identifier: language).region != nil, apple.isConfigured { return apple }
+        return ParakeetTranscriptionProvider(languageCode: code)
     }
 
     /// A different engine to try when `provider` failed to start, or nil
     /// when there is nothing left to fall back to.
     static func fallback(after provider: any SpeechToTextProvider) -> (any SpeechToTextProvider)? {
-        let candidates: [any SpeechToTextProvider] = [offlineFallback()]
-        return candidates.first { $0.displayName != provider.displayName }
-    }
-
-    private static func make(_ choice: VoiceListenProvider) -> any SpeechToTextProvider {
-        switch choice {
-        case .elevenLabs: return ElevenLabsScribeTranscriptionProvider()
-        case .onDevice: return ParakeetTranscriptionProvider()
-        case .apple: return ParakeetTranscriptionProvider()
-        }
+        guard let scribe = provider as? ElevenLabsScribeTranscriptionProvider else { return nil }
+        let local = offlineFallback(language: scribe.languageIdentifier)
+        return local.isConfigured ? local : nil
     }
 }

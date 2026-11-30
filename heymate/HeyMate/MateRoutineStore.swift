@@ -39,15 +39,57 @@ final class FileMateRoutineStore {
         routines.sorted { $0.nextRunAt < $1.nextRunAt }
     }
 
-    func upsert(_ routine: MateRoutine) {
-        routines.removeAll { $0.id == routine.id }
-        routines.append(routine)
-        persist()
+    @discardableResult
+    func upsert(_ routine: MateRoutine) -> Bool {
+        let isExtended = routine.schedule.isExtended
+        let target = isExtended ? extendedFileURL : fileURL
+        let updated = routines.filter { $0.id != routine.id } + [routine]
+        let originalTarget = routines.filter { $0.schedule.isExtended == isExtended }
+        let previous = routines.first { $0.id == routine.id }
+        do {
+            try Self.encode(updated.filter { $0.schedule.isExtended == isExtended }).write(to: target, options: .atomic)
+            if let previous, previous.schedule.isExtended != isExtended {
+                let oldFile = isExtended ? fileURL : extendedFileURL
+                do {
+                    try Self.encode(updated.filter { $0.schedule.isExtended != isExtended }).write(to: oldFile, options: .atomic)
+                } catch {
+                    // Keep the original routine in its old file if moving it fails.
+                    try Self.encode(originalTarget).write(to: target, options: .atomic)
+                    throw error
+                }
+            }
+            routines = updated
+            return true
+        } catch {
+            reportPersistenceError(error)
+            return false
+        }
     }
 
-    func delete(id: UUID) {
-        routines.removeAll { $0.id == id }
-        persist()
+    /// A proposal creates one routine. Commit its file before reporting success.
+    func insertProposalRoutine(_ routine: MateRoutine) -> Bool {
+        guard !routines.contains(where: { $0.id == routine.id }) else { return false }
+        return upsert(routine)
+    }
+
+    @discardableResult
+    func delete(id: UUID) -> Bool {
+        guard let existing = routines.first(where: { $0.id == id }) else { return false }
+        let retained = routines.filter { $0.id != id }
+        let isExtended = existing.schedule.isExtended
+        let target = isExtended ? extendedFileURL : fileURL
+        let partition = retained.filter { $0.schedule.isExtended == isExtended }
+        do {
+            try Self.encode(partition).write(to: target, options: .atomic)
+            if isExtended, partition.isEmpty {
+                try? FileManager.default.removeItem(at: target)
+            }
+            routines = retained
+            return true
+        } catch {
+            reportPersistenceError(error)
+            return false
+        }
     }
 
     func deleteAll(mateID: UUID) {
@@ -63,20 +105,28 @@ final class FileMateRoutineStore {
     }
 
     private func persist() {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         do {
             let extended = routines.filter(\.schedule.isExtended)
-            try encoder.encode(routines.filter { !$0.schedule.isExtended }).write(to: fileURL, options: .atomic)
+            try Self.encode(routines.filter { !$0.schedule.isExtended }).write(to: fileURL, options: .atomic)
             if extended.isEmpty {
                 try? FileManager.default.removeItem(at: extendedFileURL)
             } else {
-                try encoder.encode(extended).write(to: extendedFileURL, options: .atomic)
+                try Self.encode(extended).write(to: extendedFileURL, options: .atomic)
             }
         } catch {
             // Best-effort: an unwritable volume should not crash the app.
-            UserDefaults.standard.set(error.localizedDescription, forKey: "heymate.lastPersistError")
-            NotificationCenter.default.post(name: Notification.Name("heymate.persistFailed"), object: nil)
+            reportPersistenceError(error)
         }
+    }
+
+    private static func encode(_ routines: [MateRoutine]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(routines)
+    }
+
+    private func reportPersistenceError(_ error: Error) {
+        UserDefaults.standard.set(error.localizedDescription, forKey: "heymate.lastPersistError")
+        NotificationCenter.default.post(name: Notification.Name("heymate.persistFailed"), object: nil)
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Foundation
 
 // Keep the probe independent of the app's logging/profile setup.
@@ -23,6 +24,30 @@ enum HeyMateLog {
         precondition(!DictationPastePolicy.allowsUnexposedField(target: secureTarget, currentPID: 123,
             secureInput: false, canPostEvents: true))
         print("PASS: shortcut paste works without AX focus; app changes, secure input and missing event access block it")
+        let multiline = "first\r\nsecond\n\nthird\u{2028}fourth\u{2029}fifth"
+        let singleLine = "first second third fourth fifth"
+        for bundle in ["com.apple.Terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty",
+                       "dev.warp.Warp-Stable", "org.alacritty", "com.github.wez.wezterm", "net.kovidgoyal.kitty"] {
+            precondition(DictationTerminalPolicy.deliveryText(multiline, bundleIdentifier: bundle, fieldLabels: nil)
+                == singleLine)
+        }
+        let controlText = "\u{1B}hello\u{04}\tdictation\u{85}é👩‍💻\r"
+        precondition(DictationTerminalPolicy.deliveryText(controlText, bundleIdentifier: "com.apple.Terminal",
+            fieldLabels: []) == "hello dictation é👩‍💻")
+        precondition(DictationTerminalPolicy.deliveryText("\r\n\u{04}", bundleIdentifier: "com.apple.Terminal",
+            fieldLabels: []) == "")
+        precondition(DictationTerminalPolicy.deliveryText(multiline, bundleIdentifier: "com.microsoft.VSCode",
+            fieldLabels: ["Terminal 2, zsh\nAccessibility help"]) == singleLine)
+        precondition(DictationTerminalPolicy.deliveryText(multiline, bundleIdentifier: "com.microsoft.VSCode",
+            fieldLabels: nil) == singleLine)
+        precondition(DictationTerminalPolicy.deliveryText(multiline, bundleIdentifier: "com.microsoft.VSCode",
+            fieldLabels: ["Editor content"]) == multiline)
+        precondition(DictationTerminalPolicy.deliveryText(multiline, bundleIdentifier: "com.google.Chrome",
+            fieldLabels: ["Terminal input"]) == singleLine)
+        precondition(DictationTerminalPolicy.deliveryText(multiline, bundleIdentifier: "com.apple.TextEdit",
+            fieldLabels: ["Terminal 2 notes"]) == multiline)
+        print("PASS: terminal dictation removes line breaks and controls while normal editor fields keep multiline text")
+
         var queriedSystem = false
         let appFocus = DictationFocusLookup.resolve(
             application: { "target field" },
@@ -54,6 +79,24 @@ enum HeyMateLog {
             children: { tree[$0] ?? [] }, same: ==, shouldStop: { true })
         precondition(stopped == nil)
         print("PASS: focused descendant lookup crosses embedded tree, skips cycles, and respects bounds")
+
+        let editor = AXUIElementCreateApplication(123)
+        let originalDraft = "Hi 👋, before. Thanks!"
+        let selection = (originalDraft as NSString).range(of: "before")
+        let before = DraftFieldSnapshot(element: editor, process: 123, value: originalDraft, selection: selection, isWebEditor: true)
+        let revision = "new ✨ text"
+        let editedRange = NSRange(location: selection.location, length: revision.utf16.count)
+        let revisedDraft = "Hi 👋, new ✨ text. Thanks!"
+        let after = DraftFieldSnapshot(element: editor, process: 123, value: revisedDraft, selection: editedRange, isWebEditor: true)
+        precondition(before.verifiedReplacementRange(of: revision, after: after) == editedRange)
+        precondition(after.verifiedReplacementRange(of: "before", after: before) == selection)
+        let changed = DraftFieldSnapshot(element: editor, process: 123, value: revisedDraft + "!", selection: editedRange, isWebEditor: true)
+        precondition(before.verifiedReplacementRange(of: revision, after: changed) == nil)
+        let wrongEditor = DraftFieldSnapshot(element: AXUIElementCreateApplication(456), process: 456,
+                                             value: revisedDraft, selection: editedRange, isWebEditor: true)
+        precondition(before.verifiedReplacementRange(of: revision, after: wrongEditor) == nil)
+        print("PASS: draft replacement and undo verify the exact UTF-16 range and reject changes to other text or fields")
+
         // A private pasteboard leaves the user's real clipboard untouched.
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

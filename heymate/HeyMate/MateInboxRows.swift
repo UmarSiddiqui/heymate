@@ -2,59 +2,89 @@ import SwiftUI
 
 struct MateInboxQuestionRow: View {
     let item: MateInboxItem
-    let work: MateInboxWork?
     let answer: (String) -> Bool
-    let open: () -> Void
+    var open: (() -> Void)?
     let dismiss: () -> Void
     var dismissTitle = "Dismiss"
+    @ObservedObject private var browsers = IsolatedBrowserWorkers.shared
     @State private var reply = ""
     @State private var couldNotResume = false
+    @State private var openingPage = false
+    @State private var pageError: String?
+
+    private var browserControl: IsolatedBrowserWorkers.Control {
+        item.browserPageID.map { browsers.control(for: item.mateID, pageID: $0) } ?? .mate
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(item.mateName).font(DS.Fonts.caption.weight(.semibold))
-            if let work, !work.title.isEmpty {
-                Text(work.title).font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
-            }
             switch item.kind {
             case .question(let prompt, let defaultAnswer, let choices):
+                Text("\(item.mateName) asks").font(DS.Fonts.caption.weight(.semibold))
                 Text(prompt).font(DS.Fonts.body)
-                if let defaultAnswer {
-                    Button("Use suggested answer: \(defaultAnswer)") { submit(defaultAnswer) }
-                        .font(DS.Fonts.caption)
-                }
-                ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
-                    Button(choice) { submit(choice) }.font(DS.Fonts.caption)
+                let answers = defaultAnswer.map { choices.contains($0) ? choices : [$0] + choices } ?? choices
+                if !answers.isEmpty {
+                    WrappingRowLayout(spacing: 6) {
+                        ForEach(Array(answers.enumerated()), id: \.offset) { _, choice in
+                            Button(choice) { submit(choice) }.dsCapsuleButtonStyle(.secondary)
+                        }
+                    }
                 }
                 HStack {
-                    TextField("Your answer", text: $reply)
+                    TextField("Reply to \(item.mateName)", text: $reply)
                         .onSubmit { submit(reply) }
-                    Button("Reply and resume") { submit(reply) }
+                    Button("Send") { submit(reply) }
+                        .help("Send your reply and resume the task")
                         .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }.font(DS.Fonts.caption)
             case .signIn(let site, _, let reason, _):
+                Text(item.mateName).font(DS.Fonts.caption.weight(.semibold))
                 Text("Sign in to \(site)").font(DS.Fonts.body)
                 if !reason.isEmpty { Text(reason).font(DS.Fonts.caption) }
                 Button("I've signed in") { submit("Signed in") }.font(DS.Fonts.caption)
             case .routineFailed(_, let summary):
+                Text(item.mateName).font(DS.Fonts.caption.weight(.semibold))
                 Text("Routine couldn't finish").font(DS.Fonts.body)
                 Text(MateInboxWork.safeText(summary, limit: 260)).font(DS.Fonts.caption)
                 Button("Retry task") { submit("Retry this task from the last verified step.") }.font(DS.Fonts.caption)
             case .appliedChange, .proposal:
                 EmptyView()
             }
-            if let work, let result = work.result, !result.isEmpty {
-                Text(result).font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary).lineLimit(3)
-            }
-            if let work { MateInboxSteps(steps: work.steps) }
             HStack {
-                Button("Open chat", action: open)
+                if let open { Button("Open chat", action: open) }
+                if let pageID = item.browserPageID ?? item.personalChromePageID {
+                    Button(browserControl == .person ? "Hand back" : "Open page") {
+                        if browserControl == .person {
+                            browsers.handBack(for: item.mateID)
+                            pageError = nil
+                            return
+                        }
+                        openingPage = true
+                        Task {
+                            if item.personalChromePageID != nil {
+                                let owner = AgentChatOwner(mateID: item.mateID, chatID: item.chatID)
+                                pageError = await BrowserBridge.shared.openHandoffPage(
+                                    owner: IsolatedBrowserWorkers.ownerKey(owner), id: pageID)
+                            } else {
+                                pageError = await browsers.takeOver(for: item.mateID, pageID: pageID)
+                            }
+                            openingPage = false
+                        }
+                    }
+                    .disabled(openingPage || browserControl == .takingOver)
+                }
                 Spacer()
                 Button(dismissTitle, action: dismiss)
-            }.font(DS.Fonts.caption)
+            }
+            .buttonStyle(.plain)
+            .font(DS.Fonts.caption)
+            .foregroundStyle(DS.Colors.textSecondary)
             if couldNotResume {
                 Text("This chat is still working or no longer available. Your answer hasn't been sent.")
                     .font(DS.Fonts.caption).foregroundStyle(DS.Colors.warningText)
+            }
+            if let pageError {
+                Text(pageError).font(DS.Fonts.caption).foregroundStyle(DS.Colors.warningText)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,6 +94,10 @@ struct MateInboxQuestionRow: View {
 
     private func submit(_ value: String) {
         guard !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard browserControl == .mate else {
+            pageError = "Hand back the browser before replying."
+            return
+        }
         couldNotResume = !answer(value)
     }
 }
@@ -131,7 +165,7 @@ struct MateInboxWorkRow: View {
                     }
                 }.font(DS.Fonts.caption)
                 if showContinuation, let pendingItem, let answer, let open {
-                    MateInboxQuestionRow(item: pendingItem, work: nil, answer: { answer(pendingItem.id, $0) },
+                    MateInboxQuestionRow(item: pendingItem, answer: { answer(pendingItem.id, $0) },
                         open: open, dismiss: { showContinuation = false }, dismissTitle: "Close")
                 }
                 if showFollowUp {

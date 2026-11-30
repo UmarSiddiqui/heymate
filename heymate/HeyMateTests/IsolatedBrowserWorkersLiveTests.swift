@@ -158,6 +158,7 @@ struct IsolatedBrowserWorkersLiveTests {
         defer { fixture.stop() }
         let url = fixture.url
         let mate = UUID()
+        let firstScope = UUID()
         let first = Driver(), reopened = Driver()
         var launches = 0
         let persistent = IsolatedBrowserWorkers(factory: {
@@ -171,17 +172,23 @@ struct IsolatedBrowserWorkersLiveTests {
         func privateCall(_ arguments: [String: Any], scope: String) async -> (text: String, isError: Bool) {
             await persistent.perform(arguments: arguments, owner: "persistent-mate/chat", scope: scope, mateID: mate) { _, _ in true }
         }
-        let refused = await privateCall(["op": "open", "url": url + "?owner=blocked"], scope: "first")
+        let refused = await privateCall(["op": "open", "url": url + "?owner=blocked"], scope: firstScope.uuidString)
         try #require(refused.isError)
         persistent.handBack(for: mate)
-        let seeded = await privateCall(["op": "open", "url": url + "?owner=named&seed=private"], scope: "first")
+        let seeded = await privateCall(["op": "open", "url": url + "?owner=named&seed=private"], scope: firstScope.uuidString)
         try #require(!seeded.isError, Comment(rawValue: seeded.text))
         for _ in 0..<100 {
             if fixture.events().contains(where: { $0["owner"] == "named" }) { break }
             try await Task.sleep(for: .milliseconds(30))
         }
         try #require(fixture.events().contains { $0["owner"] == "named" && $0["cookie"] == "worker=private" })
-        let closed = await privateCall(["op": "end"], scope: "first")
+        let handoff = try #require(persistent.captureHandoffPage(for: mate, scope: firstScope))
+        persistent.finishTurn(owner: "persistent-mate/chat", scope: firstScope.uuidString, cancelled: false, mateID: mate)
+        let openPageError = await persistent.takeOver(for: mate, pageID: handoff)
+        try #require(openPageError == nil, Comment(rawValue: openPageError ?? ""))
+        #expect(persistent.control(for: mate) == .person)
+        persistent.handBack(for: mate)
+        let closed = await privateCall(["op": "end"], scope: firstScope.uuidString)
         try #require(!closed.isError, Comment(rawValue: closed.text))
         let firstPID = try #require(first.pid)
         for _ in 0..<100 {

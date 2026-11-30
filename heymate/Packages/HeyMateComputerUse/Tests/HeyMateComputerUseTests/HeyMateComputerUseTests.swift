@@ -22,6 +22,8 @@ struct CuaDriverReleaseTests {
         #expect(release.installerURL.absoluteString.contains("cua-driver-rs-v\(release.version)"))
         #expect(release.installerEnvironment["CUA_DRIVER_RS_VERSION"] == release.version.description)
         #expect(release.installerEnvironment["CUA_DRIVER_RS_NO_MODIFY_PATH"] == "1")
+        #expect(release.installerEnvironment["CUA_DRIVER_NO_CONNECT"] == "1")
+        #expect(release.installerEnvironment["CUA_DRIVER_NO_TEST"] == "1")
         #expect(release.installerURL.scheme == "https")
     }
 
@@ -118,7 +120,8 @@ struct CuaDriverInstallationTests {
             == .outdated(executable: executable, version: CuaDriverVersion(major: 0, minor: 22, patch: 2)))
         #expect(CuaDriverInstallation.classify(executable: executable, versionOutput: "cua-driver 0.34.0")
             == .outdated(executable: executable, version: CuaDriverVersion(major: 0, minor: 34, patch: 0)))
-        let ready = CuaDriverInstallation.classify(executable: executable, versionOutput: "cua-driver 0.38.0")
+        let version = CuaDriverRelease.pinned.version
+        let ready = CuaDriverInstallation.classify(executable: executable, versionOutput: "cua-driver \(version)")
         #expect(ready.readyExecutable == executable)
         #expect(CuaDriverInstallation.classify(executable: executable, versionOutput: "garbage").readyExecutable == nil)
     }

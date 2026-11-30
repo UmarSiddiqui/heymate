@@ -94,6 +94,30 @@ struct MateHeartbeatParserTests {
         #expect(drafts?[1].needsApproval == "Sending the draft to Ana")
     }
 
+    @Test func proposalDetailsRoundTripAndLegacyFieldsStayOptional() throws {
+        let input = """
+        {"proposals":[{"title":"Prepare the meeting","why_now":"Calendar shows a 10:00 meeting",
+        "prompt":"Draft a brief in chat","deliverable":"One-page meeting brief","source":"Work Calendar",
+        "plan":["Read the event","Draft the brief"]}]}
+        """
+        let draft = try #require(MateHeartbeatParser.parse(input)?.first)
+        #expect(draft.deliverable == "One-page meeting brief")
+        #expect(draft.source == "Work Calendar")
+        #expect(draft.plan == ["Read the event", "Draft the brief"])
+        #expect(MateHeartbeatParser.parse(input.replacingOccurrences(of: "[\"Read the event\",\"Draft the brief\"]", with: "[]")) == nil)
+
+        let timestamp = Date(timeIntervalSinceReferenceDate: 0)
+        var stored = MateHeartbeatProposal(id: UUID(), title: draft.title, whyNow: draft.whyNow, prompt: draft.prompt,
+            needsApproval: nil, createdAt: timestamp, expiresAt: timestamp.addingTimeInterval(1))
+        let legacyData = try JSONEncoder().encode(stored)
+        #expect(try JSONDecoder().decode(MateHeartbeatProposal.self, from: legacyData) == stored)
+        stored.deliverable = draft.deliverable
+        stored.source = draft.source
+        stored.plan = draft.plan
+        let updatedData = try JSONEncoder().encode(stored)
+        #expect(try JSONDecoder().decode(MateHeartbeatProposal.self, from: updatedData) == stored)
+    }
+
     @Test func malformedOutputIsDroppedWhole() {
         let item = "{\"title\": \"T\", \"why_now\": \"W\", \"prompt\": \"P\"}"
         #expect(MateHeartbeatParser.parse("no json here") == nil)
@@ -105,6 +129,58 @@ struct MateHeartbeatParserTests {
         #expect(MateHeartbeatParser.parse("{\"proposals\": [{\"title\": \"T\", \"why_now\": \"W\", \"prompt\": \"P\", \"needs_approval\": 3}]}") == nil)
         let longTitle = String(repeating: "a", count: 81)
         #expect(MateHeartbeatParser.parse("{\"proposals\": [{\"title\": \"\(longTitle)\", \"why_now\": \"W\", \"prompt\": \"P\"}]}") == nil)
+    }
+
+    @Test func recurrenceAcceptsOnlyACompleteCadence() throws {
+        let base = #"{"proposals":[{"title":"Send me a brief","why_now":"A meeting repeats weekly","prompt":"Draft a brief in chat","recurrence":VALUE}]}"#
+        func parse(_ token: String) -> [MateHeartbeatParser.Draft]? {
+            MateHeartbeatParser.parse(base.replacingOccurrences(of: "VALUE", with: token))
+        }
+        #expect(parse(#""every Monday at 9am""#)?.first?.recurrence == .weekly(weekday: 2, hour: 9, minute: 0))
+        #expect(parse(#""every hour""#)?.first?.recurrence == .everyHours(1))
+        #expect(parse("null")?.first != nil)
+        #expect(parse(#""every Monday at 9am then send it""#) == nil)
+        #expect(parse(#""daily at 9:99am""#) == nil)
+        #expect(parse("true") == nil)
+    }
+}
+
+struct MateRecurringProposalReviewTests {
+    @Test func savesExactlyTheReviewedOccurrenceAndTimeZone() throws {
+        var perth = Calendar(identifier: .gregorian)
+        perth.timeZone = try #require(TimeZone(identifier: "Australia/Perth"))
+        let now = try #require(perth.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 9)))
+        let id = UUID()
+        let mateID = UUID()
+        let review = MateProposalScheduleReview(proposalID: id, task: "Read the weekly figures", schedule: .weekly(weekday: 2, hour: 9, minute: 0),
+                                                now: now, calendar: perth)
+        let routine = try #require(review.routine(mateID: mateID, now: now.addingTimeInterval(300), calendar: perth))
+        #expect(routine.id == id)
+        #expect(routine.mateID == mateID)
+        #expect(routine.nextRunAt == review.firstRunAt)
+        #expect(routine.timeZoneIdentifier == "Australia/Perth")
+        #expect(review.routine(mateID: mateID, now: review.firstRunAt, calendar: perth) == nil)
+        var sydney = perth
+        sydney.timeZone = try #require(TimeZone(identifier: "Australia/Sydney"))
+        #expect(review.routine(mateID: mateID, now: now, calendar: sydney) == nil)
+        let launched = MateRoutineAccounting.recordLaunch(routine, now: review.firstRunAt, calendar: sydney)
+        #expect(perth.component(.hour, from: launched.nextRunAt) == 9)
+        #expect(perth.component(.weekday, from: launched.nextRunAt) == 2)
+    }
+
+    @MainActor @Test func committedRoutineCannotBeDuplicatedOnRetry() throws {
+        let testDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: testDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: testDirectory) }
+        let file = testDirectory.appendingPathComponent("routines.json")
+        let store = FileMateRoutineStore(fileURL: file)
+        let now = Date(timeIntervalSinceReferenceDate: 100_000)
+        let review = MateProposalScheduleReview(proposalID: UUID(), task: "QA brief", schedule: .weekly(weekday: 2, hour: 9, minute: 0),
+                                                now: now, calendar: .current)
+        let routine = try #require(review.routine(mateID: UUID(), now: now, calendar: .current))
+        #expect(store.insertProposalRoutine(routine))
+        #expect(!store.insertProposalRoutine(routine))
+        #expect(FileMateRoutineStore(fileURL: file).loadAll() == [routine])
     }
 }
 

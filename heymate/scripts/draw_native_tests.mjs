@@ -87,6 +87,20 @@ test('marks are painted as their lines are heard, and the button waits for its b
   assert.equal(c.call('isFinished'), true);
 });
 
+test('inspection releases every saved visual beat without spoken timing', () => {
+  const c = canvas();
+  c.call('beginStream', { w: 1280, h: 800, width: 1280 });
+  const analysis = JSON.parse(c.call('feed', { code: PROGRAM, done: true }));
+  for (let k = 0; k < analysis.lines.length; k++) {
+    c.call('line', k);
+    c.call('lineLength', k, 0.01);
+  }
+  c.call('finish');
+  c.advance(3);
+  assert.equal(c.call('isFinished'), true);
+  assert.equal(c.log.filter(e => e[0] === 'buttonReady').length, 1);
+});
+
 test("errors point at the program's own lines, not the pieces before it", () => {
   const c = canvas();
   c.call('beginStream', { w: 1280, h: 800, width: 1280 });
@@ -107,6 +121,43 @@ test('a continued drawing keeps its earlier turns and counts lines on', () => {
   const analysis = JSON.parse(c.call('feed', { code: 'step(1);say("And here.");ring(200, 500, 100, 30, "Here");', done: true }));
   assert.equal(analysis.firstLine, 3);
   assert.deepEqual(analysis.actions, []);
+});
+
+test('screen marks follow scrolling while cards stay put', () => {
+  const c = canvas();
+  const code = 'say("This button."); ring(100, 260, 120, 40, "Export"); paper(470, 200, 240, 160, {title: "Export"});';
+  c.call('beginStream', { w: 800, h: 600, width: 800 });
+  c.call('feed', { code, done: true });
+  c.call('line', 0); c.call('finish'); c.advance(3);
+  const [mark] = JSON.parse(c.call('screenMarks'));
+  assert.ok(mark);
+  const cards = c.call('cards');
+  c.call('scrollScreenMarks', [{ id: mark.id, opacity: 0 }]);
+  const firstHide = JSON.parse(c.log.at(-1)[2]);
+  assert.ok(firstHide.some(op => (op.op === 'set' && op.node.st?.opacity === '0')
+    || (op.op === 'prop' && op.key === 'opacity' && op.value === 0)),
+    'a mark can leave view before its first position update');
+  c.call('scrollScreenMarks', [{ id: mark.id, dx: 25, dy: -60 }]);
+  c.advance(0.1);
+  const [shifted] = JSON.parse(c.call('screenMarks'));
+  assert.equal(shifted.id, mark.id);
+  assert.deepEqual(shifted.box, [mark.box[0] + 25, mark.box[1] - 60, ...mark.box.slice(2)]);
+  assert.equal(c.call('cards'), cards);
+  c.call('scrollScreenMarks', [{ id: mark.id, opacity: 0.25 }]);
+  const hidden = JSON.parse(c.log.at(-1)[2]);
+  const hiddenNodes = hidden.filter(op => op.op === 'prop' && op.key === 'opacity' && op.value === 0.25);
+  assert.ok(hiddenNodes.length > 0);
+  assert.equal(JSON.parse(c.call('screenMarks'))[0].id, mark.id, 'hidden marks retain their anchors');
+  c.call('scrollScreenMarks', [{ id: mark.id, dx: -25, dy: 60, opacity: 1 }]);
+  const restored = JSON.parse(c.log.at(-1)[2]);
+  assert.deepEqual(restored.filter(op => op.op === 'prop' && op.key === 'opacity' && op.value === 1).map(op => op.n),
+    hiddenNodes.map(op => op.n));
+  c.advance(0.1);
+  assert.deepEqual(JSON.parse(c.call('screenMarks'))[0].box, mark.box);
+  assert.equal(c.call('cards'), cards);
+  c.call('scrollScreenMarks', [{ id: mark.id, drop: true }]);
+  assert.deepEqual(JSON.parse(c.call('screenMarks')), []);
+  assert.equal(c.call('cards'), cards);
 });
 
 test('timers run on the host clock and can be cleared', () => {

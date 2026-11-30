@@ -29,6 +29,39 @@ struct MateRoutinePhraseTests {
         #expect(routine?.task == "Check in")
     }
 
+    @Test func onlyAnExplicitRepeatUsesThePreviousTask() throws {
+        let repeatRequest = try #require(RoutinePhraseParser.parse("Please repeat this every Monday at 9.",
+            mateID: UUID(), now: now, calendar: calendar))
+        #expect(RoutinePhraseParser.refersToPreviousTask(repeatRequest.task))
+        #expect(repeatRequest.schedule == .weekly(weekday: 2, hour: 9, minute: 0))
+        #expect(!RoutinePhraseParser.refersToPreviousTask("Repeat this training plan"))
+        #expect(!RoutinePhraseParser.refersToPreviousTask("Check in"))
+    }
+
+    @Test func confirmationShowsActualNextRunInLocalTimeZone() throws {
+        var perth = calendar
+        perth.timeZone = try #require(TimeZone(identifier: "Australia/Perth"))
+        let start = try #require(perth.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 10)))
+        let routine = try #require(RoutinePhraseParser.parse("Check in every Monday at 9", mateID: UUID(), now: start, calendar: perth))
+        let label = routine.nextRunLabel(calendar: perth, locale: Locale(identifier: "en_AU"))
+        #expect(label.contains("Monday"))
+        #expect(label.contains("30 November 2026"))
+        #expect(label.contains("9:00"))
+        #expect(label.hasSuffix("(Australia/Perth)"))
+        #expect(!routine.isPaused)
+        #expect(MateRoutineAccounting.pauseManually(routine).isPaused)
+    }
+
+    @Test func routineIdentitySurvivesChatMessageRoundTrip() throws {
+        let id = UUID()
+        let receipt = ChatMessage(id: UUID(), role: .assistant, text: "Routine saved.", createdAt: now, routineIDs: [id])
+        let oldMessage = ChatMessage(id: UUID(), role: .assistant, text: "Routine saved.", createdAt: now)
+        let data = try JSONEncoder().encode([receipt, oldMessage])
+        let loaded = try JSONDecoder().decode([ChatMessage].self, from: data)
+        #expect(loaded[0].routineIDs == [id])
+        #expect(loaded[1].routineIDs == nil)
+    }
+
     @Test func dailyAtEightAndEightThirty() {
         let onTheHour = RoutinePhraseParser.parse(
             "daily at 8",
@@ -445,7 +478,10 @@ struct MateRoutineEditingTests {
             lastRunAt: now.addingTimeInterval(-10),
             lastStatusMessage: "Done.",
             consecutiveFailures: 2,
-            pausedReason: MateRoutineAccounting.manualPauseReason
+            pausedReason: MateRoutineAccounting.manualPauseReason,
+            runCount: 1,
+            history: [MateRoutineRun(startedAt: now.addingTimeInterval(-30), finishedAt: now.addingTimeInterval(-10),
+                                     outcome: .succeeded, summary: "Done.")]
         )
         let edited = original.editing(
             task: "Scan news",
@@ -462,6 +498,8 @@ struct MateRoutineEditingTests {
         #expect(edited?.enabled == true)
         #expect(edited?.lastRunAt == original.lastRunAt)
         #expect(edited?.lastStatusMessage == "Done.")
+        #expect(edited?.history == original.history)
+        #expect(edited?.runCount == original.runCount)
         #expect(edited?.consecutiveFailures == 2)
         #expect(edited?.pausedReason == MateRoutineAccounting.manualPauseReason)
     }

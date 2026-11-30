@@ -19,12 +19,19 @@ final class GlobalShortcutMonitor: SharedKeyboardTapListener, KeyboardShortcutCh
     let shortcutTransitionPublisher = PassthroughSubject<PushToTalkShortcut.Transition, Never>()
 
     private let currentOption: () -> PushToTalkShortcut.Option
+    private let isVoiceOverEnabled: () -> Bool
     private var isHeld = false
+    private var isVoiceOverGesture = false
+    private static let voiceOverModifiers: CGEventFlags = [.maskControl, .maskAlternate]
     /// Safety net for a missed key-up: while the chord is held, polls the
     /// live keyboard and synthesizes the release once the keys are up.
     private var releaseWatchdog: Timer?
 
-    init(optionProvider: @escaping () -> PushToTalkShortcut.Option = { PushToTalkShortcut.talk }) {
+    init(
+        isVoiceOverEnabled: @escaping () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled },
+        optionProvider: @escaping () -> PushToTalkShortcut.Option = { PushToTalkShortcut.talk }
+    ) {
+        self.isVoiceOverEnabled = isVoiceOverEnabled
         currentOption = optionProvider
     }
 
@@ -38,9 +45,14 @@ final class GlobalShortcutMonitor: SharedKeyboardTapListener, KeyboardShortcutCh
         SharedKeyboardTap.shared.remove(self)
         stopWatchdog()
         isHeld = false
+        isVoiceOverGesture = false
     }
 
     func keyboardTapReceived(_ eventType: CGEventType, keyCode: UInt16, flags: CGEventFlags) {
+        if isReservedForVoiceOver(flags) {
+            releaseShortcut()
+            return
+        }
         let transition = PushToTalkShortcut.transition(
             for: eventType,
             keyCode: keyCode,
@@ -55,8 +67,8 @@ final class GlobalShortcutMonitor: SharedKeyboardTapListener, KeyboardShortcutCh
             isHeld = true
             startWatchdog()
         case .released:
-            isHeld = false
-            stopWatchdog()
+            releaseShortcut()
+            return
         }
         shortcutTransitionPublisher.send(transition)
     }
@@ -67,7 +79,24 @@ final class GlobalShortcutMonitor: SharedKeyboardTapListener, KeyboardShortcutCh
     }
 
     private func releaseIfNoLongerHeld() {
-        guard isHeld, !PushToTalkShortcut.isHeld(currentOption()) else { return }
+        guard isHeld else { return }
+        let flags = CGEventSource.flagsState(.combinedSessionState)
+        if isReservedForVoiceOver(flags) || !PushToTalkShortcut.isHeld(currentOption()) {
+            releaseShortcut()
+        }
+    }
+
+    private func isReservedForVoiceOver(_ flags: CGEventFlags) -> Bool {
+        let modifiers = Self.voiceOverModifiers
+        // Releasing one modifier can leave a different configured chord
+        // down, so keep the gesture reserved until both modifiers are up.
+        let isVoiceOverChord = flags.contains(modifiers) || (isVoiceOverGesture && !flags.isDisjoint(with: modifiers))
+        isVoiceOverGesture = isVoiceOverChord && isVoiceOverEnabled()
+        return isVoiceOverGesture
+    }
+
+    private func releaseShortcut() {
+        guard isHeld else { return }
         isHeld = false
         stopWatchdog()
         shortcutTransitionPublisher.send(.released)

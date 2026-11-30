@@ -325,3 +325,23 @@ test('camera zoom keeps scene identity and bounds magnification', () => {
   assert.ok(Math.abs(distance() - near) < 1e-6);
   assert.equal(stage.parts.get('blade'), blade);
 });
+
+test('inspection settles named parts, pauses playback, and preserves manual camera controls', () => {
+  const h = stageHarness(600, 500, 'studio', true, [], { spin: 1 });
+  h.context.MateStage3D.inspect();
+  h.tick(1000); h.tick(1900);
+  const { stage } = h;
+  assert.deepEqual(Array.from(h.context.MateStage3D.inspectionParts()), ['fanBlade', 'shaft']);
+  const yaw = stage.yaw;
+  const distance = stage.camera.position.distanceTo(stage.centre);
+  h.tick(2100);
+  assert.equal(stage.yaw, yaw);
+  assert.equal(h.points.length, 0);
+  h.context.MateStage3D.turn(stage, 25, 5);
+  h.context.MateStage3D.zoom(stage, -240);
+  h.tick(2200);
+  assert.notEqual(stage.yaw, yaw);
+  assert.ok(stage.camera.position.distanceTo(stage.centre) < distance);
+  stage.parts.get('group').visible = false;
+  assert.deepEqual(Array.from(h.context.MateStage3D.inspectionParts()), ['shaft']);
+});

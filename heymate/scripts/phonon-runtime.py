@@ -18,11 +18,11 @@ import time
 import urllib.error
 import urllib.request
 
-VERSION = '0.40.13'
+VERSION = '0.40.18'
 # GitHub's immutable asset ID for this pinned release archive. The API route
 # avoids release-page download redirects that can fail with upstream 504s.
-ARCHIVE_ASSET_ID = 687142293
-ARCHIVE_SHA = 'bae29252232b9e1358cf5801a7d65a07442af18fb5467cb68c7fc3711f59c511'
+ARCHIVE_ASSET_ID = 786274612
+ARCHIVE_SHA = '015261f434d31d7f0781f8ba6b59cc8e1f70ecb562a4e6db44dfdd5e02f7e562'
 MODEL_SHA = 'd47cfe951d4d684faecb78d21f5698c56b3181f573628a0eb1ee42346d140f2e'
 MODEL_PATH = 'models/manifests/registry.ollama.ai/library/phonon/latest'
 

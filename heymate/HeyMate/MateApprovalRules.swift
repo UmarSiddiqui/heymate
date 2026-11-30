@@ -76,7 +76,7 @@ nonisolated enum MateApprovalRuleMatcher {
 
     /// The non-configurable floor for the tools rules cover.
     static func floorAsks(tool: String, subject: String) -> Bool {
-        if ApprovalFloor.reasonPlanNeedsHuman(subject) != nil { return true }
+        if ApprovalFloor.reasonOperationNeedsHuman(subject) != nil { return true }
         guard tool == "bash" else { return false }
         if MateAgentApprovalPolicy.runsTriggeredProgram(subject) { return true }
         return segments(subject).contains { segment in program(segment).map(publishPrograms.contains) ?? false }

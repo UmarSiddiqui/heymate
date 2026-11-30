@@ -103,3 +103,34 @@ test('real Pi heartbeat session exposes no write, edit, bash or exec, and reads 
     assert.equal(await readFile(outside, 'utf8'), 'private');
   } finally { session.dispose(); }
 });
+
+test('draft revision sessions expose no tools and ordinary turns recover their toolset', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'heymate-text-revision-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const home = path.join(root, 'agent'); await mkdir(home);
+  const access = await createModelAccess(home);
+  const model = access.runtime.getModels('anthropic').find(item => item.type === undefined || item.type === 'chat');
+  await access.credentials.modify('anthropic', async () => ({ type: 'oauth', access: 'fixture', refresh: 'fixture', expires: Date.now() + 3600000 }));
+  await saveJSON(path.join(home, 'model.json'), { provider: 'anthropic', model: model.id });
+
+  const created = [];
+  const harness = new HeyMateHarness({ home, access, createSession: async options => {
+    const session = await createPiSession(options);
+    created.push({ tools: session.getActiveToolNames(), disabled: options.toolsDisabled });
+    session.dispose();
+    return { messages: [{ role: 'assistant', stopReason: 'stop' }], async prompt() {},
+      getLastAssistantText: () => '"Revised draft"', async abort() {}, dispose() {} };
+  } });
+  t.after(() => harness.close());
+  const peer = { serverRequests: true, open: () => true, send() {} };
+  const { session_id: id } = await harness.dispatch(peer, 'session.create', { cwd: root });
+  await harness.dispatch(peer, 'prompt.submit', { session_id: id, text: 'Make it shorter', tools_disabled: true, allow_continuation: true });
+  const state = await harness.get(id); await state.run;
+  assert.equal(state.allowContinuation, false);
+  assert.deepEqual(created[0], { tools: [], disabled: true });
+  await harness.dispatch(peer, 'prompt.submit', { session_id: id, text: 'Ordinary turn' });
+  await state.run;
+  assert.equal(created[1].disabled, false);
+  assert.ok(created[1].tools.includes('read'));
+  assert.ok(created[1].tools.includes('web_fetch'));
+});

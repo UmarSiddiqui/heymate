@@ -271,7 +271,7 @@ extension CompanionManager: MateRoutineRunLimiting {
 
     /// manage_routines from a chat turn. Every change is scoped to the mate
     /// whose chat called it, so one mate cannot rewrite another's schedule.
-    func manageRoutinesFromTalkTool(arguments: [String: Any], mateID: UUID) -> (text: String, isError: Bool) {
+    func manageRoutinesFromTalkTool(arguments: [String: Any], mateID: UUID, completion: HeyMateRequestCompletionState) -> (text: String, isError: Bool) {
         func text(_ key: String) -> String {
             ((arguments[key] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -310,18 +310,20 @@ extension CompanionManager: MateRoutineRunLimiting {
             if let minutes = (arguments["time_limit_minutes"] as? NSNumber)?.intValue, minutes > 0 {
                 routine.maxRunMinutes = min(minutes, 24 * 60)
             }
-            addRoutine(routine)
-            return ("Saved routine \(routine.id.uuidString.prefix(8)) for \(mate.name): \(routine.task). \(routine.schedule.summary). The person can pause or delete it in this agent's settings.", false)
+            guard addRoutine(routine) else { return ("Couldn’t save the routine.", true) }
+            completion.savedRoutineIDs.append(routine.id)
+            return ("Saved routine \(routine.id.uuidString.prefix(8)) for \(mate.name): \(routine.task). \(routine.schedule.summary). Next run: \(routine.nextRunLabel()). The person can edit or pause it in chat.", false)
         case "pause", "resume", "delete", "remove":
             guard let routine = find(text("routine")) else {
                 return ("No routine of \(mate.name) matches that. Use action list to see ids.", true)
             }
-            switch action {
+            let verb = action == "remove" ? "delete" : action
+            let saved = switch verb {
             case "pause": pauseRoutine(id: routine.id)
             case "resume": resumeRoutine(id: routine.id)
             default: deleteRoutine(id: routine.id)
             }
-            let verb = action == "remove" ? "delete" : action
+            guard saved else { return ("Couldn’t \(verb) the routine.", true) }
             return ("Done: \(verb)d \(routine.task).", false)
         default:
             return ("Unknown action \(action). Use list, add, pause, resume or delete.", true)

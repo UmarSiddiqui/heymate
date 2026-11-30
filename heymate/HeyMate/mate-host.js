@@ -171,7 +171,13 @@
     // What a mark sounds like (texture, moments, when): HeyMate plays its own sounds for it.
     markSound: (i, json) => { try { post('sound', JSON.parse(json)); } catch (_) {} },
     buttonReady: (i, seconds) => showButton(i, seconds),
-    markDrawn: line => pendingVisibleBeats.add(line),
+    markDrawn: line => {
+      pendingVisibleBeats.add(line);
+      if (validateNewScreenMarks) {
+        G.mateCanvas?.hideUnvalidatedScreenMarks();
+        refreshScreenMarks();
+      }
+    },
   };
 
   // ---------------------------------------------------------------- the canvas, in its own global
@@ -499,7 +505,18 @@
       .concat([...buttons.values()].map(({ el }) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }));
     const key = JSON.stringify(rects.map(r => r.map(Math.round)));
     if (key !== lastRects) { lastRects = key; post('hitRects', rects); }
+    refreshScreenMarks();
   }
+  function refreshScreenMarks() {
+    if (scrollSource && (validateNewScreenMarks || G.mateCanvas.isFinished())) {
+      const boxes = G.mateCanvas.screenMarks();
+      if (boxes !== lastScreenMarks) {
+        lastScreenMarks = boxes;
+        post('screenMarks', { source: scrollSource, marks: JSON.parse(boxes) });
+      }
+    }
+  }
+  let scrollSource = null, lastScreenMarks = null, validateNewScreenMarks = false;
   setInterval(refreshHits, 250);
   function cardAt(x, y) {
     for (let i = cardList.length - 1; i >= 0; i--) if (within([x, y, 0, 0], boxOf(cardList[i]), 0)) return cardList[i];
@@ -684,12 +701,25 @@
       }
     },
     screenSampling,
+    bindScreenMarks(source, validate = false) {
+      scrollSource = source; lastScreenMarks = null; validateNewScreenMarks = validate;
+    },
+    screenScrolling() {
+      validateNewScreenMarks = true;
+      screenSampling.clear();
+    },
+    scrollScreenMarks(source, updates) {
+      if (source !== scrollSource || !G.mateCanvas) return;
+      screenSampling.clear();
+      call(() => G.mateCanvas.scrollScreenMarks(updates));
+    },
     // w, h: the canvas in the screenshot's pixels; width: the screen's width in points.
     begin({ w, h, width, ink }) {
       if (!G.mateCanvas) boot();
       clearButtons();
       visibleBeats.clear(); pendingVisibleBeats.clear();
       screenStale = false;
+      validateNewScreenMarks = false;
       canvasW = w; canvasH = h; heardLine = -1; pointed = new Set(); analysis = null; lineOffset = 0;
       globalThis.__mateUnitPx = (width || w) / w;
       setUp(w, h);
@@ -716,6 +746,7 @@
     continue() {
       visibleBeats.clear(); pendingVisibleBeats.clear();
       screenStale = false;
+      validateNewScreenMarks = false;
       const json = call(() => G.mateCanvas.continueStream({}));
       try { lineOffset = JSON.parse(json).firstLine || 0; } catch (_) {}
       return json;
@@ -736,6 +767,7 @@
     inspectDrawing: () => ({
       error: analysis?.error || null, warnings: analysis?.warnings || [],
       cards: cardList.map(card => boxOf(card)),
+      screenMarks: G.mateCanvas ? JSON.parse(G.mateCanvas.screenMarks(true)) : [],
       text: [...(svg?.querySelectorAll('text') || [])].map(element => {
         const b = element.getBoundingClientRect(), u = unit();
         return {text: element.textContent, box: [b.x/u, b.y/u, b.width/u, b.height/u]};
@@ -755,6 +787,9 @@
     })),
     screenChanged: () => call(() => {
       screenStale = true;
+      validateNewScreenMarks = true;
+      scrollSource = null;
+      lastScreenMarks = null;
       screenSampling.clear();
       if (!G.mateCanvas) return null;
       // A finished screen annotation must not point at a newly scrolled or

@@ -182,6 +182,20 @@ enum BrowserCommand: Equatable {
         }
     }
 
+    func guidanceNotification(for result: [String: Any]) -> Notification? {
+        switch self {
+        case .scroll:
+            guard result["ok"] as? Bool == true else { return nil }
+            let page = result["result"] as? [String: Any]
+            return Notification(name: BrowserBridge.pageScrolled, object: page?["url"] as? String)
+        case .show:
+            guard result["ok"] as? Bool == true else { return nil }
+            return Notification(name: BrowserBridge.pageChanged)
+        default:
+            return changesSomething ? Notification(name: BrowserBridge.pageChanged) : nil
+        }
+    }
+
     var wire: [String: Any] {
         switch self {
         case .keep(let tab, let why): return ["op": "keep", "tabId": tab, "why": why]
@@ -308,7 +322,7 @@ enum BrowserApproval: Equatable {
     }
 
     static func floorReason(for label: String) -> String? {
-        if let reason = ApprovalFloor.reasonPlanNeedsHuman(label) { return reason }
+        if let reason = ApprovalFloor.reasonOperationNeedsHuman(label) { return reason }
         let words = Set(label.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted))
         return words.isDisjoint(with: extraFloorWords) ? nil : "submits something"
     }
@@ -391,10 +405,14 @@ enum BrowserResultText {
 final class BrowserBridge: ObservableObject {
     static let shared = BrowserBridge()
     static let hostName = "com.heymate.browser"
-    private static let unpackedExtensionID = "beilganccfplahohmmalkakfmkbfangm"
-    private static let storeExtensionID = "lcicnpallfeackmhjcaaddmpdhnglfci"
-    static let allowedExtensionOrigins = [unpackedExtensionID, storeExtensionID].map {
-        "chrome-extension://\($0)/"
+    static let extensionID = "beilganccfplahohmmalkakfmkbfangm"
+    nonisolated static let pageChanged = Notification.Name("HeyMateBrowserPageChanged")
+    nonisolated static let pageScrolled = Notification.Name("HeyMateBrowserPageScrolled")
+
+    static var isBridgeBrowserFrontmost: Bool {
+        guard let identifier = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return false }
+        return ["com.google.Chrome", "com.google.Chrome.beta", "com.brave.Browser", "com.microsoft.edgemac",
+                "org.chromium.Chromium", "company.thebrowser.Browser"].contains(identifier)
     }
     /// How long one "yes" to using Chrome lasts in Ask me.
     static let grantSeconds: TimeInterval = 20 * 60
@@ -412,6 +430,15 @@ final class BrowserBridge: ObservableObject {
     private var elementsByOwner: [String: [Int: [BrowserElement]]] = [:]
     private var grants: [String: Date] = [:]
     private var protocolVersion = 0
+    private struct HandoffPage {
+        let id = UUID()
+        let scope: String
+        let tabID: Int
+        let address: String
+        var requested = false
+        var ready = false
+    }
+    private var handoffPages: [String: HandoffPage] = [:]
 
     private init() {}
 
@@ -493,8 +520,15 @@ final class BrowserBridge: ObservableObject {
         }
         let result = await send(command, owner: owner, scope: scope, groupTitle: groupTitle, expectedURL: uploadDestination)
         guard !Task.isCancelled, isActive() else { return ("Browser turn expired; outcome remains unverified.", true) }
-        if command.changesSomething || { if case .scroll = command { return true }; return false }() {
-            NotificationCenter.default.post(name: Notification.Name("HeyMateBrowserPageChanged"), object: nil)
+        if protocolVersion >= 5, result["ok"] as? Bool == true,
+           let page = result["result"] as? [String: Any], page["owned"] as? Bool == true, page["elements"] is [Any],
+           let tabID = page["tabId"] as? Int, let address = page["url"] as? String,
+           let url = URL(string: address), ["https", "http"].contains(url.scheme?.lowercased() ?? ""),
+           url.host != nil, url.user == nil, url.password == nil {
+            handoffPages[owner] = HandoffPage(scope: scope, tabID: tabID, address: address)
+        }
+        if let change = command.guidanceNotification(for: result) {
+            NotificationCenter.default.post(change)
         }
         // Every action answers with the settled page now: its elements are the ones the next click is judged by.
         if let tab = command.tabID ?? ((result["result"] as? [String: Any])?["tabId"] as? Int) {
@@ -527,12 +561,48 @@ final class BrowserBridge: ObservableObject {
 
     static var extensionFolderPath: String { extensionDirectory().path }
 
+    func beginTurn(owner: String, scope: String) {
+        if handoffPages[owner]?.scope != scope { handoffPages[owner] = nil }
+    }
+
+    func captureHandoffPage(owner: String, scope: UUID) -> UUID? {
+        guard handoffPages[owner]?.scope == scope.uuidString else { return nil }
+        handoffPages[owner]?.requested = true
+        return handoffPages[owner]?.id
+    }
+
+    func openHandoffPage(owner: String, id: UUID) async -> String? {
+        guard isConnected, protocolVersion >= 5, let page = handoffPages[owner],
+              page.id == id, page.requested else {
+            return "This task’s Chrome page is no longer available. Open its chat to continue."
+        }
+        guard page.ready else { return "This task is still pausing. Try Open page again in a moment." }
+        let result = await send(.show(tabID: page.tabID), owner: owner, scope: page.scope, groupTitle: "HeyMate",
+                                expectedURL: page.address, openingHandoff: true)
+        if (result["result"] as? [String: Any])?["shown"] as? Int == page.tabID, result["ok"] as? Bool == true {
+            return nil
+        }
+        return "This task’s Chrome page could not be opened. Open its chat to continue."
+    }
+
     func finishTurn(owner: String, scope: String, cancelled: Bool) {
         elementsByOwner[owner] = nil
+        let page = handoffPages[owner].flatMap { $0.scope == scope && $0.requested ? $0 : nil }
         if cancelled {
+            if handoffPages[owner]?.scope == scope { handoffPages[owner] = nil }
             cancel(owner: owner, scope: scope)
         } else if isConnected, protocolVersion >= 4 {
-            Task { _ = await send(.end, owner: owner, scope: scope, groupTitle: "HeyMate") }
+            if page == nil, handoffPages[owner]?.scope == scope { handoffPages[owner] = nil }
+            Task {
+                let result = await send(.end, owner: owner, scope: scope, groupTitle: "HeyMate",
+                                        expectedURL: page?.address, retainingTabID: page?.tabID)
+                guard let page, handoffPages[owner]?.id == page.id else { return }
+                if result["ok"] as? Bool == true, (result["result"] as? [String: Any])?["handoffKept"] as? Bool == true {
+                    handoffPages[owner]?.ready = true
+                } else {
+                    handoffPages[owner] = nil
+                }
+            }
         }
     }
 
@@ -551,11 +621,14 @@ final class BrowserBridge: ObservableObject {
         server?.send(line + "\n")
     }
 
-    private func send(_ command: BrowserCommand, owner: String, scope: String, groupTitle: String, expectedURL: String? = nil) async -> [String: Any] {
+    private func send(_ command: BrowserCommand, owner: String, scope: String, groupTitle: String,
+                      expectedURL: String? = nil, retainingTabID: Int? = nil, openingHandoff: Bool = false) async -> [String: Any] {
         guard !Task.isCancelled else { return ["error": "Browser turn cancelled."] }
         let id = UUID().uuidString
         var wire = command.wire
         wire["expectedURL"] = expectedURL
+        if let retainingTabID { wire["tabId"] = retainingTabID }
+        if openingHandoff { wire["op"] = "open_handoff" }
         wire["type"] = "command"
         wire["id"] = id
         wire["owner"] = owner
@@ -601,6 +674,7 @@ final class BrowserBridge: ObservableObject {
         isConnected = false
         elementsByOwner = [:]
         grants = [:]
+        handoffPages = [:]
         protocolVersion = 0
         let waiting = pending
         pending = [:]
@@ -681,7 +755,7 @@ final class BrowserBridge: ObservableObject {
             "description": "HeyMate browser bridge",
             "path": helper.path,
             "type": "stdio",
-            "allowed_origins": Self.allowedExtensionOrigins
+            "allowed_origins": ["chrome-extension://\(Self.extensionID)/"]
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .withoutEscapingSlashes]) else { return }
         let support = fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
@@ -753,28 +827,19 @@ private final class BrowserSocketServer: @unchecked Sendable {
         while true {
             let accepted = accept(fd, nil, nil)
             if accepted < 0 { break }
-            let admitted = queue.sync { () -> Bool in
-                // A second profile or extension install must not replace the
-                // browser that owns the current task and its approvals.
-                guard self.client < 0 else { return false }
-                var noSignal = Int32(1)
-                setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &noSignal,
-                           socklen_t(MemoryLayout.size(ofValue: noSignal)))
+            queue.sync {
+                if self.client >= 0 { close(self.client) }
                 self.client = accepted
-                return true
-            }
-            guard admitted else {
-                close(accepted)
-                continue
             }
             let reader = Thread { [weak self] in
-                guard let self else { return }
-                self.readClient(accepted)
-                self.queue.sync {
-                    close(accepted)
-                    self.client = -1
-                    self.onDisconnect?()
+                self?.readClient(accepted)
+                self?.queue.sync {
+                    if self?.client == accepted {
+                        close(accepted)
+                        self?.client = -1
+                    }
                 }
+                self?.onDisconnect?()
             }
             reader.start()
         }

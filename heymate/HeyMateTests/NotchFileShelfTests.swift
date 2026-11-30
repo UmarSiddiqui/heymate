@@ -1,0 +1,105 @@
+import AppKit
+import Foundation
+import Testing
+@testable import HeyMate
+
+@MainActor
+struct NotchFileShelfTests {
+    @Test func aShelfDropRetainsAnIndependentCopyAcrossReopen() throws {
+        try withFolder { root in
+            let source = root.appendingPathComponent("Report.txt")
+            try Data("fixture".utf8).write(to: source)
+            let directory = root.appendingPathComponent("Shelf", isDirectory: true)
+            let shelf = NotchFileShelf(directory: directory)
+
+            #expect(shelf.receive([source]))
+            #expect(shelf.consumeDropReaction())
+            #expect(!shelf.consumeDropReaction())
+            #expect(shelf.pending.count == 1)
+            shelf.keepPending()
+            #expect(shelf.pending.isEmpty)
+
+            let reopened = NotchFileShelf(directory: directory)
+            let copy = try #require(reopened.entries.first)
+            #expect(copy != source)
+            #expect(try Data(contentsOf: copy) == Data("fixture".utf8))
+            #expect(FileManager.default.fileExists(atPath: source.path))
+        }
+    }
+
+    @Test func consecutiveDropsKeepBothFilesAvailableForAnAction() throws {
+        try withFolder { root in
+            let first = root.appendingPathComponent("First.txt")
+            let second = root.appendingPathComponent("Second.txt")
+            try Data("one".utf8).write(to: first)
+            try Data("two".utf8).write(to: second)
+            let shelf = NotchFileShelf(directory: root.appendingPathComponent("Shelf"))
+
+            #expect(shelf.receive([first]))
+            #expect(shelf.consumeDropReaction())
+            #expect(shelf.receive([second]))
+            #expect(shelf.consumeDropReaction())
+            #expect(!shelf.consumeDropReaction())
+            #expect(shelf.pending.map(\.lastPathComponent) == ["Second.txt", "First.txt"])
+            shelf.keepPending()
+            #expect(shelf.pending.isEmpty)
+            #expect(shelf.entries.count == 2)
+        }
+    }
+
+    @Test func attachmentClearsOnlyCopiesSuccessfullyHandedOff() throws {
+        try withFolder { root in
+            let first = root.appendingPathComponent("A.txt")
+            let second = root.appendingPathComponent("B.txt")
+            try Data("a".utf8).write(to: first)
+            try Data("b".utf8).write(to: second)
+            let shelf = NotchFileShelf(directory: root.appendingPathComponent("Shelf"))
+            #expect(shelf.receive([first, second]))
+            let copies = shelf.pending
+            var calls = 0
+            #expect(shelf.attach(copies) { url in
+                calls += 1
+                return url.lastPathComponent == "B.txt" ? "The mate folder is unavailable." : nil
+            })
+            #expect(calls == 2)
+            #expect(shelf.entries.map(\.lastPathComponent) == ["B.txt"])
+            #expect(shelf.pending.map(\.lastPathComponent) == ["B.txt"])
+            #expect(FileManager.default.fileExists(atPath: first.path))
+            #expect(FileManager.default.fileExists(atPath: second.path))
+        }
+    }
+
+    @Test func nativeDropDecodingIgnoresWebURLs() throws {
+        try withFolder { root in
+            let file = root.appendingPathComponent("Report.txt")
+            try Data("fixture".utf8).write(to: file)
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let web = try #require(URL(string: "https://example.com/file"))
+            #expect(board.writeObjects([file as NSURL, web as NSURL]))
+            #expect(NotchFileShelf.fileURLs(on: board).map(\.path) == [file.path])
+        }
+    }
+
+    @Test func shelfDoesNotAdoptAnExternalDirectoryThroughASymbolicLink() throws {
+        try withFolder { root in
+            let external = root.appendingPathComponent("External", isDirectory: true)
+            try FileManager.default.createDirectory(at: external, withIntermediateDirectories: true)
+            let original = external.appendingPathComponent("Original.txt")
+            try Data("original".utf8).write(to: original)
+            let shelfPath = root.appendingPathComponent("Shelf", isDirectory: true)
+            try FileManager.default.createSymbolicLink(at: shelfPath, withDestinationURL: external)
+            let shelf = NotchFileShelf(directory: shelfPath)
+            #expect(shelf.entries.isEmpty)
+            #expect(!shelf.receive([original]))
+            #expect(try Data(contentsOf: original) == Data("original".utf8))
+        }
+    }
+
+    private func withFolder(_ run: (URL) throws -> Void) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try run(root)
+    }
+}

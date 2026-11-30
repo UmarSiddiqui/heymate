@@ -39,12 +39,24 @@ struct ComposioConnectionRecord: Codable, Equatable, Sendable {
 
 enum ComposioConnectionState: Equatable, Sendable {
     case notConnected
-    /// The browser is open and Composio is being polled.
+    /// An operation is preparing or waiting for sign-in.
     case connecting
     case connected
     case needsAttention(reason: String)
 
     var isConnected: Bool { self == .connected }
+}
+
+enum ComposioSignInStage: Equatable, Sendable {
+    case preparing, waitingInBrowser, confirming
+
+    var message: String {
+        switch self {
+        case .preparing: String(localized: "Preparing sign-in…")
+        case .waitingInBrowser: String(localized: "Finish connecting in your browser")
+        case .confirming: String(localized: "Checking sign-in status…")
+        }
+    }
 }
 
 // MARK: - Runtime
@@ -62,13 +74,19 @@ final class ComposioConnectionsRuntime: ObservableObject {
     /// Internal rather than private: `ComposioAgentAttachment` reads the same
     /// list to name the connected apps in a Talk prompt, and it is
     /// `nonisolated` so it cannot ask this main-actor runtime.
-    static let recordsPreferenceKey = "composioConnections"
+    nonisolated static let recordsPreferenceKey = "composioConnections"
+    nonisolated static let accountInventoryKey = "composioRoutingAccounts"
+    nonisolated static let accountLabelsKey = "composioAccountLabels"
+    nonisolated static let multiAccountToolkits: Set<String> = ["gmail", "googlecalendar"]
 
     @Published private(set) var records: [String: ComposioConnectionRecord] = [:]
     @Published private(set) var states: [String: ComposioConnectionState] = [:]
+    @Published private var signInStages: [String: ComposioSignInStage] = [:]
 
     private let broker: ComposioAuthBroker
     private let userDefaults: UserDefaults
+    private let readAPIKey: () -> String?
+    private let openSignInPage: (URL) -> Bool
 
     /// Called after the set of authorised toolkits changes. `ConnectorRuntime`
     /// hangs the router-session refresh here rather than this type reaching
@@ -78,11 +96,20 @@ final class ComposioConnectionsRuntime: ObservableObject {
 
     init(
         broker: ComposioAuthBroker = ComposioAuthBroker(),
-        userDefaults: UserDefaults = .standard
+        userDefaults: UserDefaults = .standard,
+        readAPIKey: @escaping () -> String? = { ConnectorSecretStore.secret(forConnectorID: ComposioSessionStore.connectorID) },
+        openSignInPage: @escaping (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) {
         self.broker = broker
         self.userDefaults = userDefaults
+        self.readAPIKey = readAPIKey
+        self.openSignInPage = openSignInPage
         loadRecords()
+        if let data = userDefaults.data(forKey: Self.accountInventoryKey),
+           let inventory = try? JSONDecoder().decode([String: [ComposioConnectedAccountSummary]].self, from: data) {
+            availableAccounts = inventory
+        }
+        accountLabels = userDefaults.dictionary(forKey: Self.accountLabelsKey) as? [String: String] ?? [:]
         // Persisted records describe the last known truth, not the current
         // one — a token can be revoked from the vendor's side while the app
         // is closed. `revalidate()` proves them again.
@@ -100,7 +127,7 @@ final class ComposioConnectionsRuntime: ObservableObject {
     }
 
     var apiKey: String? {
-        let stored = ConnectorSecretStore.secret(forConnectorID: ComposioSessionStore.connectorID)
+        let stored = readAPIKey()
         guard let stored, !stored.isEmpty else { return nil }
         return stored
     }
@@ -108,7 +135,22 @@ final class ComposioConnectionsRuntime: ObservableObject {
     var isConfigured: Bool { apiKey != nil }
 
     @Published private(set) var availableAccounts: [String: [ComposioConnectedAccountSummary]] = [:]
+    @Published private(set) var accountLabels: [String: String] = [:]
     private var accountOperations: [String: UUID] = [:]
+    private var signInTasks: [String: (operation: UUID, task: Task<Void, Never>)] = [:]
+
+    func label(for account: ComposioConnectedAccountSummary) -> String {
+        accountLabels[account.connectedAccountID] ?? account.displayName
+    }
+
+    func setLabel(_ label: String?, for account: ComposioConnectedAccountSummary) {
+        guard availableAccounts[account.toolkitSlug]?.contains(account) == true else { return }
+        if let label, availableAccounts[account.toolkitSlug]?.contains(where: {
+            $0.connectedAccountID != account.connectedAccountID && accountLabels[$0.connectedAccountID] == label
+        }) == true { return }
+        accountLabels[account.connectedAccountID] = label
+        userDefaults.set(accountLabels, forKey: Self.accountLabelsKey)
+    }
 
     /// Select only an account returned for this installation's user, and prove
     /// it is still active before replacing routing. No remote deletion.
@@ -138,10 +180,12 @@ final class ComposioConnectionsRuntime: ObservableObject {
 
     /// Create the toolkit's auth config if it has none, open the consent URL
     /// in the user's own browser, then poll until Composio reports ACTIVE.
-    func connect(_ toolkit: ComposioToolkit, replacingAccount: Bool = false) async {
+    func connect(
+        _ toolkit: ComposioToolkit,
+        replacingAccount: Bool = false,
+        onConnected: (() -> Void)? = nil
+    ) async {
         guard state(for: toolkit.slug) != .connecting else { return }
-        let operation = UUID()
-        accountOperations[toolkit.slug] = operation
         if !replacingAccount, records[toolkit.slug] != nil, state(for: toolkit.slug).isConnected {
             return
         }
@@ -149,8 +193,54 @@ final class ComposioConnectionsRuntime: ObservableObject {
             states[toolkit.slug] = .needsAttention(reason: ComposioAuthError.notConfigured.localizedDescription)
             return
         }
+        let operation = UUID()
+        accountOperations[toolkit.slug] = operation
+        let task = Task {
+            await runSignIn(toolkit, apiKey: apiKey, operation: operation, onConnected: onConnected)
+        }
+        signInTasks[toolkit.slug] = (operation, task)
+        signInStages[toolkit.slug] = .preparing
         states[toolkit.slug] = .connecting
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if signInTasks[toolkit.slug]?.operation == operation {
+            signInTasks.removeValue(forKey: toolkit.slug)
+            signInStages.removeValue(forKey: toolkit.slug)
+        }
+    }
+
+    func signInStage(for slug: String) -> ComposioSignInStage? {
+        guard state(for: slug) == .connecting else { return nil }
+        return signInStages[slug]
+    }
+
+    func canStopWaitingForSignIn(_ slug: String) -> Bool {
+        guard let attempt = signInTasks[slug] else { return false }
+        return state(for: slug) == .connecting && attempt.operation == accountOperations[slug]
+    }
+
+    @discardableResult
+    func stopWaitingForSignIn(_ slug: String) -> Bool {
+        guard canStopWaitingForSignIn(slug), let attempt = signInTasks.removeValue(forKey: slug) else { return false }
+        let wasWaitingInBrowser = signInStages.removeValue(forKey: slug) == .waitingInBrowser
+        accountOperations[slug] = UUID()
+        states[slug] = records[slug] == nil
+            ? .needsAttention(reason: wasWaitingInBrowser
+                ? String(localized: "Stopped waiting. Close the sign-in tab to cancel in your browser.")
+                : String(localized: "Stopped waiting. You can retry sign-in."))
+            : .connected
+        attempt.task.cancel()
+        return true
+    }
+
+    private func runSignIn(
+        _ toolkit: ComposioToolkit, apiKey: String, operation: UUID, onConnected: (() -> Void)?
+    ) async {
         do {
+            try Task.checkCancellation()
             if toolkit.requiresNoAuthentication {
                 store(
                     ComposioConnectionRecord(
@@ -160,23 +250,31 @@ final class ComposioConnectionsRuntime: ObservableObject {
                     )
                 )
                 states[toolkit.slug] = .connected
+                onConnected?()
                 await onConnectedToolkitsChanged?()
                 return
             }
             let authConfigID = try await ensureAuthConfig(apiKey: apiKey, toolkitSlug: toolkit.slug)
+            try Task.checkCancellation()
             let request = try await broker.initiateConnection(
                 apiKey: apiKey,
                 authConfigID: authConfigID,
                 userID: ComposioSessionStore.userID()
             )
+            try Task.checkCancellation()
+            guard accountOperations[toolkit.slug] == operation else { return }
             if let redirectURL = request.redirectURL {
-                NSWorkspace.shared.open(redirectURL)
+                guard openSignInPage(redirectURL) else { throw ComposioAuthError.couldNotOpenSignInPage }
+                signInStages[toolkit.slug] = .waitingInBrowser
+            } else {
+                signInStages[toolkit.slug] = .confirming
             }
             let status = try await awaitConnection(
                 apiKey: apiKey,
                 connectedAccountID: request.connectedAccountID,
                 displayName: toolkit.name
             )
+            try Task.checkCancellation()
             guard accountOperations[toolkit.slug] == operation else { return }
             guard status == ComposioAuthBroker.activeStatus else {
                 throw ComposioAuthError.connectionFailed(status)
@@ -189,31 +287,62 @@ final class ComposioConnectionsRuntime: ObservableObject {
                 )
             )
             states[toolkit.slug] = .connected
+            let added = ComposioConnectedAccountSummary(connectedAccountID: request.connectedAccountID,
+                toolkitSlug: toolkit.slug, displayName: toolkit.name)
+            if availableAccounts[toolkit.slug]?.contains(where: { $0.connectedAccountID == added.connectedAccountID }) != true {
+                availableAccounts[toolkit.slug, default: []].append(added)
+                persistInventory()
+            }
+            // Report the confirmed sign-in before refreshing other accounts.
+            onConnected?()
+            await revalidate()
+            guard accountOperations[toolkit.slug] == operation else { return }
             await onConnectedToolkitsChanged?()
         } catch {
             guard accountOperations[toolkit.slug] == operation else { return }
-            states[toolkit.slug] = .needsAttention(reason: error.localizedDescription)
+            if Task.isCancelled {
+                states[toolkit.slug] = records[toolkit.slug] == nil ? .notConnected : .connected
+            } else {
+                states[toolkit.slug] = .needsAttention(reason: error.localizedDescription)
+            }
         }
     }
 
-    func disconnect(_ toolkitSlug: String) async {
+    func disconnect(_ toolkitSlug: String, accountID: String? = nil) async {
         guard state(for: toolkitSlug) != .connecting else { return }
         accountOperations[toolkitSlug] = UUID()
-        guard let record = records[toolkitSlug] else {
+        let selected = records[toolkitSlug]
+        guard let target = accountID ?? selected?.connectedAccountID else {
             states[toolkitSlug] = .notConnected
             return
         }
         states[toolkitSlug] = .connecting
         do {
-            if !record.connectedAccountID.isEmpty {
+            if !target.isEmpty {
+                guard target == selected?.connectedAccountID || availableAccounts[toolkitSlug]?.contains(where: {
+                    $0.connectedAccountID == target
+                }) == true else {
+                    states[toolkitSlug] = selected == nil ? .notConnected : .connected
+                    return
+                }
                 guard let apiKey else { throw ComposioAuthError.notConfigured }
                 try await broker.disconnect(
                     apiKey: apiKey,
-                    connectedAccountID: record.connectedAccountID
+                    connectedAccountID: target
                 )
             }
-            records.removeValue(forKey: toolkitSlug)
-            states[toolkitSlug] = .notConnected
+            availableAccounts[toolkitSlug]?.removeAll { $0.connectedAccountID == target }
+            accountLabels.removeValue(forKey: target)
+            userDefaults.set(accountLabels, forKey: Self.accountLabelsKey)
+            persistInventory()
+            if selected?.connectedAccountID == target {
+                records.removeValue(forKey: toolkitSlug)
+                states[toolkitSlug] = availableAccounts[toolkitSlug]?.isEmpty != false
+                    ? .notConnected : .needsAttention(reason: "Choose a remaining account to use by default.")
+            } else {
+                states[toolkitSlug] = selected == nil
+                    ? .needsAttention(reason: "Choose a remaining account to use by default.") : .connected
+            }
             persist()
             await onConnectedToolkitsChanged?()
         } catch {
@@ -227,15 +356,21 @@ final class ComposioConnectionsRuntime: ObservableObject {
         // Nothing signed in means nothing to re-prove, and reaching for the
         // API key would raise a keychain panel to answer a question that has
         // no consequences. Check the cheap, non-secret state first.
-        guard !records.isEmpty else { return }
+        guard !records.isEmpty || !availableAccounts.isEmpty else { return }
         guard let apiKey else { return }
+        let startingOperations = accountOperations
         var synchronizedAccountIDs: Set<String> = []
         do {
             let activeConnections = try await broker.activeConnections(
                 apiKey: apiKey,
                 userID: ComposioSessionStore.userID()
             )
-            availableAccounts = Dictionary(grouping: activeConnections, by: \.toolkitSlug)
+            let inventory = Dictionary(grouping: activeConnections, by: \.toolkitSlug)
+            for slug in Set(inventory.keys).union(availableAccounts.keys).union(records.keys) {
+                guard state(for: slug) != .connecting, startingOperations[slug] == accountOperations[slug] else { continue }
+                availableAccounts[slug] = inventory[slug] ?? (Self.multiAccountToolkits.contains(slug) ? [] : nil)
+            }
+            persistInventory()
             for (slug, accounts) in availableAccounts {
                 guard state(for: slug) != .connecting else { continue }
                 if let existing = records[slug] {
@@ -250,7 +385,7 @@ final class ComposioConnectionsRuntime: ObservableObject {
                     store(ComposioConnectionRecord(toolkitSlug: slug, connectedAccountID: account.connectedAccountID,
                                                   displayName: account.displayName))
                     states[slug] = .connected
-                } else {
+                } else if !accounts.isEmpty {
                     states[slug] = .needsAttention(reason: "Choose which connected account HeyMate should use.")
                 }
             }
@@ -291,6 +426,9 @@ final class ComposioConnectionsRuntime: ObservableObject {
             return cached
         }
         let identifier = try await broker.createAuthConfig(apiKey: apiKey, toolkitSlug: toolkitSlug)
+        if let cached = ComposioAuthConfigCache.identifier(forToolkit: toolkitSlug, userDefaults: userDefaults) {
+            return cached
+        }
         ComposioAuthConfigCache.store(identifier, forToolkit: toolkitSlug, userDefaults: userDefaults)
         return identifier
     }
@@ -302,13 +440,14 @@ final class ComposioConnectionsRuntime: ObservableObject {
     ) async throws -> String {
         let deadline = Date().addingTimeInterval(Self.connectionTimeout)
         while Date() < deadline {
+            try Task.checkCancellation()
             let status = try await broker.connectionStatus(
                 apiKey: apiKey,
                 connectedAccountID: connectedAccountID
             )
             if status == ComposioAuthBroker.activeStatus { return status }
             if ComposioAuthBroker.failureStatuses.contains(status) { return status }
-            try? await Task.sleep(for: Self.pollInterval)
+            try await Task.sleep(for: Self.pollInterval)
         }
         throw ComposioAuthError.timedOut(displayName)
     }
@@ -321,6 +460,13 @@ final class ComposioConnectionsRuntime: ObservableObject {
     private func persist() {
         guard let encoded = try? JSONEncoder().encode(records) else { return }
         userDefaults.set(encoded, forKey: Self.recordsPreferenceKey)
+    }
+
+    private func persistInventory() {
+        let inventory = availableAccounts.filter { Self.multiAccountToolkits.contains($0.key) }
+        if let data = try? JSONEncoder().encode(inventory) {
+            userDefaults.set(data, forKey: Self.accountInventoryKey)
+        }
     }
 
     private func loadRecords() {

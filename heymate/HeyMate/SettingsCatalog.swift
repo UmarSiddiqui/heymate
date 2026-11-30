@@ -56,12 +56,12 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
-        case .shortcuts: return "Shortcuts"
+        case .shortcuts: return SetupLocalization.text("Shortcuts")
         case .voice: return "Voice"
         case .notch: return "Notch"
         case .devices: return "Devices"
         case .brain: return "Brain"
-        case .permissions: return "Permissions"
+        case .permissions: return SetupLocalization.text("Permissions")
         case .privacy: return "Privacy & Data"
         }
     }
@@ -135,6 +135,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
     // Talk & Voice
     case silentMode
     case dictationMode
+    case dictationLanguage
     case learnedWords
     case focusedWindow
     case interactionSounds
@@ -198,7 +199,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .talkShortcut, .chatShortcut, .dictateShortcut,
              .doubleTapText, .doubleTapHandsFree, .restoreShortcuts:
             return .shortcuts
-        case .silentMode, .dictationMode, .learnedWords, .focusedWindow, .interactionSounds, .captions,
+        case .silentMode, .dictationMode, .dictationLanguage, .learnedWords, .focusedWindow, .interactionSounds, .captions,
              .microphone, .listenProvider, .speakProvider, .onDeviceVoice, .speechSpeed, .onDeviceVoiceStyle,
              .macVoice, .elevenLabsKey, .elevenLabsVoice:
             return .voice
@@ -227,14 +228,15 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .softwareUpdates: return "Software updates"
         case .helpAndFeedback: return "Help and feedback"
         case .replayIntroduction: return "Introduction"
-        case .talkShortcut: return "Talk"
-        case .chatShortcut: return "Chat"
-        case .dictateShortcut: return "Dictate"
-        case .doubleTapText: return "Typed ask"
-        case .doubleTapHandsFree: return "Hands-free talk"
-        case .restoreShortcuts: return "Restore default shortcuts"
+        case .talkShortcut: return SetupLocalization.text("Talk")
+        case .chatShortcut: return SetupLocalization.text("Chat")
+        case .dictateShortcut: return SetupLocalization.text("Dictate")
+        case .doubleTapText: return SetupLocalization.text("Typed ask")
+        case .doubleTapHandsFree: return SetupLocalization.text("Hands-free talk")
+        case .restoreShortcuts: return SetupLocalization.text("Restore default shortcuts")
         case .silentMode: return "Silent mode"
         case .dictationMode: return "Dictation style"
+        case .dictationLanguage: return "Dictation language"
         case .learnedWords: return "Learned words"
         case .focusedWindow: return "Look at the front window only"
         case .interactionSounds: return "Interaction sounds"
@@ -296,6 +298,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .restoreShortcuts: return "reset defaults keys"
         case .silentMode: return "quiet mute public work type no voice"
         case .dictationMode: return "smart literal dictation mode"
+        case .dictationLanguage: return "transcription speech recognition locale multilingual automatic"
         case .learnedWords: return "dictionary vocabulary corrections custom words names spelling"
         case .focusedWindow: return "context screen capture focused window front app"
         case .interactionSounds: return "clicks chime blip sound effects feedback audio"

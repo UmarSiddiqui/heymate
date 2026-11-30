@@ -9,6 +9,7 @@
 //
 
 import AppKit
+import Combine
 import SceneKit
 import SwiftUI
 import simd
@@ -18,6 +19,19 @@ final class Model3DWindowController {
     static let windowSize = CGSize(width: 440, height: 480)
 
     private var panel: NSPanel?
+    private(set) var isSavedReplay = false
+    private(set) var presentationID: UUID?
+    struct FollowUpRow {
+        let messageID: UUID
+        let actions: [ReplyFollowUps.Suggestion]
+        let select: (ReplyFollowUps.Suggestion) -> Void
+        let dismiss: () -> Void
+        let present: () -> Void
+    }
+    fileprivate final class FollowUpState: ObservableObject {
+        @Published var row: FollowUpRow?
+    }
+    private var followUpState = FollowUpState()
     /// Called with the model title and the clicked part's name.
     var onAskAboutPart: ((String, String) -> Void)?
 
@@ -26,14 +40,21 @@ final class Model3DWindowController {
     /// Global frame of the model window while it is up.
     var windowFrame: CGRect? { panel?.frame }
 
-    func show(_ model: Model3DSpec, on screenFrame: CGRect) {
-        currentModel = model
+    func show(_ model: Model3DSpec, on screenFrame: CGRect, savedReplay: Bool = false,
+              onInspectPart: ((String) -> Void)? = nil) {
         close()
-        let panel = Self.makePanel()
+        followUpState = FollowUpState()
+        currentModel = model
+        isSavedReplay = savedReplay
+        let presentationID = UUID()
+        self.presentationID = presentationID
+        let panel = Self.makePanel(keyable: onInspectPart != nil)
         let view = Model3DCardView(
             model: model,
             onClose: { [weak self] in self?.close() },
-            onAskAboutPart: { [weak self] part in self?.onAskAboutPart?(model.title, part) }
+            onAskAboutPart: savedReplay ? nil : { [weak self] part in self?.onAskAboutPart?(model.title, part) },
+            onInspectPart: onInspectPart,
+            followUpFooter: Model3DFollowUpFooter(state: followUpState)
         )
         let hosting = Model3DHostingView(rootView: view)
         panel.contentView = hosting
@@ -45,7 +66,8 @@ final class Model3DWindowController {
         )
         panel.setFrame(CGRect(origin: origin, size: Self.windowSize), display: true)
         panel.alphaValue = 0
-        panel.orderFrontRegardless()
+        if onInspectPart == nil { panel.orderFrontRegardless() }
+        else { panel.makeKeyAndOrderFront(nil) }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = DS.Animation.normal
             panel.animator().alphaValue = 1
@@ -53,10 +75,28 @@ final class Model3DWindowController {
         self.panel = panel
     }
 
+    func stageFollowUps(_ actions: [ReplyFollowUps.Suggestion], messageID: UUID, presentationID: UUID,
+                        onSelect: @escaping (ReplyFollowUps.Suggestion) -> Void, onDismiss: @escaping () -> Void,
+                        onPresent: @escaping () -> Void) {
+        guard self.presentationID == presentationID, !isSavedReplay, let panel = panel as? Model3DPanel,
+              !actions.isEmpty else { return }
+        panel.allowsKey = true
+        followUpState.row = FollowUpRow(messageID: messageID, actions: Array(actions.prefix(2)),
+                               select: onSelect, dismiss: onDismiss, present: onPresent)
+    }
+
+    func clearFollowUps(for messageID: UUID? = nil) {
+        if let messageID, followUpState.row?.messageID != messageID { return }
+        followUpState.row = nil
+    }
+
     func close() {
         guard let panel else { return }
         self.panel = nil
         currentModel = nil
+        isSavedReplay = false
+        presentationID = nil
+        clearFollowUps()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = DS.Animation.fast
             panel.animator().alphaValue = 0
@@ -68,7 +108,7 @@ final class Model3DWindowController {
         }
     }
 
-    private static func makePanel() -> NSPanel {
+    private static func makePanel(keyable: Bool) -> NSPanel {
         let panel = Model3DPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                  backing: .buffered, defer: false)
         panel.backgroundColor = .clear
@@ -79,12 +119,14 @@ final class Model3DWindowController {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.acceptsMouseMovedEvents = true
+        panel.allowsKey = keyable
         return panel
     }
 }
 
 private final class Model3DPanel: NSPanel {
-    override var canBecomeKey: Bool { false }
+    var allowsKey = false
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 }
 
@@ -95,9 +137,16 @@ private final class Model3DHostingView: NSHostingView<Model3DCardView> {
 struct Model3DCardView: View {
     let model: Model3DSpec
     let onClose: () -> Void
-    let onAskAboutPart: (String) -> Void
+    let onAskAboutPart: ((String) -> Void)?
+    let onInspectPart: ((String) -> Void)?
+    fileprivate let followUpFooter: Model3DFollowUpFooter
 
     @State private var hovered: Model3DSpec.Part?
+    @State private var selectedPart = ""
+
+    private var visibleParts: [String] {
+        model.parts.filter { !model.hiddenRoles.contains($0.role ?? "") }.map(\.name)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -115,13 +164,29 @@ struct Model3DCardView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close model")
+                .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, DS.Spacing.md)
             .padding(.vertical, DS.Spacing.sm)
             // The header drags the window; the stage below turns the model.
             .background(WindowDragArea())
 
-            Model3DStage(model: model, hovered: $hovered, onClickPart: onAskAboutPart)
+            Model3DStage(model: model, hovered: $hovered, frozen: onInspectPart != nil, onClickPart: { part in
+                if onInspectPart != nil { selectedPart = part }
+                else { onAskAboutPart?(part) }
+            })
+
+            if let onInspectPart, !visibleParts.isEmpty {
+                HStack {
+                    Picker("Named parts", selection: $selectedPart) {
+                        ForEach(Array(Set(visibleParts)).sorted(), id: \.self) { Text($0).tag($0) }
+                    }
+                    Button("Ask about part") { onInspectPart(selectedPart) }
+                        .disabled(!visibleParts.contains(selectedPart))
+                }
+                .padding(.horizontal, DS.Spacing.md)
+                .onAppear { selectedPart = visibleParts.first ?? "" }
+            }
 
             Group {
                 if let hovered {
@@ -132,7 +197,7 @@ struct Model3DCardView: View {
                         }
                     }
                 } else {
-                    Text("Drag to turn · scroll to zoom · click a part to ask")
+                    Text(onAskAboutPart == nil ? "Drag to turn · scroll to zoom" : "Drag to turn · scroll to zoom · click a part to ask")
                         .font(DS.Fonts.caption)
                         .foregroundColor(DS.Colors.textSecondary)
                 }
@@ -140,6 +205,7 @@ struct Model3DCardView: View {
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, DS.Spacing.md)
             .padding(.vertical, DS.Spacing.sm)
+            followUpFooter
         }
         .frame(width: Model3DWindowController.windowSize.width, height: Model3DWindowController.windowSize.height)
         .background(
@@ -151,6 +217,19 @@ struct Model3DCardView: View {
                 .stroke(DS.Colors.borderSubtle, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.extraLarge, style: .continuous))
+    }
+}
+
+private struct Model3DFollowUpFooter: View {
+    @ObservedObject var state: Model3DWindowController.FollowUpState
+
+    var body: some View {
+        if let row = state.row {
+            ReplyFollowUpButtons(suggestions: row.actions, onSelect: row.select, onDismiss: row.dismiss,
+                                 onPresent: row.present, tracksScrollVisibility: false)
+                .padding(.horizontal, DS.Spacing.md)
+                .padding(.bottom, DS.Spacing.sm)
+        }
     }
 }
 
@@ -167,6 +246,7 @@ private struct WindowDragArea: NSViewRepresentable {
 private struct Model3DStage: NSViewRepresentable {
     let model: Model3DSpec
     @Binding var hovered: Model3DSpec.Part?
+    let frozen: Bool
     let onClickPart: (String) -> Void
 
     func makeNSView(context: Context) -> Model3DSceneView {
@@ -181,7 +261,11 @@ private struct Model3DStage: NSViewRepresentable {
             hovered = name.flatMap { name in model.parts.first(where: { $0.name == name }) }
         }
         view.onClickPart = onClickPart
-        Model3DSceneBuilder.playBuild(in: view.scene)
+        if frozen {
+            view.scene?.rootNode.enumerateChildNodes { node, _ in node.removeAllActions() }
+        } else {
+            Model3DSceneBuilder.playBuild(in: view.scene)
+        }
         return view
     }
 

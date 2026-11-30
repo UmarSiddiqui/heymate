@@ -130,9 +130,9 @@ const {
 
   // A gel pill (or badge, or button face): drop shadow, dark rim, pastel body lighter toward the top, white gloss.
   const POP = { num: 'badge-pop', cheer: 'boing', button: 'button-appear' };
-  const gel = (x, y, w, h, role) => {
+  const gel = (x, y, w, h, role, scrollAnchor) => {
     const rim = pt(1), inset = max(pt(1.5), h * 0.09);
-    const layer = (pts, fill, fillAlpha, together, extra) => poly(pts, Object.assign({ fill, fillAlpha, outline: false, wash: false, role, together }, extra));
+    const layer = (pts, fill, fillAlpha, together, extra) => poly(pts, Object.assign({ fill, fillAlpha, outline: false, wash: false, role, together, scrollAnchor }, extra));
     layer(capsule(x, y + pt(1), w, h), SHADOW, 0.1, true, { snd: POP[role] || 'gel-pop' });   // one pill, one pop
     layer(capsule(x - rim, y - rim, w + 2 * rim, h + 2 * rim), gelRim, 1, true);
     layer(capsule(x, y, w, h), gelLow, 1, true);
@@ -151,8 +151,8 @@ const {
     [b[0], b[1]] = clearOf3d(b[0], b[1], w, h);
     if (overlaps(b, pills)) b = [1, 2, 3, -1, -2, -3].map(k => keepOn([b[0], b[1] + k * (h + pt(4)), w, h])).find(t => !overlaps(t, pills)) || b;
     pills.push(b);
-    gel(b[0], b[1], w, h, role);
-    text(b[0] + w / 2, b[1] + h * 0.68, str, { style: 'ui', weight: 600, size, tone: PILL_WORDS, anchor: 'middle', fit: [w - size, h], place: false, role });
+    gel(b[0], b[1], w, h, role, o.scrollAnchor);
+    text(b[0] + w / 2, b[1] + h * 0.68, str, { style: 'ui', weight: 600, size, tone: PILL_WORDS, anchor: 'middle', fit: [w - size, h], place: false, role, scrollAnchor: o.scrollAnchor });
     return b;
   };
   const tag = (x, y, str) => label(x, y, str);
@@ -180,15 +180,15 @@ const {
       if (cost < best || pick === null) { pick = b; best = cost; }
     });
     if (!pick) pick = keepOn([spots[0][0], spots[0][1], w, h]);
-    return label(pick[0], pick[1], str, { size });
+    return label(pick[0], pick[1], str, { size, scrollAnchor: o.scrollAnchor || [bx + bw / 2, by + bh / 2] });
   };
 
   // ---------------------------------------------------------------- marking the real screen
   // point(x, y, name): a ring on the exact spot, a dot in its middle, named.
   const point = (x, y, name) => {
     const r = pt(12);
-    circle(x, y, r, screenPen({ tone: ink0, role: 'point', label: name, wobble: 0.4 }));
-    dot(x, y, pt(3), { tone: ink0, fill: ink0, role: 'point' });
+    circle(x, y, r, screenPen({ tone: ink0, role: 'point', label: name, wobble: 0.4, scrollAnchor: [x, y] }));
+    dot(x, y, pt(3), { tone: ink0, fill: ink0, role: 'point', scrollAnchor: [x, y] });
     nameMark([x - r, y - r, 2 * r, 2 * r], name);
   };
   // target/hover(x, y, w, h, name): the control to click (or rest the pointer on), by its box. The older
@@ -201,9 +201,9 @@ const {
     const p = pt(4);
     if (boxed) {
       const outline = roundRect(a - p, b - p, c + 2 * p, d + 2 * p, (d + 2 * p) / 2);
-      line(outline.concat([outline[0]]), screenPen(Object.assign({ tone: ink0 }, DASHED, { role, label: name })));
+      line(outline.concat([outline[0]]), screenPen(Object.assign({ tone: ink0 }, DASHED, { role, label: name, scrollAnchor: [x, y] })));
     } else {
-      circle(x, y, r, screenPen({ tone: ink0, role, label: name }));
+      circle(x, y, r, screenPen({ tone: ink0, role, label: name, scrollAnchor: [x, y] }));
     }
     nameMark(boxed ? [a - p, b - p, c + 2 * p, d + 2 * p] : [x - r, y - r, 2 * r, 2 * r], name);
   };
@@ -217,8 +217,9 @@ const {
     const radius = max(0, min(wanted, bw / 2, bh / 2)), outline = roundRect(bx, by, bw, bh, radius);
     // the app drags the frame open from its corner like a selection when it can
     const marquee = hostDraws.marquee() ? [bx, by, bw, bh, radius] : null;
-    poly(outline, { fill: ink0, fillAlpha: 0.07, outline: false, wash: false, role: 'frame', marquee });
-    line(outline.concat([outline[0]]), screenPen(Object.assign({ tone: ink0 }, DASHED, { role: 'frame', label: name, marquee })));
+    const scrollAnchor = [x + w / 2, y + h / 2];
+    poly(outline, { fill: ink0, fillAlpha: 0.07, outline: false, wash: false, role: 'frame', marquee, scrollAnchor });
+    line(outline.concat([outline[0]]), screenPen(Object.assign({ tone: ink0 }, DASHED, { role: 'frame', label: name, marquee, scrollAnchor })));
     nameMark([bx, by, bw, bh], name);
   };
   // ring(x, y, w, h, name, {r}): a loop around one thing. A pill round anything thin, a round loop round something
@@ -232,17 +233,17 @@ const {
     const p = pt(4), bw = w + 2 * p, bh = h + 2 * p;
     const outline = roundRect(x - p, y - p, bw, bh, typeof o.r === 'number' ? o.r + p : loopRadius(bw, bh));
     // the pen bows each side once and runs a little past where it started, like a hand going round
-    line(outline.concat([outline[0], outline[1]]), screenPen({ tone: ink0, bow: 'pen', role: 'ring', label: name }));
+    line(outline.concat([outline[0], outline[1]]), screenPen({ tone: ink0, bow: 'pen', role: 'ring', label: name, scrollAnchor: [x + w / 2, y + h / 2] }));
     nameMark([x - p, y - p, bw, bh], name);
   };
   // ink(pts, {arrow, curve, label, ...}): a free stroke in the screen pen; arrow: true gives it an open 16 pt chevron.
   const ink = (pts, o = {}) => {
     const opts = Object.assign({}, SCREEN_PEN, o, { tone: o.tone || ink0 });
     delete opts.arrow; delete opts.curve; delete opts.label;
-    if (o.arrow) { opts.head = opts.head || pt(16); opts.headAngle = opts.headAngle || PI / 7; }
+    if (o.arrow) { opts.head = opts.head || pt(16); opts.headAngle = opts.headAngle || PI / 7; opts.scrollAnchor = Array.isArray(pts) ? pts.at(-1) : null; }
     const mark = o.arrow ? arrow(pts, opts) : o.curve ? curve(pts, opts) : line(pts, opts);
     const middle = Array.isArray(pts) ? pts[round((pts.length - 1) / 2)] || pts[0] : null;
-    if (o.label && middle) { const [w, h] = pillSize(o.label, PILL_SIZE); nameMark([middle[0] - w / 2, middle[1] - h / 2, w, h], o.label); }
+    if (o.label && middle) { const [w, h] = pillSize(o.label, PILL_SIZE); nameMark([middle[0] - w / 2, middle[1] - h / 2, w, h], o.label, { scrollAnchor: opts.scrollAnchor }); }
     return mark;
   };
   const inkCircle = (x, y, r, o = {}) => circle(x, y, r, Object.assign({}, SCREEN_PEN, o, { tone: o.tone || ink0 }));
@@ -268,7 +269,7 @@ const {
   // underline(x, y, w): y is the bottom of the letters; the line sits just under it.
   const underline = (x, y, w, o = {}) => {
     const yy = y + pt(3);
-    return line([[x, yy], [x + w, yy]], Object.assign({}, SCREEN_PEN, { size: pt(3), smooth: false, wobble: 0.3 }, o, { tone: o.tone || ink0, role: 'underline' }));
+    return line([[x, yy], [x + w, yy]], Object.assign({}, SCREEN_PEN, { size: pt(3), smooth: false, wobble: 0.3 }, o, { tone: o.tone || ink0, role: 'underline', scrollAnchor: [x + w / 2, y - pt(5)] }));
   };
   // connect(a, b, {label, bend}): a gently curved arrow from one thing to another.
   const connect = (a, b, o = {}) => ink([a, b], Object.assign({ arrow: true, bend: 0.2 }, o, { role: 'connect' }));
@@ -280,8 +281,12 @@ const {
     const opts = Object.assign({}, SCREEN_PEN, shape, tint, o, { tone: o.tone || ink0, role: 'trace' });
     delete opts.straight; delete opts.label;
     if (o.fill === true) opts.fill = ink0;
+    if (Array.isArray(pts) && pts.length) {
+      const [x, y, w, h] = boundsOf(pts);
+      opts.scrollAnchor = [x + w / 2, y + h / 2];
+    }
     const mark = poly(pts, opts);
-    if (o.label && Array.isArray(pts) && pts.length) nameMark(boundsOf(pts), o.label);
+    if (o.label && opts.scrollAnchor) nameMark(boundsOf(pts), o.label);
     return mark;
   };
   // check / cross: right and wrong. strike(x, y, w): through words that are wrong (y is the middle of the letters).

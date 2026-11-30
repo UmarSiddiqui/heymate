@@ -11,12 +11,12 @@
     "start": "node src/server.mjs"
   },
   "dependencies": {
-    "@earendil-works/pi-ai": "1.4.0",
-    "@earendil-works/pi-coding-agent": "1.4.0",
+    "@earendil-works/pi-ai": "1.6.1",
+    "@earendil-works/pi-coding-agent": "1.6.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "proper-lockfile": "4.1.2",
     "quickjs-emscripten": "0.32.0",
-    "ws": "8.22.0"
+    "ws": "8.23.0"
   },
   "overrides": {
     "undici": "8.12.3",

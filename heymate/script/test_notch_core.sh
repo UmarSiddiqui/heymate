@@ -20,8 +20,11 @@ let package = Package(name: "HeyMateNotchCore", platforms: [.macOS(.v14)],
     swiftLanguageModes: [.v5])
 ''')
 for file in (root/'HeyMate/Codenotch').glob('*.swift'): shutil.copy2(file,source/file.name)
-for name in ['NotchUsageStore','NotchProviderCatalog','NotchCodenotchReader','NotchExternalActivity','NotchLayoutMath','NotchGlyphOutline','NotchCompactStatus','NotchOpenCue','NotchOpenRing','HeyMateDataDirectory']:
+for name in ['NotchUsageStore','NotchProviderCatalog','NotchCodenotchReader','NotchExternalActivity','NotchLayoutMath','NotchGlyphOutline','NotchCompactStatus','NotchOpenCue','NotchOpenRing','HeyMateDataDirectory','ContextualConnectorSuggestion']:
     shutil.copy2(root/f'HeyMate/{name}.swift',source/f'{name}.swift')
+# The contextual monitor uses the real toolkit model without its network directory.
+toolkit=(root/'HeyMate/ComposioToolkitDirectory.swift').read_text().split('// MARK: - Directory',1)[0]
+(source/'ComposioToolkit.swift').write_text(toolkit)
 # Ring host declarations are independent from the rest of HeyMate's services.
 view=(root/'HeyMate/NotchUsageView.swift').read_text().split('struct NotchUsageView:')[0]
 # The compact usage host now shares a font token with the full app. Carry the
@@ -33,6 +36,7 @@ for file in (root/'HeyMateTests/Codenotch').glob('*.swift'): shutil.copy2(file,t
 shutil.copy2(root/'HeyMateTests/NotchCodenotchIntegrationTests.swift',tests/'NotchCodenotchIntegrationTests.swift')
 shutil.copy2(root/'HeyMateTests/NotchCompactStatusTests.swift',tests/'NotchCompactStatusTests.swift')
 shutil.copy2(root/'HeyMateTests/NotchOpenCueTests.swift',tests/'NotchOpenCueTests.swift')
+shutil.copy2(root/'HeyMateTests/ContextualConnectorSuggestionTests.swift',tests/'ContextualConnectorSuggestionTests.swift')
 # The transition-model test needs NotchChatView's SwiftUI host; Xcode runs it.
 s=(root/'HeyMateTests/NotchLayoutMathTests.swift').read_text()
 a=s.index('    @Test func workspaceCanReverseMidMorphWithoutNeckOrContentJumping()')
