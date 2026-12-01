@@ -1,7 +1,8 @@
 // HeyMate landing: nav state, recorded answers, and "Watch the mates build
 // this page". The page is finished by default. Play turns it back into a
 // wireframe, and Milo, Tide, Peach and Nova leave their desks as cursors and
-// build it section by section, then go back to their MacBooks.
+// build each section as the visitor scrolls to it (the page never scrolls on
+// its own), then go back to their MacBooks.
 (function () {
   "use strict";
 
@@ -159,7 +160,6 @@
   });
 
   var run = 0;          // increments on every play or skip, so old runs stop
-  var following = true; // auto-scroll until the visitor scrolls themselves
   var playing = false;
 
   function docRect(el) {
@@ -271,25 +271,27 @@
     await sleep(still.matches ? 0 : 320);
   }
 
-  function follow(section) {
-    if (!following) return Promise.resolve();
-    var top = docRect(section).y - 72;
-    var max = document.documentElement.scrollHeight - innerHeight;
-    top = Math.max(0, Math.min(top, max));
-    if (Math.abs(top - scrollY) < 4) return Promise.resolve();
-    autoScrolling = true;
-    scrollTo({ top: top, behavior: still.matches ? "auto" : "smooth" });
-    var d = Math.abs(top - scrollY);
-    return sleep(still.matches ? 0 : Math.min(650, 250 + d * 0.35)).then(function () { autoScrolling = false; });
+  // A section builds once the visitor scrolls it into view, or once the
+  // page can scroll no further (short last sections).
+  function inView(section) {
+    var r = section.getBoundingClientRect();
+    var atBottom = innerHeight + scrollY >= document.documentElement.scrollHeight - 4;
+    return r.top < innerHeight * 0.72 || (atBottom && r.top < innerHeight);
   }
-  var autoScrolling = false;
-  ["wheel", "touchmove", "keydown"].forEach(function (type) {
-    addEventListener(type, function (e) {
-      if (!playing || autoScrolling) return;
-      if (type === "keydown" && !/^(Arrow|Page|Home|End| )/.test(e.key)) return;
-      following = false;
-    }, { passive: true });
-  });
+  function waitForView(section, myRun) {
+    if (inView(section)) return Promise.resolve();
+    return new Promise(function (resolve) {
+      function check() {
+        if (myRun !== run || inView(section)) {
+          removeEventListener("scroll", check);
+          removeEventListener("resize", check);
+          resolve();
+        }
+      }
+      addEventListener("scroll", check, { passive: true });
+      addEventListener("resize", check);
+    });
+  }
 
   function leaveDesks() {
     MATES.forEach(function (m, i) {
@@ -320,7 +322,6 @@
   async function play() {
     var myRun = ++run;
     playing = true;
-    following = true;
     var started = performance.now();
     var sections = $$("[data-build]");
     // Back to a wireframe.
@@ -331,7 +332,6 @@
     label.textContent = "Skip";
     bar.style.width = "0%";
     setStatus("Leaving their desks…");
-    scrollTo({ top: 0, behavior: "auto" });
     await sleep(80);
     leaveDesks();
     await sleep(still.matches ? 0 : 360);
@@ -339,11 +339,13 @@
     for (var s = 0; s < sections.length; s++) {
       if (myRun !== run) return;
       var sec = sections[s];
+      if (!inView(sec)) {
+        setStatus("Scroll down to keep building · " + s + " of " + sections.length + " built");
+        await waitForView(sec, myRun);
+        if (myRun !== run) return;
+      }
       setStatus("Building " + sec.getAttribute("data-build") + " · " + (s + 1) + " of " + sections.length);
       bar.style.width = ((s + 0.5) / sections.length * 100) + "%";
-      // Scroll and fly at the same time: the cursors live in page coordinates.
-      follow(sec);
-      await sleep(still.matches ? 0 : 160);
       var jobs = {};
       $$("[data-b]", sec).forEach(function (el) {
         var m = el.getAttribute("data-who");
