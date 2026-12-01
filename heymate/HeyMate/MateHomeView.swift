@@ -854,12 +854,19 @@ struct MateHomeView: View {
                                 .font(DS.Fonts.headline)
                                 .foregroundColor((selected ? DS.Colors.textPrimary : DS.Colors.textPrimary))
                                 .lineLimit(1)
+                                .layoutPriority(1)
                             Spacer(minLength: 4)
-                            if presence != .idle {
+                            // On hover the row tools need this space; the ring
+                            // around the face still shows the status.
+                            if hoveredRailMateID == mate.id {
+                                EmptyView()
+                            } else if presence != .idle {
                                 Text(presence.label)
                                     .font(DS.Fonts.caption.weight(.medium))
                                     .foregroundColor(presence == .working ? DS.Colors.warningText : (selected ? DS.Colors.textPrimary.opacity(0.68) : DS.Colors.textTertiary))
-                            } else if let date = preview.date, hoveredRailMateID != mate.id {
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            } else if let date = preview.date {
                                 Text(MateRailPreview.timestamp(date))
                                     .font(DS.Fonts.caption)
                                     .foregroundColor((selected ? DS.Colors.textPrimary.opacity(0.68) : DS.Colors.textTertiary))
@@ -870,6 +877,8 @@ struct MateHomeView: View {
                             .font(DS.Fonts.body)
                             .foregroundColor(mate.unreadCount > 0 ? (selected ? DS.Colors.textPrimary : DS.Colors.textPrimary) : (selected ? DS.Colors.textPrimary.opacity(0.78) : DS.Colors.textSecondary))
                             .lineLimit(1)
+                            // Ends before the hover tools that float over this line.
+                            .padding(.trailing, hoveredRailMateID == mate.id ? Self.railToolsWidth : 0)
                     }
                     Spacer(minLength: 0)
                 }
@@ -885,31 +894,6 @@ struct MateHomeView: View {
                 }
                 .dsCapsuleButtonStyle(.quiet, height: DS.ControlSize.small)
             }
-            // Row tools appear on hover only, so names and jobs get the
-            // rail's full width the rest of the time.
-            if hoveredRailMateID == mate.id {
-                mateRailControl("Edit", systemImage: "pencil", onGlass: false) {
-                    beginMateSettings(mate)
-                }
-                mateRailControl(
-                    mate.pinned ? "Unpin" : "Pin",
-                    systemImage: mate.pinned ? "pin.fill" : "pin",
-                    onGlass: false
-                ) {
-                    companionManager.toggleMatePinned(id: mate.id)
-                }
-                mateRailControl(
-                    mate.unreadCount > 0 ? "Mark as Read" : "Mark as Unread",
-                    systemImage: mate.unreadCount > 0 ? "envelope.open" : "envelope",
-                    onGlass: false
-                ) {
-                    if mate.unreadCount > 0 {
-                        companionManager.markMateRead(id: mate.id)
-                    } else {
-                        companionManager.markMateUnread(id: mate.id)
-                    }
-                }
-            }
             if mate.unreadCount > 0 {
                 Circle()
                     .fill(companionManager.themeColor)
@@ -924,6 +908,37 @@ struct MateHomeView: View {
             selected: selected,
             hovered: hoveredRailMateID == mate.id || fileDropMateID == mate.id
         ))
+        // Row tools appear on hover only and float over the end of the
+        // preview line, so the name keeps the rail's full width.
+        .overlay(alignment: .bottomTrailing) {
+            if hoveredRailMateID == mate.id {
+                HStack(spacing: 2) {
+                    mateRailControl("Edit", systemImage: "pencil", onGlass: false) {
+                        beginMateSettings(mate)
+                    }
+                    mateRailControl(
+                        mate.pinned ? "Unpin" : "Pin",
+                        systemImage: mate.pinned ? "pin.fill" : "pin",
+                        onGlass: false
+                    ) {
+                        companionManager.toggleMatePinned(id: mate.id)
+                    }
+                    mateRailControl(
+                        mate.unreadCount > 0 ? "Mark as Read" : "Mark as Unread",
+                        systemImage: mate.unreadCount > 0 ? "envelope.open" : "envelope",
+                        onGlass: false
+                    ) {
+                        if mate.unreadCount > 0 {
+                            companionManager.markMateRead(id: mate.id)
+                        } else {
+                            companionManager.markMateUnread(id: mate.id)
+                        }
+                    }
+                }
+                .padding(.trailing, 8)
+                .padding(.bottom, 6)
+            }
+        }
         .dropDestination(for: URL.self) { urls, _ in
             guard !mate.archived else { return false }
             handDroppedFiles(urls, to: mate.id)
@@ -976,6 +991,9 @@ struct MateHomeView: View {
             }
         }
     }
+
+    /// Three small tool buttons and their spacing, plus a little air.
+    private static let railToolsWidth: CGFloat = DS.ControlSize.small * 3 + 2 * 2 + 10
 
     private func mateRailControl(
         _ title: String,
