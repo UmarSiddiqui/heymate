@@ -1180,7 +1180,7 @@ final class NotchCompanionController {
         }
 
         let hostingView = NotchInteractionHostingView(
-            rootView: AnyView(NotchPillView(model: pillModel))
+            rootView: AnyView(NotchPillView(model: pillModel).alwaysDarkSurface())
         )
         hostingView.clipsToBounds = true
         hostingView.onMouseEnter = { [weak self] in self?.handlePillMouseEnter() }
@@ -1205,7 +1205,7 @@ final class NotchCompanionController {
             occludedTopInset: occludedTopInset,
             layoutSize: layoutSize
         )
-        let hostingView = NotchInteractionHostingView(rootView: AnyView(rootView))
+        let hostingView = NotchInteractionHostingView(rootView: AnyView(rootView.alwaysDarkSurface()))
         hostingView.clipsToBounds = true
         hostingView.sizingOptions = []
         hostingView.onMouseEnter = { [weak self] in self?.handleExpandedCardMouseEnter() }
@@ -1292,6 +1292,7 @@ final class NotchCompanionController {
                     if let screen = currentTargetScreen() { layoutFloatingHome(on: screen) }
                 },
                 startsSpread: opensHomeSpread)
+            .alwaysDarkSurface()
         ))
         host.sizingOptions = []
         host.onMouseEnter = { [weak self] in self?.handleExpandedCardMouseEnter() }

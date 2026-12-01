@@ -385,6 +385,18 @@ struct NotchUnifiedHome: View {
 
     private var bottomBand: some View {
         HStack(spacing: 8) {
+            Text(SetupLocalization.format("%@ to talk", companionManager.talkShortcutOption.keyCapsuleLabels
+                .map { KeyCapSymbols.symbol(for: $0) }.joined()))
+                .font(DS.Fonts.caption.weight(.medium))
+                .foregroundStyle(DS.Colors.textTertiary)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
+                .accessibilityHidden(true)
+            Spacer()
+            // The buddy cursor's dock: launch it beside the pointer or park it here.
+            NotchCursorDock(companionManager: companionManager, homePill: true)
+                .accessibilityIdentifier("notch-home-cursor-dock")
             Button {
                 showsAbout.toggle()
             } label: {
@@ -399,18 +411,6 @@ struct NotchUnifiedHome: View {
                     .onAppear { companionManager.setNotchAboutPopoverPresented(true) }
                     .onDisappear { companionManager.setNotchAboutPopoverPresented(false) }
             }
-            // The buddy cursor's dock: launch it beside the pointer or park it here.
-            NotchCursorDock(companionManager: companionManager, homePill: true)
-                .accessibilityIdentifier("notch-home-cursor-dock")
-            Spacer()
-            Text(SetupLocalization.format("%@ to talk", companionManager.talkShortcutOption.keyCapsuleLabels
-                .map { KeyCapSymbols.symbol(for: $0) }.joined()))
-                .font(DS.Fonts.caption.weight(.medium))
-                .foregroundStyle(DS.Colors.textTertiary)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
-                .accessibilityHidden(true)
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 16)
