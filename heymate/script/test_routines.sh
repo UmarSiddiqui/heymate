@@ -18,7 +18,7 @@ let package = Package(name: "HeyMateRoutines", platforms: [.macOS(.v14)],
               .testTarget(name: "HeyMateTests", dependencies: ["HeyMate"])],
     swiftLanguageModes: [.v5])
 ''')
-for name in ['MateRoutine', 'MateRoutineScheduler', 'RoutinePhraseParser', 'SpokenFailure', 'MateHeartbeat', 'MateHeartbeatGoogleCalendar', 'MateHeartbeatGoogleTasks', 'MateHeartbeatGmail', 'MateRoutineStore', 'HeyMateDataDirectory']:
+for name in ['MateRoutine', 'MateRoutineScheduler', 'RoutinePhraseParser', 'SpokenFailure', 'MateHeartbeat', 'MateHeartbeatGoogleCalendar', 'MateHeartbeatGoogleTasks', 'MateHeartbeatGmail', 'MateRoutineStore', 'HeyMateDataDirectory', 'MainThread']:
     shutil.copy2(root/f'HeyMate/{name}.swift', source/f'{name}.swift')
 shutil.copy2(root/'HeyMateTests/RoutineScheduleKindsTests.swift', tests/'RoutineScheduleKindsTests.swift')
 shutil.copy2(root/'HeyMateTests/MateHeartbeatGoogleCalendarTests.swift', tests/'MateHeartbeatGoogleCalendarTests.swift')

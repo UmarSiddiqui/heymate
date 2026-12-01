@@ -177,6 +177,9 @@ extension CompanionManager: MateHeartbeatTicking {
     // MARK: The turn
 
     private func startHeartbeat(for mate: Mate, now: Date, manualCheck: Bool = false) {
+        let mustPropose = MateHeartbeatContext.mustPropose(manualCheck: manualCheck,
+                                                           previousRunAt: heartbeatStore.mate(mate.id).lastRunAt,
+                                                           now: now, calendar: .current)
         heartbeatStore.runningMateID = mate.id
         heartbeatStore.update(mate.id) {
             $0.lastRunAt = now
@@ -195,6 +198,7 @@ extension CompanionManager: MateHeartbeatTicking {
                 return
             }
             var inputs = self.heartbeatInputs(for: sourceMate, now: now)
+            inputs.mustPropose = mustPropose
             let readsCalendar = self.canReadHeartbeatApp("apple-calendar", bundleID: Self.calendarBundleID, for: sourceMate)
             // Mail is asked only while it is already open: a question would launch it.
             let readsMail = self.canReadHeartbeatApp("apple-mail", bundleID: Self.mailBundleID, for: sourceMate)
@@ -343,6 +347,11 @@ extension CompanionManager: MateHeartbeatTicking {
                 .compactMap { item in item.result.map { "\(item.title): \($0)" } },
             recentProposals: entry.records,
             doNotPropose: MateHeartbeatFatigue.suppressedTitles(entry.records, now: now),
+            personMemory: MateHeartbeatContext.memoryLines(memoryRepository.loadAll(), for: mate.id),
+            recentAsks: MateHeartbeatContext.recentAsks(
+                in: rememberConversationsEnabled ? chatHistoryStore.loadAll() : [],
+                mateID: mate.id, defaultMateID: mateDirectory.defaultMateID,
+                excludingChats: Set(heartbeatStore.state.mates.values.map(\.sessionChatID)), now: now),
             now: now
         )
     }
