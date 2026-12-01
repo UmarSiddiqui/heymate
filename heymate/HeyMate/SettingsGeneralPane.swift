@@ -47,6 +47,16 @@ struct SettingsGeneralPane: View {
                 SettingsAccentSwatches(companionManager: companionManager)
             }
             SettingsDivider()
+            SettingsToggleRow(
+                SettingsItem.cursorCompanion.title,
+                subtitle: "Show HeyMate beside the pointer.",
+                item: .cursorCompanion,
+                isOn: Binding(
+                    get: { companionManager.isCursorCompanionEnabled },
+                    set: { companionManager.setCursorCompanionEnabled($0) }
+                )
+            )
+            SettingsDivider()
             SettingsToggleRow("Idle character animation", isOn: $idleAnimations)
             SettingsDivider()
             SettingsToggleRow("Floating agent cards", isOn: $floatingAgents)
@@ -94,15 +104,7 @@ struct SettingsGeneralPane: View {
                     segments: NoNotchPlacement.allCases.map { DSSegment(value: $0, title: $0.title) }
                 )
             }
-            SettingsDivider()
-            SettingsToggleRow(
-                SettingsItem.cursorCompanion.title,
-                item: .cursorCompanion,
-                isOn: Binding(
-                    get: { companionManager.isCursorCompanionEnabled },
-                    set: { companionManager.setCursorCompanionEnabled($0) }
-                )
-            )
+
         }
     }
 

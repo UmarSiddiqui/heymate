@@ -403,7 +403,7 @@ struct NotchExpandedView: View {
             }
             .disclosureSound(isShowingAboutPopover, .popover)
             .popover(isPresented: $isShowingAboutPopover, arrowEdge: .bottom) {
-                notchAboutPopover
+                NotchAboutContent(onQuit: { isShowingAboutPopover = false })
                     .onAppear { companionManager.setNotchAboutPopoverPresented(true) }
                     .onDisappear { companionManager.setNotchAboutPopoverPresented(false) }
             }
@@ -479,27 +479,29 @@ struct NotchExpandedView: View {
         }
     }
 
-    // MARK: About
+}
 
-    /// Version and the way out to help. Small on
-    /// purpose — anything longer belongs in the window.
-    private var notchAboutPopover: some View {
+struct NotchAboutContent: View {
+    @ObservedObject private var updates = AppUpdateController.shared
+    var onQuit: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("HeyMate")
                 .font(DS.Fonts.headline)
-            Text("Version \(AppUpdateController.shared.displayedVersion)")
+            Text("Version \(updates.displayedVersion)")
                 .font(DS.Fonts.caption)
                 .foregroundColor(.secondary)
 
             Divider()
 
             Button("Check for updates") {
-                AppUpdateController.shared.checkForUpdates()
+                updates.checkForUpdates()
             }
             .buttonStyle(.plain)
             .font(DS.Fonts.caption.weight(.medium))
             .pointerCursor()
-            .disabled(!AppUpdateController.shared.canCheckForUpdates)
+            .disabled(!updates.canCheckForUpdates)
 
             ForEach(SupportLinks.destinations) { destination in
                 Button(destination.title) { SupportLinks.open(destination) }
@@ -511,7 +513,7 @@ struct NotchExpandedView: View {
             Divider()
 
             Button("Quit HeyMate") {
-                isShowingAboutPopover = false
+                onQuit()
                 NSApp.terminate(nil)
             }
             .buttonStyle(.plain)
@@ -565,9 +567,9 @@ struct NotchTabSwitcher: View {
             }
             .padding(.horizontal, showsIcon ? 8 : 4)
             .frame(minWidth: 36, minHeight: NotchControlMetrics.compactControlSize)
-            .foregroundColor(isSelected ? Color(hex: "#12223B") : DS.Colors.textSecondary)
+            .foregroundColor(isSelected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
             .background {
-                if isSelected { DSGlassSurface(cornerRadius: 12) }
+                if isSelected { DSSelectionSurface(cornerRadius: 12) }
             }
             .contentShape(Capsule())
         }
@@ -604,12 +606,6 @@ struct NotchHomeTab: View {
                     NotchMatesPeek(companionManager: companionManager)
                     Divider()
                     typedMessageInputRow
-                    HStack {
-                        Button("Chat") { companionManager.openDesktopWindow(section: .chat) }
-                            .buttonStyle(NotchCapsuleControlStyle())
-                        Button("Settings") { companionManager.openDesktopWindow(section: .settings) }
-                            .buttonStyle(NotchCapsuleControlStyle())
-                    }
                     DisclosureGroup("File shelf", isExpanded: $showsFileShelf) {
                         NotchHomeFiles(companionManager: companionManager, isVisible: shelfIsVisible).padding(.top, 6)
                     }
@@ -842,7 +838,7 @@ struct NotchHomeTab: View {
             Button(action: sendTypedMessageFromInput) {
                 Image(systemName: "arrow.up")
                     .font(DS.Glyph.regular.weight(.bold))
-                    .foregroundColor(canSendTypedMessage ? Color(hex: "#12223B") : DS.Colors.textTertiary)
+                    .foregroundColor(canSendTypedMessage ? DS.Colors.glassInk : DS.Colors.textTertiary)
                     .frame(width: 28, height: 28)
                     .background {
                         if canSendTypedMessage {
@@ -1385,7 +1381,7 @@ struct NotchCapsuleControlStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(DS.Fonts.control.weight(.semibold))
-            .foregroundStyle(isProminent ? Color(hex: "#12223B") : DS.Colors.textSecondary)
+            .foregroundStyle(isProminent ? DS.Colors.glassInk : DS.Colors.textSecondary)
             .padding(.horizontal, 12)
             .frame(minHeight: height)
             .background {

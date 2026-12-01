@@ -160,6 +160,35 @@ test('screen marks follow scrolling while cards stay put', () => {
   assert.equal(c.call('cards'), cards);
 });
 
+test('a late screen mark waits for a captured target before it appears', () => {
+  const c = canvas();
+  const first = 'say("These are the settings."); ring(260, 260, 100, 40, "Settings"); paper(470, 200, 240, 160, {title: "Settings"});';
+  c.call('beginStream', { w: 800, h: 600, width: 800 });
+  c.call('feed', { code: first, done: false });
+  c.call('line', 0); c.call('lineLength', 0, 1); c.advance(2);
+  const [attached] = JSON.parse(c.call('screenMarks'));
+  c.call('scrollScreenMarks', [{ id: attached.id, opacity: 0.6 }]);
+  const attachedNodes = JSON.parse(c.log.at(-1)[2]).filter(op => op.key === 'opacity' && op.value === 0.6).map(op => op.n);
+  assert.ok(attachedNodes.length);
+  c.call('feed', { code: first + '\nsay("This is Export."); ring(100, 260, 120, 40, "Export");', done: true });
+  c.call('line', 1); c.call('finish'); c.advance(2);
+  const cards = c.call('cards');
+  assert.notEqual(cards, '[]');
+  const [, mark] = JSON.parse(c.call('screenMarks'));
+  assert.ok(mark);
+  c.call('hideUnvalidatedScreenMarks');
+  const hidden = JSON.parse(c.log.at(-1)[2]);
+  assert.ok(hidden.some(op => (op.op === 'set' && op.node.st?.opacity === '0')
+    || (op.op === 'prop' && op.key === 'opacity' && op.value === 0)));
+  assert.ok(hidden.every(op => !attachedNodes.includes(op.n)), 'the attached mark is untouched');
+  c.call('scrollScreenMarks', [{ id: mark.id, dx: 0, dy: -80, opacity: 1 }]);
+  c.advance(0.1);
+  const [stillAttached, moved] = JSON.parse(c.call('screenMarks'));
+  assert.deepEqual(stillAttached, attached);
+  assert.equal(moved.box[1], mark.box[1] - 80);
+  assert.equal(c.call('cards'), cards);
+});
+
 test('timers run on the host clock and can be cleared', () => {
   const c = canvas(), ran = [];
   c.context.ran = ran;

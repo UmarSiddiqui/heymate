@@ -770,6 +770,7 @@ private struct DSDisclosureGroupBody: View {
     let configuration: DisclosureGroupStyleConfiguration
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.dsInk) private var ink
     @State private var isHovered = false
 
     var body: some View {
@@ -782,7 +783,7 @@ private struct DSDisclosureGroupBody: View {
                 HStack(spacing: DS.Spacing.sm) {
                     Image(systemName: "chevron.right")
                         .font(DS.Glyph.small)
-                        .foregroundColor(isHovered ? DS.Colors.textSecondary : DS.Colors.textTertiary)
+                        .foregroundColor(isHovered ? ink.secondary : ink.tertiary)
                         .rotationEffect(.degrees(configuration.isExpanded ? 90 : 0))
                         .frame(width: 12)
                         .accessibilityHidden(true)
@@ -793,7 +794,7 @@ private struct DSDisclosureGroupBody: View {
                 .padding(.horizontal, 6)
                 .background(
                     RoundedRectangle(cornerRadius: DS.CornerRadius.small, style: .continuous)
-                        .fill(isHovered ? DS.Colors.surface2.opacity(0.6) : Color.clear)
+                        .fill(isHovered ? (ink.isPaper ? ink.well : DS.Colors.surface2.opacity(0.6)) : Color.clear)
                 )
                 .contentShape(Rectangle())
             }
@@ -1055,7 +1056,7 @@ struct DSSwitch: View {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Group {
                     if isOn {
-                        DSGlassSurface(cornerRadius: DS.SettingsLayout.switchHeight / 2)
+                        Capsule(style: .continuous).fill(DS.Colors.accent)
                     } else {
                         Capsule(style: .continuous)
                             .fill(LinearGradient(
@@ -1067,7 +1068,7 @@ struct DSSwitch: View {
                 }
                 Circle()
                     .fill(LinearGradient(
-                        colors: [Color.white, Color(hex: "#D8E3F1")],
+                        colors: [Color.white, Color(hex: "#E4E4E4")],
                         startPoint: .top, endPoint: .bottom
                     ))
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.8), lineWidth: 0.7))
@@ -1128,7 +1129,7 @@ struct DSSegmentedControl<Value: Hashable>: View {
                 .font(DS.Fonts.control)
                 .foregroundColor(
                     isSelected
-                        ? DS.Colors.glassInk
+                        ? DS.Colors.textPrimary
                         : (segment.isEnabled ? DS.Colors.textSecondary : DS.Colors.disabledText)
                 )
                 .lineLimit(1)
@@ -1137,7 +1138,7 @@ struct DSSegmentedControl<Value: Hashable>: View {
                 .frame(maxWidth: .infinity, minHeight: DS.ControlSize.small)
                 .background {
                     if isSelected {
-                        DSGlassSurface(cornerRadius: DS.ControlSize.small / 2)
+                        DSSelectionSurface(cornerRadius: DS.ControlSize.small / 2)
                     }
                 }
                 .contentShape(Capsule())

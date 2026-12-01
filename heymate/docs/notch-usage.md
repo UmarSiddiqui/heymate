@@ -2,7 +2,9 @@
 
 Usage follows your brains: the selected brain plus every brain account that is signed in, to its CLI or to HeyMate's agent engine (Settings → Brain → Subscription). Claude → Claude Code, ChatGPT → Codex, OpenCode → OpenCode Go. Signed in to both Claude and ChatGPT shows both. Non-brain tools (Cursor, Kimi, custom sources…) keep their settings but are neither shown nor polled. With only Custom API or On this Mac and no signed-in account, Usage says there is nothing to show.
 
-Connected coding tools appear in a compact row of provider-logo rings. Three full logos fit beside the hardware notch; overflow uses a count badge. Open **Usage** for the CodeNotch-inspired horizontal overview: provider-logo rings integrate quota and activity, while each provider shows a labeled used/remaining value and an explicit reset countdown. Select one provider for quota windows/reset times followed by observed sessions, and use **All providers** to return. Activity stays integrated in the rings, header summary and provider details; there is no separate Activity view. Home, voice, mates and approvals keep their existing navigation.
+Connected coding tools appear in a compact row of provider-logo rings. Three full logos fit beside the hardware notch and a count badge shows overflow. **Mates**, **Today**, and **AI Usage** unfold from the visible notch. A dim layer spans its full display. On displays with limited space the sections share one floating panel. Press **Control–Tab** to move between separate cards. Select a provider to expand its quota details with used or remaining allowance, reset countdowns, local dates, and observed sessions. **All providers** returns to the overview.
+
+Codex details include Spark and code review windows and workspace credit limits when the provider reports them. Opening or refreshing Codex details checks the account's available resets and the nearest reported expiration. To redeem a reset, use the provider's own app. For Claude reset offers, check Claude’s Usage settings. [CodeNotch provider notes](https://github.com/vinzdg/codenotch/tree/b1557631ce42e846f0aac285e9601cfeb63459cd)
 
 Settings → Notch keeps **connections** separate from **display**:
 
@@ -50,6 +52,6 @@ Settings → Notch → "Add your own source" connects any JSON usage endpoint: n
 
 ## File attachments
 
-The notch does not accept file drops or store files for later sharing. Chat attachments remain part of the chat composer. The former shelf, bookmark storage, file-eating animation and AirDrop controls have been removed; old shelf bookmarks are no longer loaded. Original files are untouched.
+Open **File shelf** from the Mates card, or drop local files on the notch. **Keep** stores a shelf copy and **Attach** moves a copy into the selected mate’s unsent draft. Original files stay in place.
 
 Legacy micro-app preferences no longer start clipboard, camera, calendar or device monitors.

@@ -53,6 +53,7 @@ nonisolated enum ChatTaskPresentation {
 
 struct TaskProgressDisclosure: View {
     let run: AgentRun
+    @Environment(\.dsInk) private var ink
     @State private var expanded = false
     @State private var revealedCount = 40
 
@@ -70,10 +71,10 @@ struct TaskProgressDisclosure: View {
                             HStack(alignment: .top, spacing: 10) {
                                 Text(entry.createdAt.formatted(date: .omitted, time: .shortened))
                                     .font(DS.Fonts.micro).monospacedDigit()
-                                    .foregroundStyle(DS.Colors.textTertiary)
+                                    .foregroundStyle(ink.tertiary)
                                     .frame(width: 54, alignment: .leading)
                                 Text(AgentReceiptPrivacy.privateAnswer(entry.text))
-                                    .font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
+                                    .font(DS.Fonts.caption).foregroundStyle(ink.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                                     .textSelection(.enabled)
                             }
@@ -83,7 +84,7 @@ struct TaskProgressDisclosure: View {
                 .frame(height: min(240, CGFloat(min(entries.count, revealedCount)) * 48 + 12))
             } label: {
                 Text("\(entries.count) progress \(entries.count == 1 ? "update" : "updates")")
-                    .font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
+                    .font(DS.Fonts.caption).foregroundStyle(ink.secondary)
             }
             .disclosureGroupStyle(.ds)
             .accessibilityLabel("Progress for \(run.title), \(entries.count) updates")
@@ -113,33 +114,93 @@ struct ChatTaskCard: View {
         }.filter { seen.insert($0).inserted }
     }
 
+    /// Work sits on paper. A permission ask stays dark with an amber edge.
+    private var onPaper: Bool { current.status != .waitingForApproval }
+
+    private var statusDot: Color {
+        switch current.status {
+        case .succeeded: DS.Colors.success
+        case .failed: DS.Colors.destructive
+        case .cancelled: DS.Colors.paperInkSecondary
+        case .awaitingPlanApproval, .waitingForApproval: DS.Colors.warningText
+        default: DS.Colors.accent
+        }
+    }
+
+    private var stripDetail: String {
+        var parts = [mateName]
+        if let elapsed = ChatTaskPresentation.elapsed(current) { parts.append(elapsed) }
+        return "· " + parts.joined(separator: " · ")
+    }
+
+    /// A slight, stable lean so a run of cards reads as sheets on a desk.
+    private var tilt: Double {
+        guard !expanded, !showsFollowUp else { return 0 }
+        return Double(run.id.uuid.0 % 7) / 10 - 0.3
+    }
+
     var body: some View {
+        Group {
+            if onPaper {
+                VStack(alignment: .leading, spacing: 0) {
+                    PaperStrip(dot: statusDot, status: FloatingAgentPresentation.statusLabel(current.status),
+                               detail: stripDetail) {
+                        if let date = current.finishedAt {
+                            Text(date.formatted(date: .abbreviated, time: .shortened))
+                                .font(DS.Fonts.micro).foregroundStyle(DS.Colors.paperInkSecondary)
+                        }
+                    }
+                    content.padding(16)
+                }
+                .paperCard(cornerRadius: 16, tilt: tilt)
+            } else {
+                content
+                    .padding(16)
+                    .foregroundStyle(DS.Colors.textPrimary)
+                    .background { PermissionSurface(cornerRadius: 18) }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay { CueShimmer(subject: run.id.uuidString).clipShape(RoundedRectangle(cornerRadius: 18)) }
+        .cueGlow(.permissionAsk, subject: run.id.uuidString, cornerRadius: 18)
+        .cueMotion(.jobStarted, .jobDone, .surprised, subject: run.id.uuidString)
+        .onAppear { if initiallyExpanded { expanded = true } }
+        .onChange(of: current.resultDeliveryKey) { _, _ in showsFollowUp = false; feedback = nil }
+    }
+
+    private var ink: DSInk { onPaper ? .paper : .dark }
+
+    @ViewBuilder
+    private var content: some View {
         let presentedApproval = current
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: ChatTaskPresentation.icon(current.status)).foregroundStyle(tint)
-                    .font(.system(size: 18))
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(current.title).font(DS.Fonts.reading.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        Text(mateName)
-                        Text("·")
-                        Text(FloatingAgentPresentation.statusLabel(current.status))
-                        if let elapsed = ChatTaskPresentation.elapsed(current) { Text("· \(elapsed)") }
-                    }.font(DS.Fonts.caption).foregroundStyle(DS.Colors.textTertiary)
-                }
-                Spacer(minLength: 0)
-                if let date = current.finishedAt {
-                    Text(date.formatted(date: .abbreviated, time: .shortened))
-                        .font(DS.Fonts.micro).foregroundStyle(DS.Colors.textTertiary)
+            if onPaper {
+                Text(current.title)
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .foregroundStyle(ink.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: ChatTaskPresentation.icon(current.status)).foregroundStyle(tint)
+                        .font(.system(size: 18))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(current.title).font(DS.Fonts.reading.weight(.semibold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 6) {
+                            Text(mateName)
+                            Text("·")
+                            Text(FloatingAgentPresentation.statusLabel(current.status))
+                        }.font(DS.Fonts.caption).foregroundStyle(DS.Colors.textTertiary)
+                    }
                 }
             }
             if current.status == .waitingForApproval {
                 AgentApprovalDetails(run: current)
-                HStack {
+                HStack(spacing: 8) {
                     Button("Allow once") { manager.resolvePresentedApproval(run: presentedApproval, approve: true) }
+                        .dsCapsuleButtonStyle(.secondary)
                     Button("Deny") { manager.resolvePresentedApproval(run: presentedApproval, approve: false) }
+                        .dsCapsuleButtonStyle(.quiet)
                 }
             }
             if current.status.isTerminal {
@@ -147,18 +208,29 @@ struct ChatTaskCard: View {
                     ChatMarkdownText(text: answer)
                 } else {
                     Text(answer).font(DS.Fonts.reading).lineSpacing(3).lineLimit(3)
-                        .foregroundStyle(DS.Colors.textSecondary)
+                        .foregroundStyle(ink.secondary)
                 }
                 // Keep the exact deliverable address visible even when the
                 // answer is collapsed; the private chat owns these references.
-                ForEach(Array(artifacts.filter(\.isFileURL).prefix(4)), id: \.absoluteString) { url in
-                    Text(AgentWorkResults.verifiedFile(url) ? url.path : url.path + " (missing or unreadable)")
-                        .font(DS.Fonts.code).foregroundStyle(DS.Colors.textSecondary)
-                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                let files = Array(artifacts.filter(\.isFileURL).prefix(4))
+                if !files.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(files, id: \.absoluteString) { url in
+                            Text(AgentWorkResults.verifiedFile(url) ? url.path : url.path + " (missing or unreadable)")
+                                .font(DS.Fonts.code).foregroundStyle(ink.secondary)
+                                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(ink.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                HStack(spacing: 12) {
+                HStack(spacing: 6) {
                     Button(expanded ? "Hide result" : "Open result") { expanded.toggle() }
+                        .dsCapsuleButtonStyle(expanded ? .secondary : .primary)
                     Button("Follow up") { showsFollowUp.toggle() }
+                        .dsCapsuleButtonStyle(.secondary)
                         .disabled(!manager.canSendAgentFollowUp(runID: current.id))
                     if current.status == .failed {
                         Button("Retry") {
@@ -166,18 +238,26 @@ struct ChatTaskCard: View {
                                 ? "Retry accepted for planning. Writes still require approval."
                                 : manager.agentRevealErrorText
                         }
+                        .dsCapsuleButtonStyle(.secondary)
                         .disabled(!manager.canSendAgentFollowUp(runID: current.id))
                     }
-                }.buttonStyle(.plain).font(DS.Fonts.caption.weight(.medium)).foregroundStyle(DS.Colors.accent)
+                    Button("Show in Finder") { manager.revealAgentFolder(runID: current.id) }
+                        .dsCapsuleButtonStyle(.quiet)
+                        .accessibilityLabel("Show task files in Finder")
+                }
                 if showsFollowUp {
                     VStack(alignment: .leading, spacing: 8) {
                         TextField("Continue this task…", text: $followUp, axis: .vertical)
                             .lineLimit(1...4).textFieldStyle(.plain).font(DS.Fonts.reading)
-                            .padding(10).background(DS.Colors.surface1, in: RoundedRectangle(cornerRadius: 10))
+                            .foregroundStyle(ink.primary)
+                            .padding(10)
+                            .background(ink.isPaper ? Color.white : DS.Colors.surface1,
+                                        in: RoundedRectangle(cornerRadius: 10))
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(ink.rule))
                             .accessibilityLabel("Follow up on \(current.title)")
                         Button("Send follow-up", action: sendFollowUp)
                             .disabled(followUp.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            .dsCapsuleButtonStyle(.quiet, height: DS.ControlSize.small)
+                            .dsCapsuleButtonStyle(.primary, height: DS.ControlSize.small)
                     }
                 }
                 if expanded {
@@ -190,43 +270,35 @@ struct ChatTaskCard: View {
                             Label(url.isFileURL ? url.lastPathComponent : (url.host ?? "Open link"),
                                   systemImage: url.isFileURL ? "doc" : "link")
                                 .font(DS.Fonts.caption).lineLimit(1)
+                                .foregroundStyle(DS.Colors.accent)
                         }.buttonStyle(.plain).help(url.isFileURL ? url.path : url.absoluteString)
                     }
-                    Button("Show task files in Finder") { manager.revealAgentFolder(runID: current.id) }
-                        .buttonStyle(.plain).font(DS.Fonts.caption)
                     if let changes = current.workspaceChangeSummary {
                         Text("Files: \(changes.addedCount) added · \(changes.modifiedCount) modified · \(changes.deletedCount) deleted")
-                            .font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
+                            .font(DS.Fonts.caption).foregroundStyle(ink.secondary)
                         ForEach(changes.displayedChanges, id: \.path) { change in
                             Text("\(change.kind.rawValue): \(change.path)")
-                                .font(DS.Fonts.code).foregroundStyle(DS.Colors.textSecondary)
+                                .font(DS.Fonts.code).foregroundStyle(ink.secondary)
                                 .textSelection(.enabled)
                         }
                         if changes.omittedDisplayPathCount > 0 {
                             Text("\(changes.omittedDisplayPathCount) more changed files")
-                                .font(DS.Fonts.caption).foregroundStyle(DS.Colors.textTertiary)
+                                .font(DS.Fonts.caption).foregroundStyle(ink.tertiary)
                         }
                     }
                 }
             } else {
                 Text(AgentReceiptPrivacy.privateAnswer(current.latestAction))
-                    .font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary).lineLimit(2)
+                    .font(DS.Fonts.caption).foregroundStyle(ink.secondary).lineLimit(2)
             }
             TaskProgressDisclosure(run: current)
             if let feedback {
-                Text(feedback).font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
+                Text(feedback).font(DS.Fonts.caption).foregroundStyle(ink.secondary)
                     .textSelection(.enabled).accessibilityLabel(feedback)
             }
         }
-        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-        .foregroundStyle(DS.Colors.textPrimary)
-        .background(DS.Colors.surface1, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(DS.Colors.borderSubtle, lineWidth: 1))
-        .overlay { CueShimmer(subject: run.id.uuidString).clipShape(RoundedRectangle(cornerRadius: 18)) }
-        .cueGlow(.permissionAsk, subject: run.id.uuidString, cornerRadius: 18)
-        .cueMotion(.jobStarted, .jobDone, .surprised, subject: run.id.uuidString)
-        .onAppear { if initiallyExpanded { expanded = true } }
-        .onChange(of: current.resultDeliveryKey) { _, _ in showsFollowUp = false; feedback = nil }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.dsInk, ink)
     }
 
     private func sendFollowUp() {
@@ -328,11 +400,11 @@ struct TaskUpdatesPopover: View {
                     Spacer()
                     Button("Open chat") { open(mateID: owner.mateID, chatID: owner.chatID) }
                 }.font(DS.Fonts.caption)
-            }.padding(10).background(DS.Colors.surface2, in: RoundedRectangle(cornerRadius: 12))
+            }.padding(12).background { PermissionSurface(cornerRadius: 14) }
         }
-        ForEach(pending) { item in
+        ForEach(Array(pending.enumerated()), id: \.element.id) { index, item in
             if let proposal = item.proposal {
-                MateProposalRow(item: item, proposal: proposal, act: { action in
+                MateProposalRow(item: item, proposal: proposal, tilt: index.isMultiple(of: 2) ? -0.6 : 0.5, act: { action in
                     guard let result = manager.decideMateProposal(id: item.id, action: action) else { return false }
                     if result == .adjusted { onOpened() }
                     else { proposalReceipt = result.receipt }
