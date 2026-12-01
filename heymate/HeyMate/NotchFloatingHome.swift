@@ -68,7 +68,7 @@ nonisolated struct TodayPlanHover {
 /// deck spreads.
 nonisolated enum NotchHomeLayout {
     static let gap: CGFloat = 12
-    static let restingSize = CGSize(width: 1040, height: 456)
+    static let restingSize = CGSize(width: 780, height: 500)
     static let usageWidth: CGFloat = 320
     /// Spread fills the visible screen; the frame clamps it.
     static let spreadSize = CGSize(width: 100_000, height: 100_000)
@@ -164,22 +164,21 @@ struct NotchUnifiedHome: View {
                     .padding(.top, docked ? 2 : 8)
                     .transition(.opacity)
             }
-            HStack(alignment: .top, spacing: 0) {
-                sectionContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !spread {
-                    usageCard.transition(.opacity)
-                }
-            }
+            sectionContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             if !spread {
                 bottomBand.transition(.opacity)
             }
         }
         .frame(width: sizing.size.width, height: sizing.size.height)
+        // A solid black panel that reads as the notch itself growing; the
+        // spread deck has no panel and uses the whole dimmed screen.
+        .background {
+            if !spread {
+                homePanel.transition(.opacity)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // No panel of its own: the focus backdrop already dims the screen,
-        // so the cards and pills float over it.
-        .shadow(color: .black.opacity(0.35), radius: 10, y: 2)
         .environment(\.companionMotionSuppressed, reducesNotchMotion)
         .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
         .animation(motion(.easeOut(duration: 0.2)), value: spread)
@@ -239,22 +238,26 @@ struct NotchUnifiedHome: View {
         .accessibilityIdentifier("notch-home-section-\(label.lowercased())")
     }
 
-    /// Usage stays in view beside Today instead of behind a button.
-    private var usageCard: some View {
-        NotchUsageView(companionManager: companionManager, floating: true)
-            .frame(width: NotchHomeLayout.usageWidth)
-            .frame(maxHeight: .infinity)
-            .background {
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(DS.Colors.surface1.opacity(0.94))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.08))
-                    }
+    /// Square top edge when docked under the notch, so the black continues
+    /// the notch; rounded all round when it floats under the menu bar.
+    private var homePanel: some View {
+        let radius = NotchHomeLayout.bottomRadius
+        let top: CGFloat = docked ? 0 : radius
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: radius,
+                                      bottomTrailingRadius: radius, topTrailingRadius: top, style: .continuous)
+            .fill(Color.black)
+            .overlay {
+                UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: radius,
+                                       bottomTrailingRadius: radius, topTrailingRadius: top, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.07))
             }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .padding(.trailing, 40)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
-            .accessibilityIdentifier("notch-home-usage")
+            .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
+    }
+
+    /// AI usage, folded into the bottom of the main card when any provider is on.
+    private var usageFooter: AnyView? {
+        NotchUsageStore.shared.displayedProviders.isEmpty ? nil
+            : AnyView(NotchUsageStrip(companionManager: companionManager))
     }
 
     private func iconPill(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -330,9 +333,8 @@ struct NotchUnifiedHome: View {
         case .today:
             NotchTodayProposals(companionManager: companionManager, floating: true, standaloneCard: true,
                                 onSpreadChanged: setSpread, onCloseHome: onClose,
-                                startsSpread: startsSpread, inbox: inbox)
-                .padding(.leading, spread ? 18 : 40)
-                .padding(.trailing, spread ? 18 : 16)
+                                startsSpread: startsSpread, heroFooter: spread ? nil : usageFooter, inbox: inbox)
+                .padding(.horizontal, spread ? 18 : 28)
                 .padding(.top, spread ? 0 : 14)
                 .padding(.bottom, spread ? 18 : 10)
                 .frame(maxWidth: spread ? NotchHomeLayout.spreadContentWidth : .infinity)
@@ -344,7 +346,7 @@ struct NotchUnifiedHome: View {
             }
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(DS.Colors.surface1.opacity(0.7)))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
-            .padding(.horizontal, 40)
+            .padding(.horizontal, 28)
             .padding(.top, 14)
             .padding(.bottom, 10)
         }
@@ -360,15 +362,6 @@ struct NotchUnifiedHome: View {
 
     private var bottomBand: some View {
         HStack(spacing: 8) {
-            Button {
-                // Straight into main HeyMate's chat, not whichever mate was open last.
-                companionManager.focusMainHeyMateForShortcut()
-                companionManager.openDesktopWindow(section: .chat)
-            } label: {
-                Label(SetupLocalization.text("Chat"), systemImage: "bubble.left.and.bubble.right")
-            }
-            .buttonStyle(NotchHomePillStyle())
-            .keyboardShortcut("1", modifiers: .command)
             Button {
                 showsAbout.toggle()
             } label: {
@@ -455,5 +448,69 @@ struct NotchDotGrid: View {
             context.fill(dots, with: .color(color))
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// One row of AI usage for the main card: a ring and what is left for each
+/// provider that is switched on. Click for the full usage view.
+struct NotchUsageStrip: View {
+    @ObservedObject var companionManager: CompanionManager
+    @ObservedObject private var store = NotchUsageStore.shared
+    @State private var showsDetail = false
+
+    var body: some View {
+        Button {
+            showsDetail.toggle()
+        } label: {
+            HStack(spacing: 14) {
+                Text(SetupLocalization.text("AI usage"))
+                    .font(DS.Fonts.micro.weight(.semibold))
+                    .foregroundStyle(DS.Colors.paperInkSecondary)
+                ForEach(store.displayedProviders.prefix(4), id: \.rawValue) { provider in
+                    chip(provider)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(DS.Colors.paperInkSecondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .disclosureSound(showsDetail, .popover)
+        .popover(isPresented: $showsDetail, arrowEdge: .bottom) {
+            NotchUsageView(companionManager: companionManager, floating: true)
+                .frame(width: 320, height: 360)
+        }
+        .accessibilityLabel(SetupLocalization.text("AI usage"))
+        .accessibilityHint(SetupLocalization.text("Shows usage for each AI plan"))
+    }
+
+    private func chip(_ provider: NotchUsageProvider) -> some View {
+        let window = store.headline(provider)
+        let used = window?.fraction
+        let low = (used ?? 0) >= 0.8
+        return HStack(spacing: 5) {
+            ZStack {
+                Circle().stroke(DS.Colors.paperRule, lineWidth: 2.5)
+                if let used {
+                    Circle()
+                        .trim(from: 0, to: max(0.02, 1 - used))
+                        .stroke(low ? DS.Colors.destructive : companionManager.themeColor,
+                                style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                }
+            }
+            .frame(width: 13, height: 13)
+            Text(provider.name)
+                .foregroundStyle(DS.Colors.paperInk)
+            Text(window.map { used == nil ? $0.headline() : $0.headline(remaining: true) + " " + SetupLocalization.text("left") }
+                 ?? SetupLocalization.text("—"))
+                .foregroundStyle(DS.Colors.paperInkSecondary)
+                .monospacedDigit()
+        }
+        .font(DS.Fonts.micro)
+        .lineLimit(1)
     }
 }
