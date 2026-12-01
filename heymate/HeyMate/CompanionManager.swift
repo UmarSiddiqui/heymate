@@ -5023,6 +5023,10 @@ final class CompanionManager: ObservableObject {
                 // model says Gmail wasn't delivered.
                 if conversationClientOverride == nil { await awaitConnectorActivation() }
                 guard !Task.isCancelled, ownsActiveResponse(completion) else { return }
+                // Calendar, Mail and Reminders, read only when this question is about
+                // them, after connectors are back so the first turn after launch has them.
+                turnContext.append(contentsOf: await macAccountContextBlocks(for: transcript))
+                guard !Task.isCancelled, ownsActiveResponse(completion) else { return }
                 if !imageAttachments.isEmpty {
                     turnContext.append(
                         "The user explicitly attached \(imageAttachments.count) image(s). Analyze those attachments as primary context. They are not live screens, so never emit pointer coordinates for them."
@@ -7330,6 +7334,9 @@ extension CompanionManager {
             context.append(note)
         }
         if let extraNote { context.append(extraNote) }
+        // Approved suggestions and routines often name a reminder, event or
+        // email; hand over what the Mac apps hold instead of asking the person.
+        context.append(contentsOf: await macAccountContextBlocks(for: prompt))
         context.append("Finish everything you can within the request. Choose sensible reversible defaults. If a required decision still blocks progress, use ask_person with one concrete question and include what you finished and what remains. If that tool is unavailable, end with `NEEDS INPUT: <question>` and `Default: <your recommendation>`.")
         if let memory = MemoryRecall.promptBlock(items: memoryRepository.recall(query: prompt, for: mate.id)) {
             context.append(memory)
