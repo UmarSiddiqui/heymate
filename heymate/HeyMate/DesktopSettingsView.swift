@@ -328,20 +328,20 @@ struct SettingsSidebarItem: View {
             HStack(spacing: DS.Spacing.sm + 2) {
                 Image(systemName: symbolName)
                     .font(DS.Glyph.regular)
-                    .foregroundColor(isSelected ? DS.Colors.glassInk : DS.Colors.textSecondary)
+                    .foregroundColor(isSelected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                     .frame(width: DS.SettingsLayout.rowIconWidth)
                     .accessibilityHidden(true)
                 Text(title)
                     .font(DS.Fonts.bodyLarge)
                     .fontWeight(isSelected ? .semibold : .regular)
-                    .foregroundColor(isSelected ? DS.Colors.glassInk : DS.Colors.textSecondary)
+                    .foregroundColor(isSelected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if badge > 0 {
                     Text("\(badge)")
                         .font(DS.Fonts.caption)
                         .monospacedDigit()
-                        .foregroundColor(isSelected ? DS.Colors.glassInk : DS.Colors.textSecondary)
+                        .foregroundColor(isSelected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                 }
             }
             .padding(.horizontal, DS.Spacing.sm + 2)
@@ -361,10 +361,10 @@ struct SettingsSidebarItem: View {
     private var selectionBackground: some View {
         if isSelected {
             if let selectionNamespace {
-                DSGlassSurface(cornerRadius: DS.CornerRadius.medium)
+                DSSelectionSurface(cornerRadius: DS.CornerRadius.medium)
                     .matchedGeometryEffect(id: "settingsRailSelection", in: selectionNamespace)
             } else {
-                DSGlassSurface(cornerRadius: DS.CornerRadius.medium)
+                DSSelectionSurface(cornerRadius: DS.CornerRadius.medium)
             }
         } else if isHovered {
             shape.fill(Color.white.opacity(0.07))

@@ -73,6 +73,13 @@ struct MateHeartbeatFatigueTests {
         #expect(!MateHeartbeatEligibility.isEnabled(globalEnabled: true, override: false, archived: false, conductsOthers: false, hasFolder: true, hasConnectedApp: true))
         #expect(!MateHeartbeatEligibility.isEnabled(globalEnabled: true, override: nil, archived: false, conductsOthers: true, hasFolder: true, hasConnectedApp: true))
     }
+
+    @Test func optedInSourcesRequireARequestedOrExplicitlyEnabledCheckIn() {
+        #expect(MateHeartbeatEligibility.canReadOptInSource(manualCheck: true, checkInOverride: nil))
+        #expect(MateHeartbeatEligibility.canReadOptInSource(manualCheck: false, checkInOverride: true))
+        #expect(!MateHeartbeatEligibility.canReadOptInSource(manualCheck: false, checkInOverride: nil))
+        #expect(!MateHeartbeatEligibility.canReadOptInSource(manualCheck: false, checkInOverride: false))
+    }
 }
 
 struct MateHeartbeatParserTests {
@@ -226,16 +233,38 @@ struct MateHeartbeatContextTests {
         #expect(text.contains("Tidy Downloads"))
         #expect(!text.contains("calendar"))
         #expect(!text.contains("Unread mail"))
+        #expect(!text.contains("Apple Reminders"))
         inputs.calendarToday = []
         inputs.unreadMail = ["Ana: Invoice 42"]
+        inputs.dueReminders = ["Due today · 09:00 · Invoice follow-up"]
         let connected = MateHeartbeatContext.render(inputs)
         #expect(connected.contains("Today's calendar"))
         #expect(connected.contains("Ana: Invoice 42"))
+        #expect(connected.contains("Apple Reminders (titles and due dates only)"))
+        #expect(connected.contains("Due today · 09:00 · Invoice follow-up"))
     }
 
     @Test func excludedAppsBlockTheirSource() {
         #expect(!MateHeartbeatContext.allowsSource(bundleID: "com.apple.mail", excluded: ["com.apple.Mail"]))
+        #expect(!MateHeartbeatContext.allowsSource(bundleID: "com.apple.reminders", excluded: ["com.apple.Reminders"]))
         #expect(MateHeartbeatContext.allowsSource(bundleID: "com.apple.iCal", excluded: ["com.apple.mail"]))
+    }
+
+    @Test func remindersPrioritizeTodayAndExcludeFutureDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Australia/Perth"))
+        let today = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 29)))
+        let tomorrow = try #require(calendar.date(byAdding: .day, value: 1, to: today))
+        let dueToday = today.addingTimeInterval(9 * 3_600)
+        let lines = MateHeartbeatContext.reminderLines([
+            ("Tomorrow", tomorrow), ("Older", today.addingTimeInterval(-2 * 86_400)),
+            ("Draft agenda", dueToday), ("Most recent overdue", today.addingTimeInterval(-3600)),
+            ("Send notes", dueToday.addingTimeInterval(3_600))
+        ], now: today, calendar: calendar)
+        #expect(lines == ["Due today · 09:00 · Draft agenda", "Due today · 10:00 · Send notes",
+                          "Overdue · 28 Nov 2026 · Most recent overdue", "Overdue · 27 Nov 2026 · Older"])
+        let many = (0..<20).map { ("Reminder \($0)", dueToday.addingTimeInterval(Double($0) * 60)) }
+        #expect(MateHeartbeatContext.reminderLines(many, now: today, calendar: calendar).count == MateHeartbeatContext.listLimit)
     }
 
     @Test func folderListingNeverReadsContents() throws {

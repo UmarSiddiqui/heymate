@@ -111,10 +111,12 @@ enum DS {
         /// Chat surfaces stay quiet behind the sculpted companion.
         static let homeBackground = HeyMatePalette.workspace
         static let homeRail = HeyMatePalette.rail
-        static let glassInk = HeyMatePalette.glassInk
+        /// Ink on the accent glass: the accent pressed deep, so glyphs stay
+        /// in the buddy's color family whichever accent is picked.
+        static var glassInk: Color { AppTheme.color.blendedWithBlack(fraction: 0.7) }
 
         // ── Backgrounds ──────────────────────────────────────────────
-        // Charcoal desktop surfaces, with lighter wells and cards.
+        // Near-black surfaces in the notch's family, with lighter wells and cards.
         // Hardware-attached notch surfaces keep their explicit black fill.
 
         /// The deepest background — used for the main app window fill.
@@ -127,10 +129,43 @@ enum DS {
         static let surface2 = HeyMatePalette.field
 
         /// Third elevation layer — used for hover backgrounds on interactive elements.
-        static let surface3 = Color(hex: "#3A3A3A")
+        static let surface3 = Color(hex: "#2C2C2C")
 
         /// Fourth elevation layer — used for active/pressed states on interactive elements.
-        static let surface4 = Color(hex: "#454545")
+        static let surface4 = Color(hex: "#373737")
+
+        // ── Paper (notch Today cards) ────────────────────────────────
+        // Matte off-white cards that sit on the notch's black home. Neutral
+        // only: the accent stays the single color on them.
+
+        /// Paper card fill.
+        static let paper = Color(hex: "#F4F4F2")
+
+        /// The header strip along the top of a paper card.
+        static let paperStrip = Color(hex: "#E7E7E4")
+
+        /// A second sheet in a paper stack, slightly darker than the top one.
+        static let paperShade = Color(hex: "#DCDCD8")
+
+        /// Hairline outline and dot texture on paper.
+        static let paperRule = Color.black.opacity(0.08)
+        /// Yellow lined notepad for plans: the one warm surface, chosen by the user.
+        static let notepad = Color(hex: "#FBF1C4")
+        static let notepadEdge = Color(hex: "#EFE0A0")
+        static let notepadRule = Color(hex: "#9DB5D6").opacity(0.55)
+        static let notepadMargin = Color(hex: "#E59A8C").opacity(0.7)
+
+        /// Primary ink on paper.
+        static let paperInk = Color(hex: "#151515")
+
+        /// Secondary ink on paper.
+        static let paperInkSecondary = Color(hex: "#6A6A6E")
+
+        /// The notch home's own black, true neutral to match the hardware notch.
+        static let notchBlack = Color.black
+
+        /// Dot grid on the notch home's black.
+        static let notchDot = Color.white.opacity(0.07)
 
         // ── Borders ──────────────────────────────────────────────────
 
@@ -138,7 +173,7 @@ enum DS {
         static let borderSubtle = HeyMatePalette.border
 
         /// Strong border — used for focused inputs, hovered card outlines.
-        static let borderStrong = Color(hex: "#505054")
+        static let borderStrong = Color(hex: "#3E3E42")
 
         // ── Text ─────────────────────────────────────────────────────
 
@@ -792,24 +827,39 @@ struct DSCapsuleButtonStyle: ButtonStyle {
         case quiet
         /// Destroys something. Red tint.
         case destructive
+        /// Supporting action on a paper card. White fill, dark ink.
+        case paper
+        /// Low-emphasis action on a paper card.
+        case paperQuiet
     }
 
     var role: Role = .secondary
     var height: CGFloat = DS.ControlSize.regular
 
     func makeBody(configuration: Configuration) -> some View {
-        DSCapsuleButtonBody(configuration: configuration, role: role, height: height)
+        DSCapsuleButtonBody(configuration: configuration, requestedRole: role, height: height)
     }
 }
 
 private struct DSCapsuleButtonBody: View {
     let configuration: ButtonStyle.Configuration
-    let role: DSCapsuleButtonStyle.Role
+    let requestedRole: DSCapsuleButtonStyle.Role
     let height: CGFloat
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dsInk) private var ink
     @State private var isHovered = false
+
+    /// On paper, the dark neutral roles turn into their paper versions.
+    private var role: DSCapsuleButtonStyle.Role {
+        guard ink.isPaper else { return requestedRole }
+        switch requestedRole {
+        case .secondary: return .paper
+        case .quiet: return .paperQuiet
+        default: return requestedRole
+        }
+    }
 
     var body: some View {
         configuration.label
@@ -823,6 +873,11 @@ private struct DSCapsuleButtonBody: View {
                     DSGlassSurface(cornerRadius: height / 2, isPressed: configuration.isPressed, isHovered: isHovered)
                 } else {
                     Capsule(style: .continuous).fill(background)
+                        .overlay {
+                            if role == .paper {
+                                Capsule(style: .continuous).strokeBorder(DS.Colors.paperRule)
+                            }
+                        }
                 }
             }
             .contentShape(Capsule())
@@ -840,6 +895,8 @@ private struct DSCapsuleButtonBody: View {
         case .secondary: return DS.Colors.textPrimary.opacity(0.9)
         case .quiet: return isHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary
         case .destructive: return DS.Colors.destructiveText
+        case .paper: return DS.Colors.paperInk
+        case .paperQuiet: return isHovered ? DS.Colors.paperInk : DS.Colors.paperInkSecondary
         }
     }
 
@@ -850,6 +907,8 @@ private struct DSCapsuleButtonBody: View {
         case .secondary: return isActive ? DS.Colors.surface4 : DS.Colors.surface3
         case .quiet: return isActive ? DS.Colors.surface3.opacity(0.7) : .clear
         case .destructive: return DS.Colors.destructive.opacity(isActive ? 0.24 : 0.12)
+        case .paper: return isActive ? DS.Colors.paperStrip : .white
+        case .paperQuiet: return isActive ? DS.Colors.paperRule : .clear
         }
     }
 }
@@ -1294,15 +1353,23 @@ extension Color {
 }
 
 /// Icy glass treatment shared by the real voice control and selected chat rows.
+/// The one glossy surface: reserved for a screen's main action. It is
+/// built from the picked accent, so it never drifts to another hue.
 struct DSGlassSurface: View {
     var cornerRadius: CGFloat = 12
     var isPressed = false
     var isHovered = false
 
     var body: some View {
+        let accent = AppTheme.color
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         shape.fill(LinearGradient(
-            stops: HeyMatePalette.glassStops,
+            stops: [
+                .init(color: accent.blendedWithWhite(fraction: 0.93), location: 0),
+                .init(color: accent.blendedWithWhite(fraction: 0.78), location: 0.27),
+                .init(color: accent.blendedWithWhite(fraction: 0.62), location: 0.62),
+                .init(color: accent.blendedWithWhite(fraction: 0.40), location: 1)
+            ],
             startPoint: .top, endPoint: .bottom
         ))
         .overlay(alignment: .top) {
@@ -1310,15 +1377,159 @@ struct DSGlassSurface: View {
                 .frame(height: 3).padding(.horizontal, max(12, cornerRadius * 0.7)).padding(.top, 4)
         }
         .overlay(alignment: .bottom) {
-            Capsule().fill(Color(hex: "#4C89D3").opacity(0.55))
+            Capsule().fill(accent.blendedWithWhite(fraction: 0.15).opacity(0.55))
                 .frame(height: 2).padding(.horizontal, max(10, cornerRadius * 0.65)).padding(.bottom, 2)
         }
-        .overlay(shape.strokeBorder(LinearGradient(colors: [Color(hex: "#D9DCFF"), Color(hex: "#8F9DE9"), Color(hex: "#B8CCFF")], startPoint: .top, endPoint: .bottom), lineWidth: 1.1))
+        .overlay(shape.strokeBorder(LinearGradient(colors: [accent.blendedWithWhite(fraction: 0.85),
+                                                            accent.blendedWithWhite(fraction: 0.45),
+                                                            accent.blendedWithWhite(fraction: 0.75)],
+                                                   startPoint: .top, endPoint: .bottom), lineWidth: 1.1))
         .clipShape(shape)
         .brightness(isPressed ? -0.055 : isHovered ? 0.025 : 0)
         .shadow(color: Color.black.opacity(isPressed ? 0.12 : 0.28), radius: isPressed ? 2 : 5, y: isPressed ? 1 : 3)
-        .shadow(color: Color(hex: "#A9CCFF").opacity(isHovered && !isPressed ? 0.15 : 0), radius: 9, y: 1)
+        .shadow(color: accent.blendedWithWhite(fraction: 0.6).opacity(isHovered && !isPressed ? 0.15 : 0), radius: 9, y: 1)
         .allowsHitTesting(false)
+    }
+}
+
+// MARK: - Paper
+//
+// Work a mate makes or asks you to decide sits on paper; conversation stays
+// on black. Views that can land on either read their ink from the
+// environment, so one component reads correctly on both.
+
+/// The text colors for the surface a view is drawn on.
+struct DSInk: Equatable {
+    var primary: Color
+    var secondary: Color
+    var tertiary: Color
+    var rule: Color
+    var well: Color
+    var isPaper: Bool
+
+    static let dark = DSInk(primary: DS.Colors.textPrimary, secondary: DS.Colors.textSecondary,
+                            tertiary: DS.Colors.textTertiary, rule: DS.Colors.borderSubtle,
+                            well: DS.Colors.surface1, isPaper: false)
+    static let paper = DSInk(primary: DS.Colors.paperInk, secondary: DS.Colors.paperInkSecondary,
+                             tertiary: DS.Colors.paperInkSecondary.opacity(0.8), rule: DS.Colors.paperRule,
+                             well: Color.black.opacity(0.045), isPaper: true)
+}
+
+extension EnvironmentValues {
+    @Entry var dsInk: DSInk = .dark
+}
+
+/// A sheet of matte paper with a faint dot grid.
+struct PaperSurface: View {
+    var cornerRadius: CGFloat = 16
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape.fill(DS.Colors.paper)
+            .overlay { NotchDotGrid(color: DS.Colors.paperRule, spacing: 14, radius: 0.8).clipShape(shape) }
+            .overlay { shape.strokeBorder(DS.Colors.paperRule) }
+            .allowsHitTesting(false)
+    }
+}
+
+/// The strip across the top of a paper card: status, then quiet details.
+struct PaperStrip<Trailing: View>: View {
+    var dot: Color? = nil
+    let status: String
+    var detail: String? = nil
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let dot {
+                Circle().fill(dot).frame(width: 7, height: 7).accessibilityHidden(true)
+            }
+            Text(status).fontWeight(.semibold).foregroundStyle(DS.Colors.paperInk)
+            if let detail {
+                Text(detail).foregroundStyle(DS.Colors.paperInkSecondary).lineLimit(1)
+            }
+            Spacer(minLength: 6)
+            trailing()
+        }
+        .font(DS.Fonts.caption)
+        .monospacedDigit()
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DS.Colors.paperStrip)
+    }
+}
+
+extension PaperStrip where Trailing == EmptyView {
+    init(dot: Color? = nil, status: String, detail: String? = nil) {
+        self.init(dot: dot, status: status, detail: detail) { EmptyView() }
+    }
+}
+
+extension View {
+    /// Puts the view on a paper card and switches its ink to paper. `tilt`
+    /// is in degrees and drops to zero with Reduce Motion.
+    func paperCard(cornerRadius: CGFloat = 16, tilt: Double = 0) -> some View {
+        modifier(PaperCardModifier(cornerRadius: cornerRadius, tilt: tilt))
+    }
+}
+
+private struct PaperCardModifier: ViewModifier {
+    let cornerRadius: CGFloat
+    let tilt: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content
+            .environment(\.dsInk, .paper)
+            .foregroundStyle(DS.Colors.paperInk)
+            .background { PaperSurface(cornerRadius: cornerRadius) }
+            .clipShape(shape)
+            .shadow(color: .black.opacity(0.4), radius: 10, y: 5)
+            .rotationEffect(.degrees(reduceMotion ? 0 : tilt))
+    }
+}
+
+/// A request to act on your Mac: dark with an amber edge, never paper, so
+/// it can't be mistaken for ordinary output.
+struct PermissionSurface: View {
+    var cornerRadius: CGFloat = 16
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape.fill(DS.Colors.surface1)
+            .overlay(shape.fill(DS.Colors.warningText.opacity(0.07)))
+            .overlay(shape.strokeBorder(DS.Colors.warningText.opacity(0.45), lineWidth: 1))
+            .allowsHitTesting(false)
+    }
+}
+
+/// Your own chat bubble: a flat wash of the accent, so your words read as
+/// yours without the gloss reserved for actions.
+struct UserBubbleSurface: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: DS.CornerRadius.extraLarge, style: .continuous)
+        shape.fill(DS.Colors.accent.opacity(0.22))
+            .overlay(shape.strokeBorder(DS.Colors.accent.opacity(0.38), lineWidth: 1))
+            .allowsHitTesting(false)
+    }
+}
+
+/// A selected row, tab or segment: a quiet lit step above its surface.
+/// Selection is not an action, so it never uses the accent glass.
+struct DSSelectionSurface: View {
+    var cornerRadius: CGFloat = 12
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        shape.fill(Color.white.opacity(0.10))
+            .overlay(shape.strokeBorder(
+                LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.05)],
+                               startPoint: .top, endPoint: .bottom),
+                lineWidth: 1))
+            .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+            .allowsHitTesting(false)
     }
 }
 
@@ -1352,7 +1563,7 @@ struct MateSelectionSurface: View {
     var body: some View {
         Group {
             if selected {
-                DSGlassSurface(cornerRadius: DS.CornerRadius.large)
+                DSSelectionSurface(cornerRadius: DS.CornerRadius.large)
             } else {
                 RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous)
                     .fill(hovered ? DS.Colors.surface2 : Color.clear)
