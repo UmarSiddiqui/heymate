@@ -44,7 +44,7 @@ final class TodayOfferPresenter {
                 self?.isHovered = inside
                 if !inside { self?.scheduleAutoHide() }
             })
-        panel.contentView = NSHostingView(rootView: view)
+        panel.contentView = NSHostingView(rootView: view.alwaysDarkSurface())
         let top = screen.frame.maxY - max(screen.safeAreaInsets.top, NSStatusBar.system.thickness)
         panel.setFrame(CGRect(x: screen.frame.midX - Self.size.width / 2, y: top - Self.size.height - 6,
                               width: Self.size.width, height: Self.size.height), display: true)
@@ -85,6 +85,7 @@ final class TodayOfferPresenter {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isReleasedWhenClosed = false
         panel.title = "HeyMate Today"
+        panel.appearance = NSAppearance(named: .darkAqua)
         return panel
     }
 }

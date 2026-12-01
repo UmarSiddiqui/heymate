@@ -61,7 +61,8 @@ nonisolated struct NotchUsageProvider: Hashable, Identifiable {
         switch self {
         case .codex: return "Codex"
         case .claude: return "Claude Code"
-        case .cursor: return "Cursor"
+        // Cursor was renamed Grok Build; it still reads the Cursor app data.
+        case .cursor: return "Grok Build"
         default: return capability?.name ?? spec?.name ?? "Custom"
         }
     }
@@ -69,7 +70,7 @@ nonisolated struct NotchUsageProvider: Hashable, Identifiable {
         switch self {
         case .codex: return "CX"
         case .claude: return "CL"
-        case .cursor: return "CU"
+        case .cursor: return "GB"
         default: return String(name.prefix(2)).uppercased()
         }
     }

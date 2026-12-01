@@ -1574,3 +1574,14 @@ struct MateSelectionSurface: View {
         }.allowsHitTesting(false)
     }
 }
+
+extension View {
+    /// For surfaces that are black whatever the Mac's appearance: the notch
+    /// and everything that drops from it. Pins the dark color scheme so
+    /// `.primary`, `.secondary`, materials and system controls inside stay
+    /// light-on-dark when the Mac is in light mode. Panel `appearance`
+    /// alone does not reliably reach SwiftUI's color scheme.
+    func alwaysDarkSurface() -> some View {
+        environment(\.colorScheme, .dark)
+    }
+}

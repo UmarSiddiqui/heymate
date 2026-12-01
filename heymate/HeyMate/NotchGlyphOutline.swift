@@ -1509,7 +1509,7 @@ nonisolated enum NotchGlyphOutline {
 extension NotchGlyphOutline {
     /// Marks a custom provider can wear. `generic` falls back to initials.
     static let choices: [(key: String, name: String)] = [
-        ("generic", "Initials"), ("openai", "OpenAI"), ("claude", "Claude"), ("cursor", "Cursor"),
+        ("generic", "Initials"), ("openai", "OpenAI"), ("claude", "Claude"), ("cursor", "Grok Build"),
         ("gemini", "Gemini"), ("copilot", "Copilot"), ("grok", "Grok"), ("kimi", "Kimi"),
         ("glm", "GLM"), ("minimax", "MiniMax"), ("ollama", "Ollama"), ("opencode", "OpenCode"),
         ("antigravity", "Antigravity"), ("kilo", "Kilo"), ("kiro", "Kiro")
