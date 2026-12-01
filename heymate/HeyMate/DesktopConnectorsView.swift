@@ -1135,7 +1135,9 @@ private struct ToolkitCardButtonStyle: ButtonStyle {
             .padding(.vertical, 8)
             .background {
                 if prominence == .primary {
-                    DSGlassSurface(cornerRadius: 18, isPressed: configuration.isPressed)
+                    // Connect sits on every row, so it stays neutral; the
+                    // accent glass is kept for a page's one main action.
+                    Capsule().fill(Color.white.opacity(configuration.isPressed ? 0.16 : isHovered ? 0.13 : 0.09))
                 } else {
                     Capsule().fill(backgroundColor(isPressed: configuration.isPressed))
                 }
@@ -1151,11 +1153,11 @@ private struct ToolkitCardButtonStyle: ButtonStyle {
     }
 
     private var foregroundColor: Color {
-        prominence == .primary ? DS.Colors.glassInk : DS.Colors.textSecondary
+        prominence == .primary ? DS.Colors.textPrimary : DS.Colors.textSecondary
     }
 
     private var borderColor: Color {
-        prominence == .primary ? Color.clear : DS.Colors.borderStrong
+        prominence == .primary ? Color.white.opacity(0.12) : DS.Colors.borderStrong
     }
 
     private func backgroundColor(isPressed: Bool) -> Color {

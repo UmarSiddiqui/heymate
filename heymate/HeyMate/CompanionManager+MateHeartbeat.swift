@@ -184,19 +184,25 @@ extension CompanionManager: MateHeartbeatTicking {
             $0.lastStatus = "Checking in"
         }
         recordMateActivity(.heartbeats, mateID: mate.id)
-        var inputs = heartbeatInputs(for: mate, now: now)
-        let readsCalendar = canReadHeartbeatApp("apple-calendar", bundleID: Self.calendarBundleID, for: mate)
-        // Mail is asked only while it is already open: a question would launch it.
-        let readsMail = canReadHeartbeatApp("apple-mail", bundleID: Self.mailBundleID, for: mate)
-            && !NSRunningApplication.runningApplications(withBundleIdentifier: Self.mailBundleID).isEmpty
-        let readsReminders = canReadHeartbeatReminders(for: mate, manualCheck: manualCheck)
-        let googleCalendarAccount = heartbeatGoogleAccount(MateHeartbeatGoogleCalendar.toolkitSlug, for: mate, manualCheck: manualCheck)
-        let googleTasksAccount = heartbeatGoogleAccount(MateHeartbeatGoogleTasks.toolkitSlug, for: mate, manualCheck: manualCheck)
-        let gmailAccount = heartbeatGoogleAccount(MateHeartbeatGmail.toolkitSlug, for: mate, manualCheck: manualCheck)
         HeyMateLog.log("💓 Heartbeat for \(mate.name) started")
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.heartbeatStore.runningMateID = nil }
+            if !self.usesConversationClientOverride { await self.awaitConnectorActivation() }
+            guard let sourceMate = self.mates.first(where: { $0.id == mate.id && !$0.archived }),
+                  manualCheck || self.isHeartbeatEnabled(for: sourceMate) else {
+                self.heartbeatStore.update(mate.id) { $0.lastStatus = "Check-in stopped" }
+                return
+            }
+            var inputs = self.heartbeatInputs(for: sourceMate, now: now)
+            let readsCalendar = self.canReadHeartbeatApp("apple-calendar", bundleID: Self.calendarBundleID, for: sourceMate)
+            // Mail is asked only while it is already open: a question would launch it.
+            let readsMail = self.canReadHeartbeatApp("apple-mail", bundleID: Self.mailBundleID, for: sourceMate)
+                && !NSRunningApplication.runningApplications(withBundleIdentifier: Self.mailBundleID).isEmpty
+            let readsReminders = self.canReadHeartbeatReminders(for: sourceMate, manualCheck: manualCheck)
+            let googleCalendarAccount = self.heartbeatGoogleAccount(MateHeartbeatGoogleCalendar.toolkitSlug, for: sourceMate, manualCheck: manualCheck)
+            let googleTasksAccount = self.heartbeatGoogleAccount(MateHeartbeatGoogleTasks.toolkitSlug, for: sourceMate, manualCheck: manualCheck)
+            let gmailAccount = self.heartbeatGoogleAccount(MateHeartbeatGmail.toolkitSlug, for: sourceMate, manualCheck: manualCheck)
             async let googleCalendar: [String]? = {
                 guard let googleCalendarAccount else { return nil }
                 return await MateHeartbeatGoogleCalendar.eventLines(for: googleCalendarAccount, now: now, calendar: .current)
@@ -215,7 +221,6 @@ extension CompanionManager: MateHeartbeatTicking {
                 let reminders = readsReminders ? await CompanionManager.dueReminderTitles(now: now) : nil
                 return (calendar, mail, reminders)
             }.value
-            if !self.usesConversationClientOverride { await self.awaitConnectorActivation() }
             let (googleCalendarLines, googleTaskReading, gmailLines) = await (googleCalendar, googleTasks, gmail)
             guard let currentMate = self.mates.first(where: { $0.id == mate.id && !$0.archived }),
                   manualCheck || self.isHeartbeatEnabled(for: currentMate) else {
@@ -252,7 +257,7 @@ extension CompanionManager: MateHeartbeatTicking {
                     status = filed == 0 ? "Nothing worth proposing" : (filed == 1 ? "Proposed 1 thing" : "Proposed \(filed) things")
                 } else {
                     HeyMateLog.log("💓 Heartbeat for \(mate.name) returned malformed output; dropped")
-                    status = "Nothing worth proposing"
+                    status = "The check-in returned an unreadable response. Try again."
                 }
             } catch {
                 HeyMateLog.log("💓 Heartbeat for \(mate.name) failed: \(error.localizedDescription)")

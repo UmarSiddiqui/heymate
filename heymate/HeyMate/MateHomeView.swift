@@ -457,11 +457,11 @@ struct MateHomeView: View {
                 } label: {
                     Text(tab.title)
                         .font(DS.Fonts.control)
-                        .foregroundColor(isSelected ? DS.Colors.glassInk : DS.Colors.textSecondary)
+                        .foregroundColor(isSelected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                         .frame(maxWidth: .infinity)
                         .frame(height: 26)
                         .background {
-                            if isSelected { DSGlassSurface(cornerRadius: DS.CornerRadius.small - 2) }
+                            if isSelected { DSSelectionSurface(cornerRadius: DS.CornerRadius.small - 2) }
                         }
                         .overlay(
                             RoundedRectangle(cornerRadius: DS.CornerRadius.small - 2, style: .continuous)
@@ -542,17 +542,17 @@ struct MateHomeView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(session.title)
                                 .font(DS.Fonts.headline)
-                                .foregroundColor(selected ? DS.Colors.glassInk : DS.Colors.textPrimary)
+                                .foregroundColor(selected ? DS.Colors.textPrimary : DS.Colors.textPrimary)
                                 .lineLimit(1)
                             Spacer(minLength: 2)
                             Text(MateRailPreview.timestamp(session.updatedAt))
                                 .font(DS.Fonts.caption)
-                                .foregroundColor(selected ? DS.Colors.glassInk.opacity(0.7) : DS.Colors.textTertiary)
+                                .foregroundColor(selected ? DS.Colors.textPrimary.opacity(0.7) : DS.Colors.textTertiary)
                                 .lineLimit(1)
                         }
                         Text(session.previewText.isEmpty ? "Start a conversation" : session.previewText)
                             .font(DS.Fonts.body)
-                            .foregroundColor(selected ? DS.Colors.glassInk.opacity(0.78) : DS.Colors.textSecondary)
+                            .foregroundColor(selected ? DS.Colors.textPrimary.opacity(0.78) : DS.Colors.textSecondary)
                             .lineLimit(1)
                     }
                 }
@@ -841,27 +841,34 @@ struct MateHomeView: View {
             } label: {
                 HStack(alignment: .center, spacing: 10) {
                     railFace(mate, size: 38)
+                        .overlay {
+                            if let ring = railRing(mate, presence: presence) {
+                                Circle().strokeBorder(ring, lineWidth: 2).padding(-4)
+                                    .accessibilityHidden(true)
+                            }
+                        }
+                        .padding(2)
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
                             Text(mate.name)
                                 .font(DS.Fonts.headline)
-                                .foregroundColor((selected ? DS.Colors.glassInk : DS.Colors.textPrimary))
+                                .foregroundColor((selected ? DS.Colors.textPrimary : DS.Colors.textPrimary))
                                 .lineLimit(1)
                             Spacer(minLength: 4)
                             if presence != .idle {
                                 Text(presence.label)
                                     .font(DS.Fonts.caption.weight(.medium))
-                                    .foregroundColor(presence == .working ? DS.Colors.warningText : (selected ? DS.Colors.glassInk.opacity(0.68) : DS.Colors.textTertiary))
+                                    .foregroundColor(presence == .working ? DS.Colors.warningText : (selected ? DS.Colors.textPrimary.opacity(0.68) : DS.Colors.textTertiary))
                             } else if let date = preview.date, hoveredRailMateID != mate.id {
                                 Text(MateRailPreview.timestamp(date))
                                     .font(DS.Fonts.caption)
-                                    .foregroundColor((selected ? DS.Colors.glassInk.opacity(0.68) : DS.Colors.textTertiary))
+                                    .foregroundColor((selected ? DS.Colors.textPrimary.opacity(0.68) : DS.Colors.textTertiary))
                                     .lineLimit(1)
                             }
                         }
                         Text(preview.text)
                             .font(DS.Fonts.body)
-                            .foregroundColor(mate.unreadCount > 0 ? (selected ? DS.Colors.glassInk : DS.Colors.textPrimary) : (selected ? DS.Colors.glassInk.opacity(0.78) : DS.Colors.textSecondary))
+                            .foregroundColor(mate.unreadCount > 0 ? (selected ? DS.Colors.textPrimary : DS.Colors.textPrimary) : (selected ? DS.Colors.textPrimary.opacity(0.78) : DS.Colors.textSecondary))
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -881,20 +888,20 @@ struct MateHomeView: View {
             // Row tools appear on hover only, so names and jobs get the
             // rail's full width the rest of the time.
             if hoveredRailMateID == mate.id {
-                mateRailControl("Edit", systemImage: "pencil", onGlass: selected) {
+                mateRailControl("Edit", systemImage: "pencil", onGlass: false) {
                     beginMateSettings(mate)
                 }
                 mateRailControl(
                     mate.pinned ? "Unpin" : "Pin",
                     systemImage: mate.pinned ? "pin.fill" : "pin",
-                    onGlass: selected
+                    onGlass: false
                 ) {
                     companionManager.toggleMatePinned(id: mate.id)
                 }
                 mateRailControl(
                     mate.unreadCount > 0 ? "Mark as Read" : "Mark as Unread",
                     systemImage: mate.unreadCount > 0 ? "envelope.open" : "envelope",
-                    onGlass: selected
+                    onGlass: false
                 ) {
                     if mate.unreadCount > 0 {
                         companionManager.markMateRead(id: mate.id)
@@ -1000,6 +1007,14 @@ struct MateHomeView: View {
 
     /// Rail faces are part of the row's open button; the character editor
     /// lives on the chat header face and the row's Edit tool.
+    /// Amber when the mate is waiting on you, accent while it works.
+    private func railRing(_ mate: Mate, presence: MatePresence) -> Color? {
+        let needsYou = mateInbox.blockingItems.contains { $0.mateID == mate.id }
+            || companionManager.agentRuns.contains { $0.status.needsUser && $0.chatOwner?.mateID == mate.id }
+        if needsYou { return DS.Colors.warningText }
+        return presence == .working ? DS.Colors.accent : nil
+    }
+
     private func railFace(_ mate: Mate, size: CGFloat) -> some View {
         MateFaceView(mate: mate, size: size)
             .allowsHitTesting(false)
@@ -1802,7 +1817,7 @@ struct MateHomeView: View {
                         }
                         Text(shown.body)
                             .font(DS.Fonts.reading)
-                            .foregroundColor(DS.Colors.glassInk)
+                            .foregroundColor(DS.Colors.textPrimary)
                             .textSelection(.enabled)
                             .multilineTextAlignment(.leading)
                             .lineSpacing(3)
@@ -1810,9 +1825,7 @@ struct MateHomeView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
-                            .background(
-                                DSGlassSurface(cornerRadius: DS.CornerRadius.extraLarge)
-                            )
+                            .background(UserBubbleSurface())
                             .overlay(alignment: .topTrailing) {
                                 CueProp(kind: .paperPlane, bornAt: message.createdAt)
                                     .offset(x: 4, y: -4)

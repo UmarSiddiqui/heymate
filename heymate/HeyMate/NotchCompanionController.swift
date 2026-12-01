@@ -72,12 +72,12 @@ final class NotchCompanionController {
 
     private var pillPanel: NSPanel?
     private var expandedPanel: NSPanel?
-    private var floatingHomePanels: [NSPanel] = []
     private var floatingHomeBackdrop: OverlayWindow?
     private let floatingHomeAnimator = NotchFrameAnimator()
     private var isFloatingWorkspace = false
-    private var showsUsageDetail = false
-    private var showsTodayDetail = false
+    /// The Today deck is spread out and the home is at its wide size.
+    private var homeSpread = false
+    private let homeSizing = NotchHomeSizing(size: NotchHomeLayout.restingSize)
 
     /// Menu-bar home for displays with no notch when the user picks menu-bar
     /// placement instead of a fake notch.
@@ -115,6 +115,10 @@ final class NotchCompanionController {
     private var dismissCardObserver: NSObjectProtocol?
     private var privacyDragBeginObserver: NSObjectProtocol?
     private var privacyDragEndObserver: NSObjectProtocol?
+    private var menuTrackingObservers: [NSObjectProtocol] = []
+    /// A pull-down or its submenu is open. Menus are separate windows, so
+    /// moving into one must not count as leaving the notch.
+    private var isMenuTracking = false
     private var expandedPanelAlphaBeforePrivacyDrag: CGFloat = 1
     private weak var companionManager: CompanionManager?
 
@@ -279,6 +283,14 @@ final class NotchCompanionController {
             }
         }
 
+        menuTrackingObservers = [NSMenu.didBeginTrackingNotification, NSMenu.didEndTrackingNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.setMenuTracking(name == NSMenu.didBeginTrackingNotification)
+                }
+            }
+        }
+
         privacyDragEndObserver = NotificationCenter.default.addObserver(
             forName: .heyMatePrivacyDragDidEnd,
             object: nil,
@@ -370,6 +382,9 @@ final class NotchCompanionController {
             NotificationCenter.default.removeObserver(privacyDragEndObserver)
             self.privacyDragEndObserver = nil
         }
+        menuTrackingObservers.forEach(NotificationCenter.default.removeObserver)
+        menuTrackingObservers = []
+        isMenuTracking = false
         dismissEverything()
         removeStatusItem()
         pillPanel = nil
@@ -1230,19 +1245,8 @@ final class NotchCompanionController {
         showFloatingBackdrop(on: screen)
         let panel = expandedPanel ?? makeExpandedPanel()
         expandedPanel = panel
-        let frames = workspaceFrames(on: screen)
-        let columns = !frames.isEmpty
-        if columns {
-            // Choose the reveal edge before hover changes the window width.
-            let expanded = NotchHomeCard.showingTodayPlan(in: frames, screen: screen.visibleFrame)
-            let plansBesideGallery = expanded[1].width > frames[1].width
-            floatingHomePanels = [NotchHomeCard.mates, .today].map { card in
-                let tile = makeExpandedPanel()
-                installFloatingCard(card, in: tile, companionManager: companionManager, plansBesideGallery: plansBesideGallery)
-                return tile
-            }
-        }
-        installFloatingCard(columns ? .usage : .combined, in: panel, companionManager: companionManager)
+        homeSpread = false
+        installUnifiedHome(in: panel, on: screen, companionManager: companionManager)
         layoutFloatingHome(on: screen, opening: true)
         if notchHousing(for: screen) != nil { pillPanel?.orderFrontRegardless() }
         if takesKey { panel.makeKeyAndOrderFront(nil) }
@@ -1255,10 +1259,7 @@ final class NotchCompanionController {
         backdrop.level = .mainMenu + 1
         backdrop.title = "HeyMate Focus"
         backdrop.collectionBehavior.insert(.ignoresCycle)
-        let anchor = workspaceAnchor(on: screen)
-        let card = workspaceCenterFrame(on: screen)
-        let dock = notchHousing(for: screen) == nil ? nil : NotchHomeDock(anchor: anchor, card: card)
-        let host = NSHostingView(rootView: NotchFocusBackdrop(screen: screen.frame, dock: dock))
+        let host = NSHostingView(rootView: NotchFocusBackdrop())
         host.sizingOptions = []
         backdrop.contentView = host
         AppPresencePreferences.shared.registerAmbientWindow(backdrop)
@@ -1267,29 +1268,23 @@ final class NotchCompanionController {
         backdrop.orderFrontRegardless()
     }
 
-    private func installFloatingCard(_ card: NotchHomeCard, in panel: NSPanel, companionManager: CompanionManager,
-                                     plansBesideGallery: Bool = false) {
+    private func installUnifiedHome(in panel: NSPanel, on screen: NSScreen, companionManager: CompanionManager) {
         panel.animationBehavior = .none
-        panel.title = switch card {
-        case .mates: "HeyMate Mates"
-        case .today: "HeyMate Today"
-        case .usage: "HeyMate AI Usage"
-        case .combined: "HeyMate Cards"
-        }
-        panel.hasShadow = true
-        panel.acceptsMouseMovedEvents = card == .today || card == .combined
+        panel.title = "HeyMate Home"
+        panel.hasShadow = false
+        panel.acceptsMouseMovedEvents = true
+        let docked = notchHousing(for: screen) != nil
+        homeSizing.size = homeFrame(on: screen, spread: false).size
         let host = NotchInteractionHostingView(rootView: AnyView(
-            NotchFloatingHomeCard(card: card, companionManager: companionManager,
-                plansBesideGallery: plansBesideGallery,
+            NotchUnifiedHome(
+                companionManager: companionManager,
+                sizing: homeSizing,
+                topInset: docked ? notchHousing(for: screen)?.inset ?? 0 : 0,
+                notchWidth: docked ? workspaceAnchor(on: screen).width : 0,
                 onClose: { [weak self] in self?.collapseAndUnpin() },
-                onUsageDetailChanged: { [weak self] showing in
-                    guard let self, isFloatingWorkspace, showing != showsUsageDetail else { return }
-                    showsUsageDetail = showing
-                    if let screen = currentTargetScreen() { layoutFloatingHome(on: screen) }
-                },
-                onTodayDetailChanged: { [weak self] showing in
-                    guard let self, isFloatingWorkspace, card == .today, showing != showsTodayDetail else { return }
-                    showsTodayDetail = showing
+                onSpreadChanged: { [weak self] spread in
+                    guard let self, isFloatingWorkspace, spread != homeSpread else { return }
+                    homeSpread = spread
                     if let screen = currentTargetScreen() { layoutFloatingHome(on: screen) }
                 })
         ))
@@ -1316,56 +1311,42 @@ final class NotchCompanionController {
         return NotchLayoutMath.fallbackPillFrame(screenFrame: screen.frame)
     }
 
-    private func workspaceFrames(on screen: NSScreen) -> [CGRect] {
-        NotchHomeCard.frames(below: workspaceAnchor(on: screen), in: screen.visibleFrame)
-    }
-
-    private func workspaceCenterFrame(on screen: NSScreen) -> CGRect {
-        let frames = workspaceFrames(on: screen)
-        return frames.isEmpty
-            ? NotchHomeCard.compactFrame(below: workspaceAnchor(on: screen), in: screen.visibleFrame)
-            : frames[1]
+    private func homeFrame(on screen: NSScreen, spread: Bool) -> CGRect {
+        pixelAlign(NotchHomeLayout.frame(notch: workspaceAnchor(on: screen), screen: screen.frame,
+                                         visible: screen.visibleFrame,
+                                         docked: notchHousing(for: screen) != nil, spread: spread), on: screen)
     }
 
     private func layoutFloatingHome(on screen: NSScreen, opening: Bool = false) {
         guard let expandedPanel else { return }
         floatingHomeAnimator.cancel()
-        var frames = workspaceFrames(on: screen)
-        if frames.count == NotchHomeCard.columns.count {
-            if showsTodayDetail {
-                frames = NotchHomeCard.showingTodayPlan(in: frames, screen: screen.visibleFrame)
-            }
-            if showsUsageDetail {
-                frames[2] = NotchHomeCard.expandedDetailFrame(frames[2], height: 430, in: screen.visibleFrame)
-            }
-        }
-        let usageFrame = frames.last ?? workspaceCenterFrame(on: screen)
-        let cards = Array(zip(floatingHomePanels + [expandedPanel], Array(frames.prefix(floatingHomePanels.count)) + [usageFrame]))
-        let animate = opening && !prefersReducedMotion
+        let destination = homeFrame(on: screen, spread: homeSpread)
         let anchor = workspaceAnchor(on: screen)
-        for (panel, frame) in cards {
-            panel.alphaValue = animate ? 0 : 1
-            panel.setFrame(animate ? NotchHomeCard.launchFrame(for: frame, from: anchor) : frame, display: true)
-            if !panel.isVisible { panel.orderFrontRegardless() }
-        }
+        // Opening grows out of the notch. Spreading and stacking swap the
+        // frame at once: the black panel dissolves or returns in SwiftUI while
+        // the cards fly, so a full-screen window never sweeps across.
+        let animate = !prefersReducedMotion && opening
+        homeSizing.size = destination.size
+        // The home has no panel; a window shadow would outline empty space.
+        expandedPanel.hasShadow = false
         guard animate else {
+            expandedPanel.alphaValue = 1
+            expandedPanel.setFrame(destination, display: true)
+            if !expandedPanel.isVisible { expandedPanel.orderFrontRegardless() }
             floatingHomeBackdrop?.alphaValue = 1
             isTransitioning = false
             return
         }
-        let center = floatingHomePanels.last ?? expandedPanel
-        guard let destination = cards.first(where: { $0.0 === center })?.1 else { return }
-        let trips = cards.map { (panel: $0.0, start: $0.0.frame, end: $0.1) }
-        floatingHomeAnimator.animate(panel: center, to: destination, duration: 0.27, curve: .swoosh,
-            onProgress: { [weak self] progress, time in
-                for trip in trips {
-                    if trip.panel !== center {
-                        trip.panel.setFrame(NotchLayoutMath.interpolatedRect(
-                            from: trip.start, to: trip.end, easedProgress: progress), display: true)
-                    }
-                    let delay: CGFloat = trip.panel === center ? 0 : 0.16
-                    trip.panel.alphaValue = min(max((time - delay) / 0.48, 0), 1)
-                }
+        if opening {
+            expandedPanel.alphaValue = 0
+            expandedPanel.setFrame(NotchHomeLayout.launchFrame(for: destination, from: anchor), display: true)
+        }
+        if !expandedPanel.isVisible { expandedPanel.orderFrontRegardless() }
+        floatingHomeAnimator.animate(panel: expandedPanel, to: destination, duration: opening ? 0.3 : 0.26,
+                                     curve: .swoosh,
+            onProgress: { [weak self, weak expandedPanel] _, time in
+                guard opening else { return }
+                expandedPanel?.alphaValue = min(time / 0.35, 1)
                 self?.floatingHomeBackdrop?.alphaValue = min(time / 0.7, 1)
             },
             completion: { [weak self] in self?.isTransitioning = false })
@@ -1373,23 +1354,15 @@ final class NotchCompanionController {
 
     private func closeFloatingHome(on screen: NSScreen) {
         guard let expandedPanel else { return }
-        let center = floatingHomePanels.last ?? expandedPanel
         let anchor = workspaceAnchor(on: screen)
-        let trips = (floatingHomePanels + [expandedPanel]).map {
-            (panel: $0, start: $0.frame, end: NotchHomeCard.launchFrame(for: $0.frame, from: anchor), alpha: $0.alphaValue)
-        }
+        let alpha = expandedPanel.alphaValue
         let backdropAlpha = floatingHomeBackdrop?.alphaValue ?? 0
         isTransitioning = true
-        floatingHomeAnimator.animate(panel: center, to: NotchHomeCard.launchFrame(for: center.frame, from: anchor),
+        floatingHomeAnimator.animate(panel: expandedPanel,
+            to: NotchHomeLayout.launchFrame(for: expandedPanel.frame, from: anchor),
             duration: 0.20, curve: .easeInCubic,
-            onProgress: { [weak self] progress, time in
-                for trip in trips {
-                    if trip.panel !== center {
-                        trip.panel.setFrame(NotchLayoutMath.interpolatedRect(
-                            from: trip.start, to: trip.end, easedProgress: progress), display: true)
-                    }
-                    trip.panel.alphaValue = trip.alpha * (1 - progress)
-                }
+            onProgress: { [weak self, weak expandedPanel] progress, time in
+                expandedPanel?.alphaValue = alpha * (1 - progress)
                 self?.floatingHomeBackdrop?.alphaValue = backdropAlpha * (1 - time)
             },
             completion: { [weak self] in
@@ -1400,8 +1373,7 @@ final class NotchCompanionController {
 
     private func hideFloatingHome() {
         floatingHomeAnimator.cancel()
-        for panel in floatingHomePanels { panel.orderOut(nil) }
-        floatingHomePanels = []
+        homeSpread = false
         if floatingHomeBackdrop != nil {
             // Ordering out a reused window can leave SwiftUI tasks alive.
             expandedPanel?.contentView = nil
@@ -1618,8 +1590,7 @@ final class NotchCompanionController {
             companionManager.contextualConnectorSuggestionMonitor.dismissConnectionConfirmation()
         }
         hideFloatingHome()
-        showsUsageDetail = false
-        showsTodayDetail = false
+        homeSpread = false
         isFloatingWorkspace = opensFloatingWorkspace
         presentedSurface = surface
         isExpanded = true
@@ -1747,8 +1718,7 @@ final class NotchCompanionController {
 
         isExpanded = false
         expandedPanel.resignKey()
-        showsUsageDetail = false
-        showsTodayDetail = false
+        homeSpread = false
 
         if !animated {
             hideFloatingHome()
@@ -1840,8 +1810,7 @@ final class NotchCompanionController {
         isTransitioning = false
         isExpanded = false
         hideFloatingHome()
-        showsUsageDetail = false
-        showsTodayDetail = false
+        homeSpread = false
         isFloatingWorkspace = false
         isPinned = false
         isPillHovered = false
@@ -1918,14 +1887,29 @@ final class NotchCompanionController {
         }
     }
 
+    private func setMenuTracking(_ tracking: Bool) {
+        isMenuTracking = tracking
+        if tracking {
+            cancelPendingGraceCollapse()
+            return
+        }
+        // The menu closed with the pointer outside: leave as a normal exit would.
+        guard isExpanded, !isPinned, !isAboutPopoverPresented,
+              ![expandedPanel, pillPanel].compactMap({ $0 })
+                .contains(where: { $0.isVisible && $0.frame.contains(NSEvent.mouseLocation) })
+        else { return }
+        scheduleGraceCollapse()
+    }
+
     private func scheduleGraceCollapse() {
         cancelPendingGraceCollapse()
+        guard !isMenuTracking else { return }
         pendingGraceCollapseTask = Task { [weak self] in
             let delay = self?.isFloatingWorkspace == true ? 320 : Self.mouseExitCollapseGraceMilliseconds
             try? await Task.sleep(nanoseconds: delay * 1_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self?.isMenuTracking != true else { return }
             if let self, isFloatingWorkspace,
-               ([expandedPanel, pillPanel].compactMap { $0 } + floatingHomePanels)
+               [expandedPanel, pillPanel].compactMap({ $0 })
                 .contains(where: { $0.isVisible && $0.frame.contains(NSEvent.mouseLocation) }) {
                 return
             }
@@ -1950,12 +1934,6 @@ final class NotchCompanionController {
         if escapeKeyMonitor == nil {
             escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 guard let self, self.isExpanded, !self.isAboutPopoverPresented else { return event }
-                let modifiers = event.modifierFlags.intersection([.control, .option, .command, .shift])
-                if self.isFloatingWorkspace, event.keyCode == 48,
-                   modifiers == .control || modifiers == [.control, .shift],
-                   self.focusAdjacentFloatingCard(from: event.window, reverse: modifiers.contains(.shift)) {
-                    return nil
-                }
                 guard event.keyCode == 53 else { return event }
                 if self.presentedSurface == .caption, event.window !== self.expandedPanel { return event }
                 if self.companionManager?.dismissTaskUpdatesForEscape(event) == true { return nil }
@@ -1976,8 +1954,7 @@ final class NotchCompanionController {
                       self.presentedSurface != .fullChat,
                       self.presentedSurface != .caption,
                       event.window !== self.expandedPanel,
-                      event.window !== self.pillPanel,
-                      !self.floatingHomePanels.contains(where: { $0 === event.window }) else { return event }
+                      event.window !== self.pillPanel else { return event }
                 self.collapseAndUnpin()
                 // The clicked control still receives its original event.
                 return event
@@ -2003,22 +1980,10 @@ final class NotchCompanionController {
                     }
                     guard eventType != .leftMouseUp else { return }
                     if self.expandedPanel?.frame.contains(clickLocation) == true { return }
-                    if self.floatingHomePanels.contains(where: { $0.isVisible && $0.frame.contains(clickLocation) }) { return }
                     self.collapseAndUnpin()
                 }
             }
         }
-    }
-
-    private func focusAdjacentFloatingCard(from window: NSWindow?, reverse: Bool) -> Bool {
-        guard let expandedPanel, !floatingHomePanels.isEmpty else { return false }
-        let panels = floatingHomePanels + [expandedPanel]
-        guard let current = panels.firstIndex(where: { $0 === window }) else { return false }
-        let index = (current + (reverse ? panels.count - 1 : 1)) % panels.count
-        isPinned = true
-        cancelPendingGraceCollapse()
-        panels[index].makeKey()
-        return true
     }
 
     /// A click on another app or the desktop puts the full chat away. A

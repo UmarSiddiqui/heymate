@@ -3,11 +3,11 @@ import SwiftUI
 /// Color tokens shared by the Mac workspace and iPhone companion.
 enum HeyMatePalette {
     static let defaultAccentHex = "3380FF"
-    static let workspace = rgb(0x1E1E1E)
-    static let rail = rgb(0x202020)
-    static let surface = rgb(0x242424)
-    static let field = rgb(0x303030)
-    static let border = rgb(0x38383A)
+    static let workspace = rgb(0x0F0F0F)
+    static let rail = rgb(0x121212)
+    static let surface = rgb(0x181818)
+    static let field = rgb(0x222222)
+    static let border = rgb(0x2A2A2C)
     static let primary = rgb(0xF5F5F7)
     static let secondary = rgb(0xB3B3BA)
     static let tertiary = rgb(0x84848C)
@@ -23,9 +23,9 @@ enum HeyMatePalette {
     ]
     static let workspaceStops: [Gradient.Stop] = [
         .init(color: .black, location: 0),
-        .init(color: rgb(0x141414), location: 0.22),
+        .init(color: rgb(0x0A0A0A), location: 0.22),
         .init(color: workspace, location: 0.62),
-        .init(color: rgb(0x1A1A1A), location: 1)
+        .init(color: rgb(0x121212), location: 1)
     ]
 
     static func accent(_ hex: String?, towardWhite: Double = 0, towardBlack: Double = 0) -> Color {
