@@ -67,7 +67,7 @@ struct CompanionVisibilityProbe: NSViewRepresentable {
         }
         private func observe(_ name: Notification.Name, object: AnyObject) {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+                MainThread.run { self?.refresh() }
             })
         }
         func detach() {

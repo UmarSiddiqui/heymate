@@ -102,7 +102,7 @@ private final class DaVinciMetalStageView: NSView, MTKViewDelegate {
     nonisolated func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
     nonisolated func draw(in view: MTKView) {
         // This view is paused; only present() above calls draw(), always on the main actor.
-        MainActor.assumeIsolated { drawFrame() }
+        MainThread.run { drawFrame() }
     }
     private func drawFrame() {
         guard let (payload, completed) = pendingFrame else { return }

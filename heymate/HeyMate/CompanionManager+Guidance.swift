@@ -133,7 +133,7 @@ extension CompanionManager {
         }
         walkthroughClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown]) { [weak self] event in
             let clickLocation = event.locationInWindow
-            MainActor.assumeIsolated {
+            MainThread.run {
                 guard let self else { return }
                 guard self.activeWalkthrough?.id == walkthroughID,
                       source.matchesFocusedWindow(pid: NSWorkspace.shared.frontmostApplication?.processIdentifier),

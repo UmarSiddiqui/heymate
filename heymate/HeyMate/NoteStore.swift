@@ -66,7 +66,7 @@ final class NoteStore: ObservableObject {
         guard descriptor >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: [.write, .rename, .delete], queue: .main)
         source.setEventHandler { [weak self] in
-            MainActor.assumeIsolated { self?.loadAll() }
+            MainThread.run { self?.loadAll() }
         }
         source.setCancelHandler { close(descriptor) }
         source.resume()
