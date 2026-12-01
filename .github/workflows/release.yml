@@ -10,21 +10,17 @@
 # NOTARY_ISSUER_ID, SPARKLE_PRIVATE_KEY.
 # See .github/scripts/import-signing-identity.sh.
 #
-# Version: MARKETING_VERSION from the Xcode project + the workflow run number,
-# e.g. 1.0.7 → tag v1.0.7. Run it by hand from the Actions tab with
-# "Run workflow" to rebuild without a code change.
+# Releases are normally cut from the owner's Mac with
+# heymate/script/release_local.sh (same steps, warm build cache, minutes
+# instead of most of an hour). This workflow is the manual fallback: run it
+# from the Actions tab with "Run workflow".
+#
+# Version: MARKETING_VERSION from the Xcode project + one more than the
+# newest release tag's build number, e.g. v1.0.7 → v1.0.8. Local releases
+# number the same way, so the two never collide.
 name: Release
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "heymate/**"
-      - ".github/workflows/release.yml"
-      - ".github/scripts/**"
-      - "!heymate/worker/**"
-      - "!heymate/design/**"
-      - "!**/*.md"
   workflow_dispatch:
 
 concurrency:
@@ -115,7 +111,8 @@ jobs:
         id: version
         run: |
           MARKETING=$(sed -n 's/.*MARKETING_VERSION = \([0-9.]*\);/\1/p' "$PROJECT/project.pbxproj" | head -1)
-          BUILD="${{ github.run_number }}"
+          LAST_BUILD=$(git tag --list 'v*' | sed -n 's/^v[0-9]*\.[0-9]*\.\([0-9]*\)$/\1/p' | sort -n | tail -1)
+          BUILD=$(( ${LAST_BUILD:-0} + 1 ))
           VERSION="${MARKETING}.${BUILD}"
           PREVIOUS_TAG=$(git tag --list 'v*' --sort=-v:refname | head -1)
           echo "marketing=$MARKETING" >> "$GITHUB_OUTPUT"

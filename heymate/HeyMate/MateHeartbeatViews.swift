@@ -44,8 +44,6 @@ struct NotchTodayProposals: View {
     @State private var tileCenters: [UUID: CGPoint] = [:]
     @State private var detailRetraction: Task<Void, Never>?
     @State private var lastProposalExpiry = Date.distantPast
-    @AppStorage(TodayStarterIdeas.Dismissed.key) private var dismissedStarters = TodayStarterIdeas.Dismissed()
-    @AppStorage(TodayStarterIdeas.roundKey) private var starterRound = 0
     fileprivate enum FocusTarget: Hashable {
         case showSuggestions, showAllSuggestions, retractSuggestions, proposal(UUID), closePlan(UUID)
         case taskInstructions(UUID), planAction(UUID, MateHeartbeatAction)
@@ -87,34 +85,18 @@ struct NotchTodayProposals: View {
 
     private var activeMates: [Mate] { companionManager.mates.filter { !$0.archived } }
 
-    /// With nothing proposed, the notch home deals starter ideas instead of an empty card.
-    private var showsStarters: Bool {
-        standaloneCard && proposals.isEmpty && companionManager.hasCompletedOnboarding && !activeMates.isEmpty
-    }
-
-    private var deckItems: [MateInboxItem] {
-        guard showsStarters else { return proposals }
-        let mate = defaultMate ?? activeMates[0]
-        return TodayStarterIdeas.items(mateID: mate.id, mateName: mate.name,
-                                       hidden: dismissedStarters.ids, round: starterRound)
-    }
+    private var deckItems: [MateInboxItem] { proposals }
 
     private var defaultMate: Mate? {
         activeMates.first { $0.id == companionManager.mateDirectory.defaultMateID } ?? activeMates.first
     }
 
-    private func isStarter(_ id: UUID) -> Bool { TodayStarterIdeas.contains(id) }
-
     private func deckStripDetail(_ count: Int) -> String {
-        if showsStarters { return SetupLocalization.text("Starters") }
-        return count == 0 ? SetupLocalization.text("Example") : SetupLocalization.format("%lld waiting", count)
+        count == 0 ? SetupLocalization.text(standaloneCard ? (heartbeats.runningMateID != nil ? "Looking" : "Nothing yet") : "Example")
+            : SetupLocalization.format("%lld waiting", count)
     }
 
     private func deckTitle(_ count: Int) -> String {
-        if showsStarters {
-            return count == 1 ? SetupLocalization.text("1 thing I can do for you")
-                : SetupLocalization.format("%lld things I can do for you", count)
-        }
         return count == 1 ? SetupLocalization.text("1 thing your mates can do today")
             : SetupLocalization.format("%lld things your mates can do today", count)
     }
@@ -135,8 +117,8 @@ struct NotchTodayProposals: View {
             : "Automatic check-ins are off.")
     }
 
-    /// Refresh deals a new set of starters straight away, then asks a mate for
-    /// fresh suggestions in the background. The chevron keeps per-mate check-ins.
+    /// Refresh asks the default mate to look at what is on screen, saved memory
+    /// and recent asks, and deal a fresh hand. The chevron keeps per-mate check-ins.
     private var checkInMenu: some View {
         Menu {
             Section(SetupLocalization.text("Check in with")) {
@@ -161,24 +143,13 @@ struct NotchTodayProposals: View {
         }
         .fixedSize()
         .disabled(activeMates.isEmpty || !companionManager.hasCompletedOnboarding)
-        .help(SetupLocalization.text("Deals new ideas now and asks your mate for fresh suggestions, using one turn on your plan."))
+        .help(SetupLocalization.text("Your mate looks at what you have open, what it remembers and what you asked lately, then suggests fresh work. Uses one turn on your plan."))
         .accessibilityIdentifier("notch-today-check-in")
     }
 
     private func refreshToday() {
         feedback = nil
         checkInNotice = nil
-        if showsStarters {
-            let spread = deckPhase.showsGallery
-            hoverExit?.cancel()
-            hoverExit = nil
-            planHover = TodayPlanHover()
-            pinnedID = nil
-            selectedID = nil
-            if focusedControl?.proposalID != nil { focusedControl = nil }
-            withAnimation(motion(.easeOut(duration: 0.22))) { starterRound &+= 1 }
-            if spread { drawGallery(from: 0, to: deckItems.count) }
-        }
         // A check-in already running will land its suggestions; don't queue another.
         guard heartbeats.runningMateID == nil else { return }
         let order = (defaultMate.map { [$0] } ?? []) + activeMates.filter { $0.id != defaultMate?.id }
@@ -187,8 +158,7 @@ struct NotchTodayProposals: View {
             notice = companionManager.runMateHeartbeatNow(mateID: mate.id)
             if notice == nil { lastRequestedMateID = mate.id; return }
         }
-        // Starters already changed, so only say why when there was nothing new to show.
-        if !showsStarters { checkInNotice = notice }
+        checkInNotice = notice
     }
 
     var body: some View {
@@ -305,6 +275,13 @@ struct NotchTodayProposals: View {
         .onChange(of: heartbeats.runningMateID) { _, running in
             if running != nil { checkInNotice = nil }
         }
+        .task {
+            // An empty home looks on its own, at most every half hour.
+            guard standaloneCard, available.isEmpty, heartbeats.runningMateID == nil,
+                  companionManager.hasCompletedOnboarding, let mate = defaultMate,
+                  Date().timeIntervalSince(heartbeats.mate(mate.id).lastRunAt ?? .distantPast) > 30 * 60 else { return }
+            refreshToday()
+        }
         .onChange(of: available.isEmpty) { _, empty in
             if empty { resetGallery() }
         }
@@ -342,7 +319,11 @@ struct NotchTodayProposals: View {
             .background(DS.Colors.paperStrip)
 
             if preview.isEmpty {
-                ScrollView(showsIndicators: false) { exampleSuggestion.padding(18) }
+                if standaloneCard {
+                    lookingCard
+                } else {
+                    ScrollView(showsIndicators: false) { exampleSuggestion.padding(18) }
+                }
             } else {
                 HStack(alignment: .center, spacing: 18) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -350,8 +331,7 @@ struct NotchTodayProposals: View {
                             .font(.system(size: 21, weight: .bold, design: .rounded))
                             .foregroundStyle(DS.Colors.paperInk)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(showsStarters ? SetupLocalization.text("Pick one and I’ll start on your screen.")
-                             : SetupLocalization.text("Choose what they take on."))
+                        Text(SetupLocalization.text("Choose what they take on."))
                             .font(DS.Fonts.bodyLarge)
                             .foregroundStyle(DS.Colors.paperInkSecondary)
                         mateFaces(preview).padding(.top, 4)
@@ -616,8 +596,7 @@ struct NotchTodayProposals: View {
                         .rotationEffect(.degrees(-1.5))
                         .accessibilityHidden(true)
                 }
-            notepadText(isStarter(id) ? SetupLocalization.text("Answered right on your screen")
-                        : proposal.recurrence == nil
+            notepadText(proposal.recurrence == nil
                         ? SetupLocalization.format("Results in %@’s chat", mateName)
                         : proposal.whyNow,
                         color: DS.Colors.paperInkSecondary)
@@ -755,8 +734,7 @@ struct NotchTodayProposals: View {
                     Button(SetupLocalization.text("Review schedule")) { pin(item.id) }
                         .dsCapsuleButtonStyle(.paper)
                 } else {
-                    Button(isStarter(item.id) ? SetupLocalization.text("Try it")
-                           : SetupLocalization.text("Approve")) { act(item.id, .approve) }
+                    Button(SetupLocalization.text("Approve")) { act(item.id, .approve) }
                         .dsCapsuleButtonStyle(.primary)
                     Button(SetupLocalization.text("Adjust")) { act(item.id, .adjust) }
                         .dsCapsuleButtonStyle(.paper)
@@ -938,6 +916,36 @@ struct NotchTodayProposals: View {
     }
 
     /// Shown on the hero card until a mate proposes something real.
+    /// No generic stand-ins: while a mate looks, say what it is reading; when
+    /// nothing came back, offer to look again.
+    private var lookingCard: some View {
+        let looking = heartbeats.runningMateID != nil
+        let mateName = activeMates.first { $0.id == heartbeats.runningMateID }?.name ?? defaultMate?.name ?? "Your mate"
+        return VStack(spacing: 10) {
+            if looking {
+                ProgressView().controlSize(.small).tint(DS.Colors.paperInkSecondary)
+            } else {
+                Image(systemName: "sparkle.magnifyingglass")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(DS.Colors.paperInkSecondary)
+            }
+            Text(looking ? SetupLocalization.format("%@ is finding things to do for you", mateName)
+                 : SetupLocalization.text("Nothing new yet"))
+                .font(.system(size: 19, weight: .bold, design: .rounded))
+                .foregroundStyle(DS.Colors.paperInk)
+            Text(looking
+                 ? SetupLocalization.text("Looking at what you have open, what it remembers and what you asked lately.")
+                 : SetupLocalization.text("Press Refresh and your mate looks at what you have open, what it remembers and what you asked lately."))
+                .font(DS.Fonts.bodyLarge)
+                .foregroundStyle(DS.Colors.paperInkSecondary)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("notch-today-looking")
+    }
+
     private var exampleSuggestion: some View {
         let example = Self.example
         return VStack(alignment: .leading, spacing: 10) {
@@ -1241,41 +1249,11 @@ struct NotchTodayProposals: View {
     }
 
     private func act(_ id: UUID, _ action: MateHeartbeatAction) {
-        if let starter = TodayStarterIdeas.idea(id) {
-            runStarter(starter, action)
-            return
-        }
         guard let result = companionManager.decideMateProposal(id: id, action: action) else {
             feedback = SetupLocalization.text("Couldn’t update this suggestion.")
             return
         }
         finish(result, proposalID: id)
-    }
-
-    /// Try it asks about the screen like the notch composer; Adjust opens it as a draft.
-    private func runStarter(_ idea: MateHeartbeatProposal, _ action: MateHeartbeatAction) {
-        hoverExit?.cancel()
-        hoverExit = nil
-        planHover = TodayPlanHover()
-        selectedID = nil
-        pinnedID = nil
-        switch action {
-        case .approve:
-            // Close first so the dim and cards are gone before the screen is read.
-            onCloseHome()
-            let manager = companionManager
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(380))
-                _ = manager.sendTypedMessage(idea.prompt, asHeyMateTalk: true)
-            }
-        case .adjust:
-            onCloseHome()
-            companionManager.openMate(id: companionManager.mateDirectory.defaultMateID)
-            companionManager.updateCurrentDraft(idea.prompt)
-            companionManager.openDesktopWindow(section: .chat)
-        case .skip:
-            dismissedStarters.hide(idea.id)
-        }
     }
 
     private func finish(_ result: CompanionManager.ProposalActionResult, proposalID: UUID) {
@@ -1605,174 +1583,5 @@ private struct MateRecurringProposalControls: View {
             return
         }
         feedback = confirm(review) ? nil : SetupLocalization.text("Couldn’t finish this decision. Check your routines before retrying.")
-    }
-}
-
-
-/// Things HeyMate can always do, dealt when no mate has proposed anything.
-nonisolated enum TodayStarterIdeas {
-    private static func idea(_ key: String, title: String, prompt: String, deliverable: String,
-                             source: String, plan: [String]) -> MateHeartbeatProposal {
-        MateHeartbeatProposal(
-            id: UUID(uuidString: key)!, title: SetupLocalization.text(title),
-            whyNow: SetupLocalization.text("Works on whatever is on your screen."),
-            prompt: SetupLocalization.text(prompt), needsApproval: nil,
-            createdAt: .distantPast, expiresAt: .distantFuture,
-            deliverable: SetupLocalization.text(deliverable), source: SetupLocalization.text(source),
-            plan: plan.map { SetupLocalization.text($0) })
-    }
-
-    static let all: [MateHeartbeatProposal] = [
-        idea("5EED0001-0000-4000-8000-000000000001",
-             title: "Explain what’s on my screen",
-             prompt: "Look at my screen and explain what I’m looking at in plain words.",
-             deliverable: "A plain-language rundown, spoken and in chat", source: "On your screen",
-             plan: ["Read what’s on your screen.", "Pick out what matters.", "Explain it in plain words."]),
-        idea("5EED0001-0000-4000-8000-000000000002",
-             title: "Draft a reply to this message",
-             prompt: "Draft a reply to the message on my screen. Keep it short and friendly.",
-             deliverable: "A reply draft ready to paste", source: "Mail, Slack or Messages",
-             plan: ["Read the message on screen.", "Work out what it asks.", "Draft a short reply."]),
-        idea("5EED0001-0000-4000-8000-000000000003",
-             title: "Summarise this page in five points",
-             prompt: "Summarise the page on my screen in five short bullet points.",
-             deliverable: "Five bullet points", source: "Any page or document",
-             plan: ["Read the page on screen.", "Find the key points.", "Write five short bullets."]),
-        idea("5EED0001-0000-4000-8000-000000000004",
-             title: "Show me where to click",
-             prompt: "I’m stuck in this app. Point at what I should click next and tell me why.",
-             deliverable: "A pointer on the right spot", source: "Any app",
-             plan: ["Look at the app you’re in.", "Find the control you need.", "Point at it on screen."]),
-        idea("5EED0001-0000-4000-8000-000000000005",
-             title: "Turn this into a checklist",
-             prompt: "Turn what’s on my screen into a short checklist of next steps.",
-             deliverable: "A checklist of next steps", source: "Notes, docs or email",
-             plan: ["Read what’s on screen.", "Pull out the actions.", "Order them as a checklist."]),
-        idea("5EED0001-0000-4000-8000-000000000006",
-             title: "Proofread what I’m writing",
-             prompt: "Proofread the text I’m writing on screen. Point out mistakes and suggest fixes.",
-             deliverable: "Fixes for typos and unclear lines", source: "Whatever you’re writing",
-             plan: ["Read your draft on screen.", "Spot typos and unclear lines.", "Suggest clean fixes."]),
-        idea("5EED0001-0000-4000-8000-000000000007",
-             title: "Compare the options on screen",
-             prompt: "Compare the options on my screen and tell me which one fits best and why.",
-             deliverable: "A pick with the reasons", source: "Shops, plans or pricing pages",
-             plan: ["Read the options on screen.", "Weigh them side by side.", "Recommend one and say why."]),
-        idea("5EED0001-0000-4000-8000-000000000008",
-             title: "Find the mistake in this",
-             prompt: "Check what’s on my screen for mistakes, wrong numbers or anything that doesn’t add up.",
-             deliverable: "What looks wrong and why", source: "Sheets, docs or code",
-             plan: ["Read what’s on screen.", "Check the numbers and logic.", "Flag anything off."]),
-        idea("5EED0001-0000-4000-8000-000000000009",
-             title: "Make this sound clearer",
-             prompt: "Rewrite the text I’m working on so it’s clearer and shorter. Keep my meaning.",
-             deliverable: "A tighter rewrite", source: "Whatever you’re writing",
-             plan: ["Read your text on screen.", "Cut what isn’t needed.", "Rewrite it clearly."]),
-        idea("5EED0001-0000-4000-8000-000000000010",
-             title: "Explain this error",
-             prompt: "Explain the error on my screen in plain words and tell me how to fix it.",
-             deliverable: "The cause and a fix", source: "Terminal, browser or app",
-             plan: ["Read the error on screen.", "Work out the cause.", "Suggest a fix."]),
-        idea("5EED0001-0000-4000-8000-000000000011",
-             title: "Pull out the key dates",
-             prompt: "Find every date, deadline and time on my screen and list them in order.",
-             deliverable: "Dates and deadlines in order", source: "Emails, docs or pages",
-             plan: ["Scan what’s on screen.", "Find dates and deadlines.", "List them in order."]),
-        idea("5EED0001-0000-4000-8000-000000000012",
-             title: "Teach me this app",
-             prompt: "Walk me through the app on my screen. Point at the main parts and what they do.",
-             deliverable: "A guided tour with pointers", source: "Any app",
-             plan: ["Look at the app you’re in.", "Pick the main parts.", "Point at each and explain."]),
-        idea("5EED0001-0000-4000-8000-000000000013",
-             title: "What should I reply first?",
-             prompt: "Look at the messages on my screen and tell me which ones need a reply first and why.",
-             deliverable: "A short reply order", source: "Mail, Slack or Messages",
-             plan: ["Read the messages on screen.", "Spot what’s urgent.", "Rank what to answer first."]),
-        idea("5EED0001-0000-4000-8000-000000000014",
-             title: "Give me the short version",
-             prompt: "Give me a two-sentence version of what’s on my screen.",
-             deliverable: "Two sentences", source: "Any page, doc or thread",
-             plan: ["Read what’s on screen.", "Find the main point.", "Say it in two sentences."]),
-        idea("5EED0001-0000-4000-8000-000000000015",
-             title: "Turn this into a table",
-             prompt: "Turn the information on my screen into a clean table I can paste.",
-             deliverable: "A table ready to paste", source: "Pages, notes or lists",
-             plan: ["Read the details on screen.", "Pick the columns.", "Lay it out as a table."]),
-        idea("5EED0001-0000-4000-8000-000000000016",
-             title: "Ask me questions about this",
-             prompt: "Quiz me with three questions about what’s on my screen, then check my answers.",
-             deliverable: "Three questions and feedback", source: "Anything you’re learning",
-             plan: ["Read what’s on screen.", "Write three questions.", "Check your answers."]),
-        idea("5EED0001-0000-4000-8000-000000000017",
-             title: "Spot what I might miss",
-             prompt: "Look at my screen and point out anything important I might be overlooking.",
-             deliverable: "The things worth a second look", source: "Forms, contracts or plans",
-             plan: ["Read what’s on screen.", "Look for fine print and gaps.", "Point at what matters."]),
-        idea("5EED0001-0000-4000-8000-000000000018",
-             title: "Translate this for me",
-             prompt: "Translate the text on my screen into English and keep the tone.",
-             deliverable: "A natural translation", source: "Any page or message",
-             plan: ["Read the text on screen.", "Translate it.", "Keep the tone natural."]),
-        idea("5EED0001-0000-4000-8000-000000000019",
-             title: "Write a title and summary",
-             prompt: "Suggest a clear title and a one-line summary for what I’m working on.",
-             deliverable: "A title and one line", source: "Docs, posts or PRs",
-             plan: ["Read your work on screen.", "Find the main idea.", "Write a title and a line."]),
-        idea("5EED0001-0000-4000-8000-000000000020",
-             title: "Plan my next hour",
-             prompt: "Based on what’s on my screen, suggest what I should do in the next hour, in order.",
-             deliverable: "An hour, step by step", source: "Calendar, tasks or inbox",
-             plan: ["Look at what’s on screen.", "Pick what matters most.", "Lay out the next hour."]),
-        idea("5EED0001-0000-4000-8000-000000000021",
-             title: "Help me decide",
-             prompt: "Help me decide what to do about what’s on my screen. Give pros, cons and a pick.",
-             deliverable: "Pros, cons and a pick", source: "Any choice on screen",
-             plan: ["Read the choice on screen.", "Weigh pros and cons.", "Recommend one."]),
-    ]
-
-    static let setSize = 7
-    /// Which set of seven the deck shows. Refresh moves it on.
-    static let roundKey = "notchStarterIdeasRound"
-
-    static func contains(_ id: UUID) -> Bool { all.contains { $0.id == id } }
-    static func idea(_ id: UUID) -> MateHeartbeatProposal? { all.first { $0.id == id } }
-
-    static func items(mateID: UUID, mateName: String, hidden: Set<UUID>, round: Int = 0) -> [MateInboxItem] {
-        let sets = max(1, all.count / setSize)
-        let start = ((round % sets + sets) % sets) * setSize
-        let rotated = Array(all[start...] + all[..<start])
-        return rotated.filter { !hidden.contains($0.id) }.prefix(setSize).map { idea in
-            MateInboxItem(id: idea.id, mateID: mateID, mateName: mateName, chatID: idea.id,
-                          createdAt: .distantPast, kind: .proposal(idea))
-        }
-    }
-
-    /// Starters dismissed today. They come back the next day.
-    struct Dismissed: RawRepresentable {
-        static let key = "notchDismissedStarterIdeas"
-        private(set) var day: String
-        private(set) var storedIDs: Set<UUID>
-
-        init() { day = Self.today(); storedIDs = [] }
-
-        init?(rawValue: String) {
-            let parts = rawValue.split(separator: "|", maxSplits: 1).map(String.init)
-            guard parts.count == 2 else { return nil }
-            day = parts[0]
-            storedIDs = Set(parts[1].split(separator: ",").compactMap { UUID(uuidString: String($0)) })
-        }
-
-        var rawValue: String { day + "|" + storedIDs.map(\.uuidString).sorted().joined(separator: ",") }
-        var ids: Set<UUID> { day == Self.today() ? storedIDs : [] }
-
-        mutating func hide(_ id: UUID) {
-            if day != Self.today() { day = Self.today(); storedIDs = [] }
-            storedIDs.insert(id)
-        }
-
-        private static func today() -> String {
-            let parts = Calendar.current.dateComponents([.year, .month, .day], from: Date())
-            return "\(parts.year ?? 0)-\(parts.month ?? 0)-\(parts.day ?? 0)"
-        }
     }
 }
