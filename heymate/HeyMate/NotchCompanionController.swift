@@ -456,16 +456,6 @@ final class NotchCompanionController {
             }
             .store(in: &cancellables)
 
-        companionManager.notchFileShelf.$lastDrop
-            .dropFirst()
-            .compactMap { $0 }
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self, !isExpanded || presentedSurface != .fullCard else { return }
-                presentSurface(.fullCard, pinned: true, takesKey: false)
-            }
-            .store(in: &cancellables)
-
         companionManager.$agentRuns
             .map { $0.map(NotchCompactStatus.Snapshot.init(run:)) }
             .removeDuplicates()
@@ -1116,7 +1106,9 @@ final class NotchCompanionController {
         panel.worksWhenModal = true
         panel.onDropFiles = { [weak self] urls in
             guard let companionManager = self?.companionManager, companionManager.hasCompletedOnboarding else { return false }
-            return companionManager.notchFileShelf.receive(urls)
+            // The notch no longer keeps a shelf: HeyMate swallows the file
+            // and asks whether to chat about it or share it.
+            return companionManager.fileDropMouth.swallow(urls, near: NSEvent.mouseLocation)
         }
         panel.onFileDragHover = { [weak self] targeted in
             guard let self, pillModel.isFileDragTargeted != targeted else { return }
