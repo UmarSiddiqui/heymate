@@ -110,6 +110,13 @@ struct NotchTodayProposals: View {
         return count == 0 ? SetupLocalization.text("Example") : SetupLocalization.format("%lld waiting", count)
     }
 
+    /// Starters are a fallback, so say so: mates are still looking, or found nothing new.
+    private var starterNote: String {
+        heartbeats.runningMateID != nil
+            ? SetupLocalization.text("Your mates are looking for something new. These are starters.")
+            : SetupLocalization.text("Nothing new from your mates yet. These are starters.")
+    }
+
     private func deckTitle(_ count: Int) -> String {
         if showsStarters {
             return count == 1 ? SetupLocalization.text("1 thing I can do for you")
@@ -350,8 +357,7 @@ struct NotchTodayProposals: View {
                             .font(.system(size: 21, weight: .bold, design: .rounded))
                             .foregroundStyle(DS.Colors.paperInk)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(showsStarters ? SetupLocalization.text("Pick one and I’ll start on your screen.")
-                             : SetupLocalization.text("Choose what they take on."))
+                        Text(showsStarters ? starterNote : SetupLocalization.text("Choose what they take on."))
                             .font(DS.Fonts.bodyLarge)
                             .foregroundStyle(DS.Colors.paperInkSecondary)
                         mateFaces(preview).padding(.top, 4)
@@ -827,7 +833,7 @@ struct NotchTodayProposals: View {
                 Text(deckTitle(count))
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(DS.Colors.paperInk)
-                Text(SetupLocalization.text("Hover one to see its plan."))
+                Text(showsStarters ? starterNote : SetupLocalization.text("Hover one to see its plan."))
                     .font(DS.Fonts.caption)
                     .foregroundStyle(DS.Colors.paperInkSecondary)
             }
