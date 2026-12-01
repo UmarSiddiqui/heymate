@@ -161,6 +161,7 @@
 
   var run = 0;          // increments on every play or skip, so old runs stop
   var playing = false;
+  var PACE = 1.4;       // stretches every build motion; raise to slow the build down
 
   function docRect(el) {
     var r = el.getBoundingClientRect();
@@ -178,7 +179,7 @@
   }
   function travel(m, x, y) {
     var d = Math.hypot(x - pos[m].x, y - pos[m].y);
-    var ms = Math.round(Math.min(520, Math.max(220, 160 + d * 0.28)));
+    var ms = Math.round(Math.min(520, Math.max(220, 160 + d * 0.28)) * PACE);
     if (still.matches) ms = 0;
     place(m, x, y, ms);
     return sleep(ms);
@@ -199,7 +200,7 @@
     var nodes = [], n;
     while ((n = walker.nextNode())) { nodes.push({ node: n, text: n.nodeValue }); n.nodeValue = ""; }
     var total = nodes.reduce(function (s, t) { return s + t.text.length; }, 0);
-    var budget = Math.min(700, Math.max(220, total * 8));
+    var budget = Math.min(700, Math.max(220, total * 8)) * PACE;
     var per = budget / Math.max(1, total);
     var caret = document.createElement("span");
     caret.className = "caret";
@@ -245,13 +246,13 @@
     } else if (act === "paint") {
       el.classList.add("is-built", "wipe");
       // Sweep across while the piece wipes in.
-      place(m, r.x + r.w - 20, ty + 10, 640);
-      await sleep(still.matches ? 0 : 680);
+      place(m, r.x + r.w - 20, ty + 10, 640 * PACE);
+      await sleep(still.matches ? 0 : 680 * PACE);
     } else {
       el.style.setProperty("--ox", (tx - r.x) + "px");
       el.style.setProperty("--oy", (ty - r.y) + "px");
       el.classList.add("is-built", "arrive");
-      await sleep(still.matches ? 0 : 360);
+      await sleep(still.matches ? 0 : 360 * PACE);
     }
   }
 
@@ -268,7 +269,7 @@
     mark.style.top = (r.y - 14) + "px";
     document.body.appendChild(mark);
     setTimeout(function () { mark.remove(); }, 1200);
-    await sleep(still.matches ? 0 : 320);
+    await sleep(still.matches ? 0 : 320 * PACE);
   }
 
   // A section builds once the visitor scrolls it into view, or once the
@@ -353,7 +354,7 @@
       });
       // Every mate works its own list; the mates work at the same time.
       await Promise.all(Object.keys(jobs).map(async function (m, k) {
-        await sleep(k * 60);
+        await sleep(k * 60 * PACE);
         for (var j = 0; j < jobs[m].length; j++) await buildOne(m, jobs[m][j], myRun);
         say(m);
       }));
