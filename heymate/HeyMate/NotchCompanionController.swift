@@ -77,6 +77,8 @@ final class NotchCompanionController {
     private var isFloatingWorkspace = false
     /// The Today deck is spread out and the home is at its wide size.
     private var homeSpread = false
+    /// The next home opens with Today's cards already spread out.
+    private var opensHomeSpread = false
     private let homeSizing = NotchHomeSizing(size: NotchHomeLayout.restingSize)
 
     /// Menu-bar home for displays with no notch when the user picks menu-bar
@@ -902,6 +904,15 @@ final class NotchCompanionController {
         presentedSurface == .fullChat && expandedPanel?.isVisible == true
     }
 
+    /// The floating home with Today's suggestions dealt out, as "See all" asks.
+    func openTodaySpread() {
+        opensHomeSpread = true
+        presentSurface(.fullCard, pinned: true, takesKey: true)
+    }
+
+    /// True while the floating home or the notch card is open.
+    var isHomeOpen: Bool { isExpanded && expandedPanel?.isVisible == true }
+
     func closeFullChat() {
         guard presentedSurface == .fullChat else { return }
         collapseAndUnpin()
@@ -1239,6 +1250,7 @@ final class NotchCompanionController {
         expandedPanel = panel
         homeSpread = false
         installUnifiedHome(in: panel, on: screen, companionManager: companionManager)
+        opensHomeSpread = false
         layoutFloatingHome(on: screen, opening: true)
         if notchHousing(for: screen) != nil { pillPanel?.orderFrontRegardless() }
         if takesKey { panel.makeKeyAndOrderFront(nil) }
@@ -1278,7 +1290,8 @@ final class NotchCompanionController {
                     guard let self, isFloatingWorkspace, spread != homeSpread else { return }
                     homeSpread = spread
                     if let screen = currentTargetScreen() { layoutFloatingHome(on: screen) }
-                })
+                },
+                startsSpread: opensHomeSpread)
         ))
         host.sizingOptions = []
         host.onMouseEnter = { [weak self] in self?.handleExpandedCardMouseEnter() }

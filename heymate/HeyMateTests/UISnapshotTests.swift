@@ -638,6 +638,39 @@ struct UISnapshotTests {
         return manager
     }
 
+    @Test(.enabled(if: outputDirectory != nil))
+    func todayOffer() throws {
+        let now = Date()
+        let titles = [("I'll check why sayheymate.com failed to load", "Vercel"),
+                      ("I'll draft the Vietnam trip budget for two", "Trip Scout chats"),
+                      ("I'll write HeyMate's Show HN post", "GitHub")]
+        var mate = Mate(id: UUID(), name: "HeyMate", job: "Talks with you", pinned: false, archived: false, unreadCount: 0,
+                        createdAt: now, updatedAt: now, memoryNote: "")
+        mate.faceAssetName = BlobatarCharacter.automaticToken
+        let items = titles.map { title, source in
+            let proposal = MateHeartbeatProposal(id: UUID(), title: title, whyNow: "why", prompt: "go", needsApproval: nil,
+                                                 createdAt: now, expiresAt: now.addingTimeInterval(3600), source: source)
+            return MateInboxItem(id: proposal.id, mateID: mate.id, mateName: mate.name, chatID: UUID(), createdAt: now,
+                                 resolvedAt: nil, resolutionSummary: nil, kind: .proposal(proposal))
+        }
+        try Self.render(TodayOfferView(items: items, count: 7, ink: .blue, mates: [mate],
+                                       onNotNow: {}, onSeeAll: {}, onHover: { _ in }),
+                        size: CGSize(width: 440, height: 268), dark: true, name: "today-offer", settle: 1.2)
+    }
+
+    @Test(.enabled(if: outputDirectory != nil))
+    func workDoneDrop() throws {
+        let now = Date()
+        var mate = Mate(id: UUID(), name: "Emily", job: "Inbox", pinned: false, archived: false, unreadCount: 0,
+                        createdAt: now, updatedAt: now, memoryNote: "")
+        mate.faceAssetName = BlobatarCharacter.automaticToken
+        let reply = "The site failed because the old Vercel alias still points at a deleted deployment.\n\nFix: repoint it to production, then purge the Cloudflare cache. Steps below.\n1. Open Vercel\n2. Domains\n3. Reassign"
+        try Self.render(WorkDoneView(title: "Why sayheymate.com failed", summary: WorkDoneDocument.summary(reply), mate: mate,
+                                     reply: reply, document: nil, onOpenDocument: {}, onFullReport: {}, onClose: {},
+                                     onHover: { _ in }),
+                        size: CGSize(width: 560, height: 150), dark: true, name: "work-done", settle: 1.2)
+    }
+
     // MARK: Rendering
 
     static func render<V: View>(_ view: V, size: CGSize, dark: Bool, name: String, settle: TimeInterval = 0.8) throws {

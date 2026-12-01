@@ -35,6 +35,14 @@ struct NotchTodayProposals: View {
     @State private var pinnedID: UUID?
     @State private var feedback: String?
     @State private var planHover = TodayPlanHover()
+    /// The card whose Adjust box is open, and what has been typed in it.
+    @State private var adjustingID: UUID?
+    @State private var adjustment = ""
+    @FocusState private var adjustmentFocused: Bool
+    /// Bumped on a click so that card plays its paper stretch.
+    @State private var stretches: [UUID: Int] = [:]
+    /// The plan sheet's measured height, so the cards below make room for it.
+    @State private var planSheetHeight: CGFloat = 330
     @State private var hoverExit: Task<Void, Never>?
     @State private var deckPhase = TodayDeckPhase.stack
     @State private var showsAll = false
@@ -148,6 +156,7 @@ struct NotchTodayProposals: View {
     }
 
     private func refreshToday() {
+        TodayDeckSound.refresh.play()
         feedback = nil
         checkInNotice = nil
         // A check-in already running will land its suggestions; don't queue another.
@@ -275,6 +284,17 @@ struct NotchTodayProposals: View {
         .onChange(of: heartbeats.runningMateID) { _, running in
             if running != nil { checkInNotice = nil }
         }
+        .onReceive(companionManager.$proposalAdjustmentResult) { value in
+            guard let (result, id) = value else { return }
+            companionManager.proposalAdjustmentResult = nil
+            if adjustingID == id { endAdjust() }
+            TodayDeckSound.approve.play()
+            finish(result, proposalID: id)
+        }
+        .onChange(of: selectedID) { _, selected in
+            if adjustingID != nil, selected != adjustingID { endAdjust() }
+        }
+        .onDisappear { if adjustingID != nil { endAdjust() } }
         .task {
             // An empty home looks on its own, at most every half hour.
             guard standaloneCard, available.isEmpty, heartbeats.runningMateID == nil,
@@ -502,8 +522,8 @@ struct NotchTodayProposals: View {
     private static let jitter: [CGFloat] = [0, 7, -4, 6, -6, 4, -7, 3]
 
     /// Rows of up to four tiles, each row centred, with a slight vertical jitter.
-    static func clusterSlots(count: Int, width: CGFloat) -> (slots: [CGPoint], size: CGSize) {
-        guard count > 0 else { return ([], .zero) }
+    static func clusterSlots(count: Int, width: CGFloat) -> (slots: [CGPoint], size: CGSize, perRow: Int) {
+        guard count > 0 else { return ([], .zero, 1) }
         let fit = Int((width - (tileSize.width - tileStep.width)) / tileStep.width)
         let perRow = max(1, min(4, fit, count))
         let rows = (count + perRow - 1) / perRow
@@ -517,38 +537,83 @@ struct NotchTodayProposals: View {
             let y = tileSize.height / 2 + 16 + CGFloat(row) * tileStep.height + jitter[index % jitter.count]
             return CGPoint(x: x, y: y)
         }
-        return (slots, CGSize(width: clusterWidth, height: height))
+        return (slots, CGSize(width: clusterWidth, height: height), perRow)
+    }
+
+    /// Extra height a hovered card grows to show why it is suggested.
+    static let expandedExtra: CGFloat = 104
+
+    /// Where each card sits while one is open: the open card grows downward,
+    /// its plan sheet slides out beside it, cards in its row part to make room
+    /// for the sheet, and rows below move down past the card and the sheet.
+    /// Nothing covers another card.
+    /// More room again when the card's Adjust box is open.
+    static let adjustExtra: CGFloat = 132
+
+    static func openSlots(_ slots: [CGPoint], perRow: Int, open: Int?, sheetHeight: CGFloat,
+                          side: CGFloat, cardExtra: CGFloat = expandedExtra) -> (slots: [CGPoint], extraHeight: CGFloat) {
+        guard let open, slots.indices.contains(open) else { return (slots, 0) }
+        let row = open / perRow
+        // The sheet reaches this far past the open card's edge; a neighbour on
+        // that side starts only (step - tile/2) past the open card's centre.
+        let sheetReach = tileSize.width / 2 - 34 + sheetWidth + 10
+        let gap = max(0, sheetReach - (tileStep.width - tileSize.width / 2))
+        let openBottom = max(tileSize.height + cardExtra, sheetHeight + 8)
+        let drop = max(0, openBottom - tileSize.height + 6)
+        let moved = slots.enumerated().map { index, slot -> CGPoint in
+            let itsRow = index / perRow
+            if itsRow == row {
+                let onSheetSide = side > 0 ? index > open : index < open
+                return CGPoint(x: slot.x + (onSheetSide ? side : -side) * gap / 2, y: slot.y)
+            }
+            return itsRow > row ? CGPoint(x: slot.x, y: slot.y + drop) : slot
+        }
+        return (moved, drop)
     }
 
     private func deckCluster(_ items: [MateInboxItem], active: MateInboxItem?, width: CGFloat) -> some View {
         let layout = Self.clusterSlots(count: items.count, width: width)
-        let activeIndex = items.firstIndex { $0.id == active?.id }
+        let activeIndex = deckPhase.acceptsActions ? items.firstIndex { $0.id == active?.id } : nil
+        // Slide the plan out toward the middle so it never leaves the screen.
+        let side: CGFloat = activeIndex.map { layout.slots[$0].x > layout.size.width / 2 ? -1 : 1 } ?? 1
+        let adjustingIndex = items.firstIndex { $0.id == adjustingID }
+        let cardExtra = Self.expandedExtra + (adjustingIndex != nil && adjustingIndex == activeIndex ? Self.adjustExtra : 0)
+        let open = Self.openSlots(layout.slots, perRow: layout.perRow, open: activeIndex,
+                                  sheetHeight: planSheetHeight, side: side, cardExtra: cardExtra)
         return ZStack(alignment: .topLeading) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 if let proposal = item.proposal {
+                    let expanded = activeIndex == index
+                    let grow = expanded ? cardExtra : 0
                     drawnTile(id: item.id, index: index, total: items.count, drawsOut: true) {
-                        paperTile(item, proposal, index: index)
-                            .frame(width: Self.tileSize.width, height: Self.tileSize.height)
+                        paperTile(item, proposal, index: index, expanded: expanded)
+                            .frame(width: Self.tileSize.width, height: Self.tileSize.height + grow)
                     }
-                    .position(layout.slots[index])
-                    .zIndex(activeIndex == index ? 20 : Double(index))
+                    // The open card grows downward from where its top was.
+                    .position(x: open.slots[index].x, y: open.slots[index].y + grow / 2)
+                    .zIndex(expanded ? 20 : Double(index))
                 }
             }
-            if let activeIndex, let active, let proposal = active.proposal, deckPhase.acceptsActions {
-                let slot = layout.slots[activeIndex]
-                // Slide the plan out toward the middle so it never leaves the screen.
-                let side: CGFloat = slot.x > layout.size.width / 2 ? -1 : 1
+            if let activeIndex, let active, let proposal = active.proposal {
+                let slot = open.slots[activeIndex]
                 let reach = Self.tileSize.width / 2 + Self.sheetWidth / 2 - 34
+                let top = slot.y - Self.tileSize.height / 2 + 8
                 planSheet(proposal, id: active.id, mateName: active.mateName)
                     .frame(width: Self.sheetWidth)
-                    .position(x: slot.x + side * reach, y: slot.y + 14)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { planSheetHeight = $0 }
+                    .position(x: slot.x + side * reach, y: top + planSheetHeight / 2)
                     .zIndex(19)
                     .id(active.id)
                     .transition(.offset(x: -side * 90).combined(with: .opacity))
             }
         }
-        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
-        .animation(motion(.spring(response: 0.3, dampingFraction: 0.86)), value: active?.id)
+        .frame(width: layout.size.width, height: layout.size.height + open.extraHeight, alignment: .topLeading)
+        .animation(motion(.spring(response: 0.34, dampingFraction: 0.84)), value: activeIndex)
+        .animation(motion(.spring(response: 0.34, dampingFraction: 0.84)), value: adjustingID)
+        .onChange(of: activeIndex) { previous, next in
+            if next != nil, next != previous { TodayDeckSound.planOut.play() }
+            else if next == nil, previous != nil { TodayDeckSound.planIn.play() }
+        }
     }
 
     /// The plan sheet's line grid: every text line sits on a rule.
@@ -673,7 +738,8 @@ struct NotchTodayProposals: View {
 
     private static let tilts: [Double] = [-2.2, 1.6, -1.1, 2.4, -1.7, 1.1, -2.6, 1.9]
 
-    private func paperTile(_ item: MateInboxItem, _ proposal: MateHeartbeatProposal, index: Int) -> some View {
+    private func paperTile(_ item: MateInboxItem, _ proposal: MateHeartbeatProposal, index: Int,
+                           expanded: Bool = false) -> some View {
         let selected = selectedID == item.id
         let focused = focusedID == item.id
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -724,6 +790,23 @@ struct NotchTodayProposals: View {
                         .padding(.horizontal, 12)
                         .padding(.top, 8)
                     }
+
+                    // Grown on hover: why this, why now, under a torn-paper rule.
+                    if expanded {
+                        VStack(alignment: .leading, spacing: 8) {
+                            TodayDashedRule()
+                                .stroke(DS.Colors.paperRule, style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                                .frame(height: 1)
+                            Text(proposal.whyNow)
+                                .font(.system(size: 13))
+                                .foregroundStyle(DS.Colors.paperInkSecondary)
+                                .lineLimit(4)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.top, 12)
+                        .transition(.opacity.combined(with: .offset(y: -8)))
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -733,6 +816,12 @@ struct NotchTodayProposals: View {
             .accessibilityAddTraits(selected ? .isSelected : [])
             .accessibilityHint(SetupLocalization.text("Shows the proposed plan"))
 
+            if expanded, adjustingID == item.id {
+                adjustBox(item.id)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 14)
+                    .transition(.opacity.combined(with: .offset(y: -6)))
+            }
             Spacer(minLength: 10)
             HStack(spacing: 6) {
                 if proposal.recurrence != nil {
@@ -741,7 +830,7 @@ struct NotchTodayProposals: View {
                 } else {
                     Button(SetupLocalization.text("Approve")) { act(item.id, .approve) }
                         .dsCapsuleButtonStyle(.primary)
-                    Button(SetupLocalization.text("Adjust")) { act(item.id, .adjust) }
+                    Button(SetupLocalization.text("Adjust")) { beginAdjust(item.id) }
                         .dsCapsuleButtonStyle(.paper)
                 }
                 Button(SetupLocalization.text("Dismiss")) { act(item.id, .skip) }
@@ -760,12 +849,29 @@ struct NotchTodayProposals: View {
         .shadow(color: .black.opacity(0.45), radius: selected ? 16 : 9, y: selected ? 10 : 5)
         .rotationEffect(.degrees(selected || focused || motionDisabled ? 0 : Self.tilts[index % Self.tilts.count]))
         .scaleEffect(selected && !motionDisabled ? 1.03 : 1)
+        // A click pulls the sheet taut: it stretches down, snaps back, settles.
+        .keyframeAnimator(initialValue: CGSize(width: 1, height: 1), trigger: stretches[item.id] ?? 0) { content, scale in
+            content.scaleEffect(x: scale.width, y: scale.height, anchor: .top)
+        } keyframes: { _ in
+            KeyframeTrack(\.height) {
+                SpringKeyframe(motionDisabled ? 1 : 1.07, duration: 0.12, spring: .snappy)
+                SpringKeyframe(motionDisabled ? 1 : 0.985, duration: 0.14, spring: .snappy)
+                SpringKeyframe(1, duration: 0.28, spring: .bouncy)
+            }
+            KeyframeTrack(\.width) {
+                SpringKeyframe(motionDisabled ? 1 : 0.975, duration: 0.12, spring: .snappy)
+                SpringKeyframe(motionDisabled ? 1 : 1.01, duration: 0.14, spring: .snappy)
+                SpringKeyframe(1, duration: 0.28, spring: .bouncy)
+            }
+        }
         .zIndex(selected ? 1 : 0)
         .animation(motion(.spring(response: 0.28, dampingFraction: 0.8)), value: selected)
+        .animation(motion(.spring(response: 0.34, dampingFraction: 0.84)), value: expanded)
         .onHover { inside in hoverTile(item.id, inside: inside) }
     }
 
     private func toggleSelection(_ id: UUID) {
+        stretch(id)
         hoverExit?.cancel()
         hoverExit = nil
         let nextSelection = pinnedID == id ? nil : id
@@ -773,6 +879,78 @@ struct NotchTodayProposals: View {
         pinnedID = nextSelection
         selectedID = nextSelection
         feedback = nil
+    }
+
+    /// Adjust opens a box on the card itself: type the change, or hold Talk
+    /// and say it. Either way the suggestion starts with that change.
+    private func beginAdjust(_ id: UUID) {
+        TodayDeckSound.adjust.play()
+        stretch(id, sound: false)
+        pin(id)
+        adjustment = ""
+        adjustingID = id
+        companionManager.proposalAdjustmentID = id
+        adjustmentFocused = true
+    }
+
+    private func endAdjust() {
+        if companionManager.proposalAdjustmentID == adjustingID { companionManager.proposalAdjustmentID = nil }
+        adjustingID = nil
+        adjustment = ""
+        adjustmentFocused = false
+    }
+
+    private func submitAdjust(_ id: UUID) {
+        let change = adjustment.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !change.isEmpty else { return }
+        endAdjust()
+        TodayDeckSound.approve.play()
+        guard let result = companionManager.decideMateProposal(id: id, action: .approve, adjustment: change) else {
+            feedback = SetupLocalization.text("Couldn’t update this suggestion.")
+            return
+        }
+        finish(result, proposalID: id)
+    }
+
+    private func adjustBox(_ id: UUID) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(SetupLocalization.text("What would you like different?"))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(DS.Colors.paperInk)
+                Spacer(minLength: 0)
+                Button {
+                    endAdjust()
+                } label: {
+                    Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(DS.Colors.paperShade))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(DS.Colors.paperInkSecondary)
+                .accessibilityLabel(SetupLocalization.text("Close Adjust"))
+            }
+            TextField(SetupLocalization.text("Type it here"), text: $adjustment)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .foregroundStyle(DS.Colors.paperInk)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white))
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(companionManager.themeColor.opacity(0.6), lineWidth: 1.5))
+                .focused($adjustmentFocused)
+                .onSubmit { submitAdjust(id) }
+                .onExitCommand { endAdjust() }
+            Text(SetupLocalization.format("or hold %@ and tell me", companionManager.talkShortcutOption.displayText))
+                .font(DS.Fonts.caption)
+                .foregroundStyle(DS.Colors.paperInkSecondary)
+        }
+    }
+
+    private func stretch(_ id: UUID, sound: Bool = true) {
+        stretches[id, default: 0] += 1
+        if sound { TodayDeckSound.stretch.play() }
     }
 
     private func pin(_ id: UUID) {
@@ -1008,6 +1186,7 @@ struct NotchTodayProposals: View {
     )
 
     private func drawGallery(from visible: Int, to total: Int) {
+        if total > visible { TodayDeckSound.deal.play() }
         deckMotion?.cancel()
         guard !motionDisabled else {
             if deckPhase == .gallery, let focus = pendingDeckFocus {
@@ -1036,6 +1215,8 @@ struct NotchTodayProposals: View {
     }
 
     private func retractGallery(tileCount: Int) {
+        TodayDeckSound.stack.play()
+        endAdjust()
         guard deckPhase.acceptsActions else { return }
         let visibleCount = deckPhase.visibleCount(total: tileCount)
         hoverExit?.cancel()
@@ -1247,13 +1428,19 @@ struct NotchTodayProposals: View {
     private func proposalActions(_ id: UUID) -> some View {
         Button(SetupLocalization.text("Approve")) { act(id, .approve) }.dsCapsuleButtonStyle(.primary)
             .focused($focusedControl, equals: .planAction(id, .approve))
-        Button(SetupLocalization.text("Adjust")) { act(id, .adjust) }.dsCapsuleButtonStyle(.secondary)
+        Button(SetupLocalization.text("Adjust")) { beginAdjust(id) }.dsCapsuleButtonStyle(.secondary)
             .focused($focusedControl, equals: .planAction(id, .adjust))
         Button(SetupLocalization.text("Dismiss")) { act(id, .skip) }.dsCapsuleButtonStyle(.quiet)
             .focused($focusedControl, equals: .planAction(id, .skip))
     }
 
     private func act(_ id: UUID, _ action: MateHeartbeatAction) {
+        switch action {
+        case .approve: TodayDeckSound.approve.play()
+        case .adjust: TodayDeckSound.adjust.play()
+        case .skip: TodayDeckSound.dismiss.play()
+        }
+        if adjustingID == id { endAdjust() }
         guard let result = companionManager.decideMateProposal(id: id, action: action) else {
             feedback = SetupLocalization.text("Couldn’t update this suggestion.")
             return
@@ -1300,7 +1487,7 @@ private struct PlanStepRow: View {
 }
 
 /// Draw the promised output. Recurrence gets its own mark so it works with any output.
-private struct TodayProposalSketch: View {
+struct TodayProposalSketch: View {
     let proposal: MateHeartbeatProposal
     let ink: Color
 
@@ -1619,5 +1806,15 @@ struct PenLoop: Shape {
             if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
         }
         return path
+    }
+}
+
+/// A horizontal rule across the middle of its frame, for dashed dividers.
+struct TodayDashedRule: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.minX, y: rect.midY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        }
     }
 }

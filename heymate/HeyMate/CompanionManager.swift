@@ -861,6 +861,12 @@ final class CompanionManager: ObservableObject {
 
     func desktopChatVisibilityChanged() { notchCompanionController.syncCaption() }
 
+    /// True while the notch home or its floating workspace is open.
+    var isNotchHomeOpen: Bool { notchCompanionController.isHomeOpen }
+
+    /// Opens the notch home with Today's suggestions dealt out.
+    func openTodaySpread() { notchCompanionController.openTodaySpread() }
+
     func foldAttachedDesktopPanel() { desktopWindowController.foldAttachedPanel() }
 
     func detachDesktopWindow(section: DesktopSection) {
@@ -1962,6 +1968,10 @@ final class CompanionManager: ObservableObject {
     let notchFileShelf = NotchFileShelf()
     /// Shake while dragging a file, or drop one on the notch: HeyMate eats it.
     let fileDropMouth = FileDropMouthController()
+    /// Offers new Today suggestions from the notch while the home is closed.
+    let todayOffer = TodayOfferPresenter()
+    /// Drops finished background work from the notch when you are elsewhere.
+    let workDone = WorkDonePresenter()
     @Published private var activeDocumentSources: [UUID: (coverageID: UUID, next: ActiveDocumentContext.Continuation)] = [:]
 
     func canContinueActiveDocument(_ coverage: ActiveDocumentContext.Coverage, asTalk: Bool) -> Bool {
@@ -2446,6 +2456,11 @@ final class CompanionManager: ObservableObject {
     /// The active Talk (push-to-talk) shortcut. Persisted via
     /// PushToTalkShortcut; takes effect immediately because the CGEvent
     /// tap consults the current option on every event.
+    /// A Today card whose Adjust box is open: the next Talk answer adjusts it.
+    @Published var proposalAdjustmentID: UUID?
+    /// What happened to a suggestion adjusted by voice, for the card to show.
+    @Published var proposalAdjustmentResult: (ProposalActionResult, UUID)?
+
     @Published var talkShortcutOption: PushToTalkShortcut.Option = PushToTalkShortcut.talk {
         didSet {
             PushToTalkShortcut.talk = talkShortcutOption
@@ -4613,6 +4628,14 @@ final class CompanionManager: ObservableObject {
             AnalyticsInteractionScope.$current.withValue(onboardingContext) {
                 onboardingTranscriptSink(trimmedTranscript)
             }
+            return
+        }
+        // Adjust is open on a Today card: what the person says is the change.
+        if let proposalID = proposalAdjustmentID {
+            proposalAdjustmentID = nil
+            dispatch(.interactionFinished)
+            proposalAdjustmentResult = decideMateProposal(id: proposalID, action: .approve, adjustment: trimmedTranscript)
+                .map { ($0, proposalID) }
             return
         }
         isHeyMateTalkTurn = true
