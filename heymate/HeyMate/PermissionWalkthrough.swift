@@ -58,6 +58,7 @@ struct PermissionWalkthrough: View {
     let onFinish: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     @State private var steps: [HeyMatePermission]?
     @State private var index = 0
     /// The Allow button was pressed on a permission macOS only grants in
@@ -155,9 +156,10 @@ struct PermissionWalkthrough: View {
 
     private var pageTransition: AnyTransition {
         if accessibilityReduceMotion { return .opacity }
+        let offset: CGFloat = layoutDirection == .rightToLeft ? -28 : 28
         return .asymmetric(
-            insertion: .offset(x: 28).combined(with: .opacity).combined(with: .softBlur),
-            removal: .offset(x: -28).combined(with: .opacity).combined(with: .softBlur)
+            insertion: .offset(x: offset).combined(with: .opacity).combined(with: .softBlur),
+            removal: .offset(x: -offset).combined(with: .opacity).combined(with: .softBlur)
         )
     }
 
@@ -178,17 +180,18 @@ struct PermissionWalkthrough: View {
             .animation(accessibilityReduceMotion ? nil : DS.Animation.controlSpring, value: index)
             .animation(.easeOut(duration: DS.Animation.normal), value: guide.granted)
             .accessibilityElement()
-            .accessibilityLabel(index < steps.count ? "Step \(index + 1) of \(steps.count)" : "All steps done")
+            .accessibilityLabel(index < steps.count ? SetupLocalization.format("Step %lld of %lld", index + 1, steps.count)
+                                : SetupLocalization.text("All steps done"))
 
             Spacer(minLength: 8)
-            Button("See all") {
+            Button(SetupLocalization.text("See all")) {
                 withAnimation(.easeInOut(duration: DS.Animation.normal)) { isShowingFullList = true }
             }
             .buttonStyle(.plain)
             .font(DS.Fonts.caption)
             .foregroundColor(DS.Colors.textTertiary)
             .pointerCursor()
-            .help("Show every permission in one list")
+            .help(SetupLocalization.text("Show every permission in one list"))
         }
     }
 
@@ -206,10 +209,10 @@ struct PermissionWalkthrough: View {
             HStack(alignment: .center, spacing: 12) {
                 PermissionBadge(systemImage: permission.systemImage, isGranted: isOn, isWaiting: isWaitingInSettings)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(permission.title)
+                    Text(SetupLocalization.text(permission.title))
                         .font(DS.Fonts.title)
                         .foregroundColor(DS.Colors.textPrimary)
-                    Text(isOn ? permission.onText : "So " + lowercasedFirst(permission.onText))
+                    Text(isOn ? SetupLocalization.text(permission.onText) : SetupLocalization.text(permission.purpose))
                         .font(DS.Fonts.caption)
                         .foregroundColor(isOn ? DS.Colors.success : DS.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -220,7 +223,7 @@ struct PermissionWalkthrough: View {
                 Image(systemName: "lock.shield")
                     .font(DS.Glyph.small)
                     .foregroundColor(DS.Colors.textTertiary)
-                Text(permission.privacyNote)
+                Text(SetupLocalization.text(permission.privacyNote))
                     .font(DS.Fonts.caption)
                     .foregroundColor(DS.Colors.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -246,7 +249,7 @@ struct PermissionWalkthrough: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text("Turn on HeyMate under \(permission.title) in System Settings. This moves on by itself.")
+                Text(SetupLocalization.format("Turn on HeyMate under %@ in System Settings. This moves on by itself.", SetupLocalization.text(permission.title)))
                     .font(DS.Fonts.caption)
                     .foregroundColor(DS.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -255,17 +258,17 @@ struct PermissionWalkthrough: View {
                 // macOS only applies Screen Recording to a relaunched app, so
                 // the switch can be on while this page still waits.
                 HStack(spacing: 8) {
-                    Text("Switched it on? macOS needs HeyMate to restart for this one. The tour picks up right here.")
+                    Text(SetupLocalization.text("Switched it on? macOS needs HeyMate to restart for this one. The tour picks up right here."))
                         .font(DS.Fonts.caption)
                         .foregroundColor(DS.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 4)
-                    Button("Restart HeyMate") { AppRelaunch.now() }
+                    Button(SetupLocalization.text("Restart HeyMate")) { AppRelaunch.now() }
                         .dsCapsuleButtonStyle(.secondary, height: DS.ControlSize.small)
                 }
             }
             if isWaitingLong {
-                Text("Already on and still waiting? That switch belongs to an older copy of HeyMate. Select HeyMate in the list, remove it with −, then drag this one in.")
+                Text(SetupLocalization.text("Already on and still waiting? That switch belongs to an older copy of HeyMate. Select HeyMate in the list, remove it with −, then drag this one in."))
                     .font(DS.Fonts.caption)
                     .foregroundColor(DS.Colors.warningText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -287,12 +290,12 @@ struct PermissionWalkthrough: View {
             HStack(alignment: .center, spacing: 12) {
                 PermissionBadge(systemImage: "sparkles", isGranted: onCount == core.count, isWaiting: false)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(onCount == core.count ? "You're all set" : "\(onCount) of \(core.count) on")
+                    Text(onCount == core.count ? SetupLocalization.text("You're all set") : SetupLocalization.format("%lld of %lld on", onCount, core.count))
                         .font(DS.Fonts.title)
                         .foregroundColor(DS.Colors.textPrimary)
-                    Text(onCount == core.count
+                    Text(SetupLocalization.text(onCount == core.count
                         ? "HeyMate can hear, see, and help."
-                        : "You can turn the rest on later in Settings › Privacy & Data.")
+                        : "You can turn the rest on later in Settings › Privacy & Data."))
                         .font(DS.Fonts.caption)
                         .foregroundColor(DS.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -312,15 +315,15 @@ struct PermissionWalkthrough: View {
         secondary: (() -> Void)? = nil
     ) -> some View {
         HStack(spacing: 8) {
-            Button(primaryTitle, action: primary)
+            Button(SetupLocalization.text(primaryTitle), action: primary)
                 .dsCapsuleButtonStyle(.primary)
                 .disabled(isAsking)
             if let secondaryTitle, let secondary {
-                Button(secondaryTitle, action: secondary)
+                Button(SetupLocalization.text(secondaryTitle), action: secondary)
                     .dsCapsuleButtonStyle(.quiet)
             }
             Spacer(minLength: 0)
-            Button("Why?") {
+            Button(SetupLocalization.text("Why?")) {
                 if let url = URL(string: SupportLinks.permissionsPageURLString) {
                     NSWorkspace.shared.open(url)
                 }
@@ -329,16 +332,11 @@ struct PermissionWalkthrough: View {
             .font(DS.Fonts.caption)
             .foregroundColor(DS.Colors.textTertiary)
             .pointerCursor()
-            .help("Why HeyMate asks for these permissions")
+            .help(SetupLocalization.text("Why HeyMate asks for these permissions"))
         }
         .padding(.top, 2)
     }
 
-    private func lowercasedFirst(_ text: String) -> String {
-        guard let first = text.first else { return text }
-        // "HeyMate can…" keeps its capital; anything else reads mid-sentence.
-        return text.hasPrefix("HeyMate") ? text : first.lowercased() + text.dropFirst()
-    }
 }
 
 /// The round icon at the top of each page. It breathes a soft ring while it

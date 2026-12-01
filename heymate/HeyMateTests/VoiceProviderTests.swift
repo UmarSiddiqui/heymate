@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Speech
 import Testing
 @testable import HeyMate
 
@@ -120,6 +121,48 @@ struct VoiceProviderTests {
         let provider = SpeechToTextProviders.resolve(.onDevice)
         #expect(provider.displayName == "On-device")
         #expect(SpeechToTextProviders.fallback(after: provider) == nil)
+    }
+
+    @Test func selectedLanguageUsesMatchingLocalEngineAndCloudHint() {
+        let french = SpeechToTextProviders.resolve(.onDevice, language: "fr") as? ParakeetTranscriptionProvider
+        #expect(french?.languageCode == "fr")
+        let japanese = SpeechToTextProviders.resolve(.onDevice, language: "ja-JP") as? AppleSpeechTranscriptionProvider
+        #expect(japanese?.languageIdentifier == "ja-JP")
+        #expect(japanese?.needsSpeechRecognitionPermission == true)
+        #expect(DictationLanguage.scribeCode(for: "ne-NP") == "nep")
+        #expect(DictationLanguage.scribeCode(for: "yue-Hant-HK") == "yue")
+        #expect(DictationLanguage.scribeCode(for: DictationLanguage.automatic) == nil)
+    }
+
+    @Test func localPickerIncludesRegionalSpeechLocalesAlongsideParakeetLanguages() {
+        let options = Set(DictationLanguage.options(for: .onDevice))
+        #expect(options.isSuperset(of: DictationLanguage.parakeetCodes))
+        #expect(options.isSuperset(of: SFSpeechRecognizer.supportedLocales().map { $0.identifier(.bcp47) }))
+        #expect(options.contains("en-AU"))
+    }
+
+    @Test func regionalSpeechUsesAppleWhenAvailableAndKeepsTheOriginalCloudSelection() {
+        let language = "en-AU"
+        let apple = AppleSpeechTranscriptionProvider(languageIdentifier: language)
+        let local = SpeechToTextProviders.offlineFallback(language: language)
+        if apple.isConfigured {
+            #expect((local as? AppleSpeechTranscriptionProvider)?.languageIdentifier == language)
+        } else {
+            #expect((local as? ParakeetTranscriptionProvider)?.languageCode == "en")
+        }
+
+        let cloud = ElevenLabsScribeTranscriptionProvider(languageIdentifier: language)
+        #expect(cloud.languageCode == "eng")
+        #expect(cloud.languageIdentifier == language)
+        let fallback = SpeechToTextProviders.fallback(after: cloud)
+        if local.isConfigured {
+            #expect(fallback?.displayName == local.displayName)
+            if apple.isConfigured {
+                #expect((fallback as? AppleSpeechTranscriptionProvider)?.languageIdentifier == language)
+            }
+        } else {
+            #expect(fallback == nil)
+        }
     }
 }
 

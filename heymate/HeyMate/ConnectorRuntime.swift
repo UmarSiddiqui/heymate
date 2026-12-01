@@ -337,12 +337,13 @@ final class ConnectorRuntime: ObservableObject {
               !apiKey.isEmpty else {
             throw ComposioProvisioningError.missingAPIKey
         }
+        let scopedConnections = ComposioAgentAttachment.connectedScope()
         var session = try await composioProvisioner.createSession(
             apiKey: apiKey,
             userID: ComposioSessionStore.userID(),
             connectedAccounts: ComposioAgentAttachment.connectedAccounts()
         )
-        session.scopedConnections = ComposioAgentAttachment.connectedScope()
+        session.scopedConnections = scopedConnections
         ComposioSessionStore.save(session)
         store.setCustomLaunchCommand(session.launchCommand, for: connectorID)
     }

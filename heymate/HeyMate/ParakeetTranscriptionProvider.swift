@@ -16,6 +16,7 @@ import Foundation
 struct ParakeetTranscriptionProvider: SpeechToTextProvider {
     let displayName = "On-device"
     let needsSpeechRecognitionPermission = false
+    var languageCode: String? = nil
 
     var isConfigured: Bool { ParakeetEngine.modelsAreInstalled() }
 
@@ -32,7 +33,7 @@ struct ParakeetTranscriptionProvider: SpeechToTextProvider {
         // missing model fail the start, where the press can still fall back,
         // rather than after the user has finished talking.
         _ = try await ParakeetEngine.shared.loadIfNeeded()
-        return ParakeetSession(handlers: handlers)
+        return ParakeetSession(language: languageCode.flatMap(Language.init(rawValue:)), handlers: handlers)
     }
 }
 
@@ -44,6 +45,7 @@ private nonisolated final class ParakeetSession: LiveTranscriptionSession, @unch
     let finalTranscriptTimeout: TimeInterval = 6.0
 
     private let handlers: TranscriptionHandlers
+    private let language: Language?
     private let resampler = AudioConverter()
     private let queue = DispatchQueue(label: "com.heymate.parakeet")
 
@@ -54,7 +56,8 @@ private nonisolated final class ParakeetSession: LiveTranscriptionSession, @unch
     private var isFinishing = false
     private var isCancelled = false
 
-    init(handlers: TranscriptionHandlers) {
+    init(language: Language?, handlers: TranscriptionHandlers) {
+        self.language = language
         self.handlers = handlers
         samples.reserveCapacity(16_000 * 20)
     }
@@ -80,7 +83,7 @@ private nonisolated final class ParakeetSession: LiveTranscriptionSession, @unch
             }
             Task {
                 do {
-                    let text = try await ParakeetEngine.shared.transcribe(utterance)
+                    let text = try await ParakeetEngine.shared.transcribe(utterance, language: self.language)
                     self.queue.async { if !self.isCancelled { self.handlers.onFinal(text) } }
                 } catch {
                     self.queue.async { if !self.isCancelled { self.handlers.onError(error) } }
@@ -107,7 +110,7 @@ private nonisolated final class ParakeetSession: LiveTranscriptionSession, @unch
         lastPartialStart = Date()
         let snapshot = samples
         Task {
-            let text = try? await ParakeetEngine.shared.transcribe(snapshot)
+            let text = try? await ParakeetEngine.shared.transcribe(snapshot, language: self.language)
             self.queue.async {
                 self.isDecodingPartial = false
                 guard !self.isFinishing, !self.isCancelled, let text, !text.isEmpty else { return }

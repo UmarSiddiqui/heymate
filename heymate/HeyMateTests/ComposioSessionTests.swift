@@ -179,6 +179,14 @@ struct ComposioProvisionerTests {
         ))
         #expect(block.contains("YouTube"))
         #expect(!block.contains("Gmail"))
+        #expect(!block.contains("tools[].account"))
+        let mailBlock = try #require(ComposioAgentAttachment.talkPromptBlock(
+            userDefaults: defaults,
+            hasStoredKey: true,
+            enabledToolkitSlugs: ["gmail"]
+        ))
+        #expect(mailBlock.contains("for Gmail, pass the account label"))
+        #expect(!mailBlock.contains("Google Calendar"))
     }
 
     /// A brain with no tool loop must say so rather than answer as if it had

@@ -121,6 +121,29 @@ without rebuilding or relaunching.
 
 ## Speech and 3D regression checks
 
+- **Voice chat.** Voice options starts a continuous Talk session. Speak to
+  interrupt while CoreAudio identifies the output as headphones. Other output
+  routes use **Interrupt and talk** or the Talk shortcut to cut off the reply.
+  Detection waits for the selected recognition engine's first usable partial.
+  Changing the output route disarms listening over playback.
+- **Dictation language.** Settings > Voice > Advanced > Talking offers automatic
+  detection and a language picker. Parakeet covers 25 European languages. Its
+  language hints guide token filtering, so speech can still contain words from
+  another language. Additional local languages depend on Apple's installed
+  on-device recognition support and require Speech Recognition permission.
+  ElevenLabs Scribe v2 Realtime has wider language coverage and needs a network
+  connection. An explicit language falls back only to a matching local engine.
+- **Drawing replay.** New standalone drawings have a Replay drawing action in
+  chat. Replay uses a separate canvas and stored drawing commands. It stores no
+  screenshot, runs no app actions, and cannot restore references to earlier
+  drawings. Older chat entries that kept only a caption have no replay source.
+- **Screen and draft QA.** Scroll tracking uses window-scoped accessibility
+  positions and text ranges. Where a target disappears, reflows, or exposes no
+  stable geometry, its mark can drop while floating cards stay. In-place draft
+  revision requires the same readable field and exact text, then verifies the
+  replacement after the existing approval flow. Read-only document views and
+  protected fields do not provide an editable draft target.
+
 The default local speaker is now Phonon, bundled with its private Ollama/MLX
 runtime. `build_and_run.sh` prepares the pinned payload automatically; an
 existing prepared directory can be supplied as `HEYMATE_PHONON_RUNTIME`.

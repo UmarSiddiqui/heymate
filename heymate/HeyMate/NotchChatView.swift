@@ -15,6 +15,12 @@ import UniformTypeIdentifiers
 @MainActor
 final class NotchSurfaceTransitionModel: ObservableObject {
     @Published private(set) var isPresented = false
+    @Published private(set) var connectionKeyboardFocusRequest = UUID()
+
+    func requestConnectionKeyboardFocus() {
+        connectionKeyboardFocusRequest = UUID()
+    }
+
 
     /// Per-frame morph state, driven by the controller's vsync frame
     /// animator (`NotchCompanionController.animateFrame`) — NEVER by a
@@ -415,14 +421,20 @@ struct NotchSurfaceRoot: View {
     private var surfaceContent: some View {
         switch surface {
         case .fullCard:
-            NotchExpandedView(
-                companionManager: companionManager,
-                occludedTopInset: occludedTopInset,
-                layoutSize: layoutSize,
-                hardwareNotchWidth: hardwareNotchWidth,
-                transitionModel: transitionModel,
-                onClose: onClose
-            )
+            if companionManager.hasCompletedOnboarding {
+                NotchSurfaceBackdrop(occludedTopInset: occludedTopInset)
+            } else {
+                NotchExpandedView(
+                    companionManager: companionManager,
+                    occludedTopInset: occludedTopInset,
+                    layoutSize: layoutSize,
+                    hardwareNotchWidth: hardwareNotchWidth,
+                    transitionModel: transitionModel,
+                    initialTab: .home,
+                    showsTabs: false,
+                    onClose: onClose
+                )
+            }
         case .compactChat, .fullChat:
             NotchCompactChatCard(
                 companionManager: companionManager,
@@ -462,6 +474,15 @@ struct NotchSurfaceRoot: View {
                 offersConversationGrant: computerUseCoordinator.conversationID != nil,
                 onDeny: { computerUseCoordinator.denyPendingRequest() },
                 onGrant: { scope in
+                    switch pendingRequest.action {
+                    case .clickPoint, .typeText, .replaceRecentDraft, .undoRecentDraft:
+                        // The nonactivating panel can hold keyboard focus even
+                        // while the source app remains frontmost. Close it
+                        // before sending pointer or keyboard input there.
+                        onClose()
+                    default:
+                        break
+                    }
                     computerUseCoordinator.approvePendingRequest(scope: scope)
                 }
             )
@@ -508,6 +529,26 @@ struct NotchConnectorSuggestionCard: View {
     var layoutSize: CGSize = .zero
     @ObservedObject var transitionModel: NotchSurfaceTransitionModel
 
+    private enum Decision: Hashable { case decline, snooze, connect, stopWaiting, done }
+    @FocusState private var focusedDecision: Decision?
+    @AccessibilityFocusState(for: .voiceOver) private var voiceOverDecision: Decision?
+    @State private var restoresSignInFocus = false
+    @State private var restoresVoiceOverSignInFocus = false
+
+    private var signInStage: ComposioSignInStage? {
+        suggestionMonitor.suggestion.flatMap { connections.signInStage(for: $0.toolkitSlug) }
+    }
+
+    private var signInDecision: Decision? {
+        guard let suggestion = suggestionMonitor.suggestion else { return nil }
+        if suggestionMonitor.connectionConfirmation == suggestion { return .done }
+        switch connections.state(for: suggestion.toolkitSlug) {
+        case .connecting: return connections.canStopWaitingForSignIn(suggestion.toolkitSlug) ? .stopWaiting : nil
+        case .notConnected, .needsAttention: return .connect
+        case .connected: return nil
+        }
+    }
+
     init(
         companionManager: CompanionManager,
         occludedTopInset: CGFloat,
@@ -528,8 +569,9 @@ struct NotchConnectorSuggestionCard: View {
             let contentWidth = size.width
             let contentHeight = size.height
 
-            suggestionBody
-                .padding(.horizontal, NotchLayoutMath.shoulderInset(occludedTopInset: occludedTopInset))
+            let shoulderInset = NotchLayoutMath.shoulderInset(occludedTopInset: occludedTopInset)
+            suggestionBody(stacked: contentWidth - shoulderInset * 2 < NotchLayoutMath.connectorSuggestionMinimumHeaderWidth)
+                .padding(.horizontal, shoulderInset)
                 .frame(width: contentWidth, height: contentHeight, alignment: .top)
                 .background {
                     BrandNebulaSurface.notchCard
@@ -544,61 +586,184 @@ struct NotchConnectorSuggestionCard: View {
             occludedTopInset: occludedTopInset
         ))
         .clipped()
+        .onChange(of: transitionModel.connectionKeyboardFocusRequest) { _, _ in
+            guard let suggestion = suggestionMonitor.suggestion else { return }
+            let state = connections.state(for: suggestion.toolkitSlug)
+            if suggestionMonitor.connectionConfirmation == suggestion {
+                focusConnectionDecision(.done)
+            } else if state == .connecting {
+                if connections.canStopWaitingForSignIn(suggestion.toolkitSlug) { focusConnectionDecision(.stopWaiting) }
+            } else {
+                focusConnectionDecision(.snooze)
+            }
+        }
+        .onChange(of: signInDecision) { _, decision in
+            guard let decision, restoresSignInFocus || restoresVoiceOverSignInFocus else { return }
+            if restoresSignInFocus { focusedDecision = decision }
+            if restoresVoiceOverSignInFocus { voiceOverDecision = decision }
+            if decision != .stopWaiting {
+                restoresSignInFocus = false
+                restoresVoiceOverSignInFocus = false
+            }
+        }
+        .onChange(of: signInStage) { _, stage in
+            guard let stage, NSWorkspace.shared.isVoiceOverEnabled,
+                  restoresVoiceOverSignInFocus || restoresSignInFocus else { return }
+            AccessibilityNotification.Announcement(stage.message).post()
+        }
+    }
+
+    private func focusConnectionDecision(_ decision: Decision) {
+        let usesVoiceOver = NSWorkspace.shared.isVoiceOverEnabled
+        if decision == .stopWaiting {
+            restoresSignInFocus = true
+            restoresVoiceOverSignInFocus = usesVoiceOver
+        }
+        focusedDecision = decision
+        if usesVoiceOver { voiceOverDecision = decision }
     }
 
     @ViewBuilder
-    private var suggestionBody: some View {
-        if let suggestion = suggestionMonitor.suggestion,
-           !connections.state(for: suggestion.toolkitSlug).isConnected {
-            VStack(spacing: 8) {
-                Spacer(minLength: occludedTopInset)
-
-                HStack(spacing: 12) {
-                    connectorIdentity(for: suggestion)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Connect \(suggestion.toolkitName) to HeyMate")
-                            .font(DS.Fonts.body.weight(.semibold))
-                            .foregroundColor(DS.Colors.textPrimary)
-                            .lineLimit(1)
-                        Text("Use HeyMate with this \(suggestion.toolkitName) page")
-                            .font(DS.Fonts.caption)
-                            .foregroundColor(DS.Colors.textSecondary)
-                            .lineLimit(1)
+    private func suggestionBody(stacked: Bool) -> some View {
+        if let suggestion = suggestionMonitor.suggestion {
+            let state = connections.state(for: suggestion.toolkitSlug)
+            let isConfirmed = suggestionMonitor.connectionConfirmation == suggestion
+            if isConfirmed || !state.isConnected {
+                let title: LocalizedStringKey = if !isConfirmed {
+                    "Connect \(suggestion.toolkitName)"
+                } else if state.isConnected {
+                    "\(suggestion.toolkitName) connected"
+                } else {
+                    "\(suggestion.toolkitName) sign-in confirmed"
+                }
+                let header = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                    : AnyLayout(HStackLayout(spacing: 12))
+                VStack(alignment: .leading, spacing: 8) {
+                    header {
+                        HStack(spacing: 8) {
+                            connectorIdentity(for: suggestion)
+                                .accessibilityHidden(true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(title)
+                                    .font(DS.Fonts.body.weight(.semibold))
+                                    .foregroundColor(DS.Colors.textPrimary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if !isConfirmed {
+                                    Text("Available for this page")
+                                        .font(DS.Fonts.micro)
+                                        .foregroundColor(DS.Colors.textSecondary)
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minHeight: 38)
+                        if isConfirmed {
+                            actionButton("Done", systemName: "checkmark", isPrimary: true) {
+                                suggestionMonitor.dismissConnectionConfirmation()
+                            }
+                            .focused($focusedDecision, equals: .done)
+                            .accessibilityFocused($voiceOverDecision, equals: .done)
+                            .accessibilityHint(title)
+                        } else {
+                            connectionActions(for: suggestion, state: state)
+                        }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    HStack(spacing: 8) {
-                        actionButton("No", systemName: "xmark", isPrimary: false) {
-                            suggestionMonitor.declinePermanently(suggestion)
-                        }
-                        actionButton("Not now", systemName: "clock", isPrimary: false) {
-                            suggestionMonitor.snooze(suggestion)
-                        }
-                        actionButton("Connect", systemName: "link", isPrimary: true) {
-                            connect(suggestion)
-                        }
+                    if !isConfirmed {
+                        connectionDetails(for: suggestion, state: state)
                     }
                 }
-                .frame(height: 38)
-
-                HStack(spacing: 6) {
-                    Text("Use HeyMate to")
-                        .font(DS.Fonts.sectionLabel)
-                        .foregroundColor(DS.Colors.textTertiary)
-
-                    ForEach(suggestion.capabilities, id: \.self) { capability in
-                        capabilityChip(capability)
-                    }
-                    Spacer(minLength: 0)
+                .padding(.top, occludedTopInset + 4)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 10)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(isConfirmed ? title : "Connect \(suggestion.toolkitName) to HeyMate")
+                .accessibilityAction(named: Text("Focus connection choices")) {
+                    companionManager.focusConnectionSuggestion()
                 }
-                .frame(height: 22)
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 10)
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Connect \(suggestion.toolkitName) to HeyMate")
         }
+    }
+
+    @ViewBuilder
+    private func connectionActions(for suggestion: ContextualConnectorSuggestion, state: ComposioConnectionState) -> some View {
+        if state == .connecting {
+            if connections.canStopWaitingForSignIn(suggestion.toolkitSlug) {
+                actionButton("Stop waiting", systemName: "xmark", isPrimary: false) {
+                    restoresSignInFocus = focusedDecision == .stopWaiting
+                    restoresVoiceOverSignInFocus = voiceOverDecision == .stopWaiting
+                    suggestionMonitor.stopWaiting(for: suggestion, using: connections)
+                }
+                .focused($focusedDecision, equals: .stopWaiting)
+                .accessibilityFocused($voiceOverDecision, equals: .stopWaiting)
+                .accessibilityHint(signInStage?.message ?? ComposioSignInStage.preparing.message)
+            }
+        } else {
+            let primaryTitle = state == .notConnected ? "Connect" : "Retry"
+            HStack(spacing: 8) {
+                actionButton("No", systemName: "xmark", isPrimary: false) {
+                    suggestionMonitor.declinePermanently(suggestion)
+                }
+                .focused($focusedDecision, equals: .decline)
+                .accessibilityFocused($voiceOverDecision, equals: .decline)
+                .accessibilityHint("Stop suggesting this connection")
+                .help("Stop suggesting this connection")
+                actionButton("Not now", systemName: "clock", isPrimary: false) {
+                    suggestionMonitor.snooze(suggestion)
+                }
+                .focused($focusedDecision, equals: .snooze)
+                .accessibilityFocused($voiceOverDecision, equals: .snooze)
+                .accessibilityHint("Hide this suggestion for a day")
+                .help("Hide this suggestion for a day")
+                actionButton(primaryTitle, systemName: "link", isPrimary: true) {
+                    restoresSignInFocus = focusedDecision == .connect
+                    restoresVoiceOverSignInFocus = voiceOverDecision == .connect
+                    connect(suggestion)
+                }
+                .focused($focusedDecision, equals: .connect)
+                .accessibilityFocused($voiceOverDecision, equals: .connect)
+                .accessibilityHint(connectHint(for: state))
+                .help(connections.isConfigured ? "Open sign-in for \(suggestion.toolkitName)"
+                      : "Set up web integrations for \(suggestion.toolkitName)")
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+    }
+
+    @ViewBuilder
+    private func connectionDetails(for suggestion: ContextualConnectorSuggestion, state: ComposioConnectionState) -> some View {
+        switch state {
+        case .connecting:
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                    .accessibilityHidden(true)
+                Text(signInStage?.message ?? ComposioSignInStage.preparing.message)
+            }
+            .font(DS.Fonts.caption)
+            .foregroundColor(DS.Colors.textSecondary)
+            .frame(minHeight: 22)
+        case .needsAttention(let reason):
+            Label(reason, systemImage: "exclamationmark.circle")
+                .font(DS.Fonts.caption)
+                .foregroundColor(DS.Colors.textSecondary)
+                .lineLimit(2)
+                .help(reason)
+                .frame(minHeight: 22)
+        case .notConnected:
+            WrappingRowLayout {
+                ForEach(suggestion.capabilities, id: \.self) { capability in
+                    capabilityChip(capability)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Available after connecting")
+        case .connected:
+            EmptyView()
+        }
+    }
+
+    private func connectHint(for state: ComposioConnectionState) -> String {
+        if case .needsAttention(let reason) = state { return reason }
+        return connections.isConfigured ? String(localized: "Open sign-in") : String(localized: "Set up web integrations")
     }
 
     private func connectorIdentity(for suggestion: ContextualConnectorSuggestion) -> some View {
@@ -647,6 +812,7 @@ struct NotchConnectorSuggestionCard: View {
             HStack(spacing: 5) {
                 Image(systemName: systemName)
                     .font(DS.Glyph.micro)
+                    .accessibilityHidden(true)
                 Text(title)
             }
         }
@@ -655,14 +821,48 @@ struct NotchConnectorSuggestionCard: View {
 
     private func connect(_ suggestion: ContextualConnectorSuggestion) {
         guard connections.isConfigured else {
-            companionManager.openDesktopWindow(section: .settings)
+            companionManager.openContextualConnectorSetup(for: suggestion)
             return
         }
         Task {
-            await connections.connect(suggestion.toolkit)
-            if connections.state(for: suggestion.toolkitSlug).isConnected {
-                suggestionMonitor.declinePermanently(suggestion)
+            await suggestionMonitor.connect(suggestion, using: connections)
+        }
+    }
+}
+
+struct DraftRevisionReceipt: View {
+    @ObservedObject var companionManager: CompanionManager
+
+    var body: some View {
+        if let draft = companionManager.draftRevisionForChat {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    DSSectionLabel(title: "Revised draft")
+                    Spacer()
+                    Button("Copy draft") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(draft, forType: .string)
+                    }
+                    .dsCapsuleButtonStyle(.secondary)
+                    Button {
+                        companionManager.dismissDraftRevisionForChat()
+                    } label: {
+                        Image(systemName: "xmark").font(DS.Glyph.small).dsIconHitArea(24)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss revised draft")
+                }
+                ScrollView {
+                    Text(verbatim: draft)
+                        .font(DS.Fonts.caption)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 96)
+                .fixedSize(horizontal: false, vertical: true)
             }
+            .padding(10)
+            .background(DS.Colors.surface1, in: RoundedRectangle(cornerRadius: DS.CornerRadius.medium))
         }
     }
 }
@@ -781,17 +981,9 @@ struct HarnessFollowUpRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if !actions.isEmpty {
-                HStack(alignment: .center, spacing: 6) {
-                    ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
-                        Button(action) { onAction(action) }
-                            .buttonStyle(.plain)
-                            .font(DS.Fonts.caption)
-                            .foregroundColor(DS.Colors.textPrimary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(Capsule(style: .continuous).fill(DS.Colors.surface2))
-                            .pointerCursor()
-                    }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { actionButtons }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 6) { actionButtons }
                 }
             }
             ForEach(Array(artifactPaths.enumerated()), id: \.offset) { _, path in
@@ -803,6 +995,19 @@ struct HarnessFollowUpRow: View {
                 )
                 .frame(width: 160)
             }
+        }
+    }
+
+    private var actionButtons: some View {
+        ForEach(Array(actions.enumerated()), id: \.offset) { _, action in
+            Button(action) { onAction(action) }
+                .buttonStyle(.plain)
+                .font(DS.Fonts.caption)
+                .foregroundColor(DS.Colors.textPrimary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule(style: .continuous).fill(DS.Colors.surface2))
+                .pointerCursor()
         }
     }
 }

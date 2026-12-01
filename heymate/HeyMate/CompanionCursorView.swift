@@ -50,6 +50,7 @@ struct CompanionCursorView: View {
     @State private var isDockFlightActive = false
     /// Pointer position (overlay-local) when the current flight began.
     @State private var pointerAtFlightStart: CGPoint = .zero
+    @State private var highlightedPointerPosition: CGPoint?
 
     @State private var welcomeText = ""
     @State private var showsWelcome = true
@@ -133,6 +134,17 @@ struct CompanionCursorView: View {
             )
                 .frame(width: screenFrame.width, height: screenFrame.height)
                 .allowsHitTesting(false)
+
+            if companionManager.isTalkPointerHighlighted, let highlightedPointerPosition {
+                let ring = Circle()
+                ring.fill(DS.Colors.warning.opacity(0.16))
+                    .overlay { ring.strokeBorder(DS.Colors.warning.opacity(0.9), lineWidth: 1.5) }
+                    .shadow(color: DS.Colors.warning.opacity(0.45), radius: 4)
+                    .frame(width: 30, height: 30)
+                    .position(highlightedPointerPosition)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
 
             if isPointerOnThisScreen && !companionManager.spatialDraftPoints.isEmpty {
                 SpatialDraftView(points: companionManager.spatialDraftPoints)
@@ -268,6 +280,9 @@ struct CompanionCursorView: View {
 
     private var pointingObservations: some View {
         overlayLayout
+        .onChange(of: companionManager.isTalkPointerHighlighted) { _, _ in
+            updatePointerHighlight(at: NSEvent.mouseLocation)
+        }
         .onChange(of: companionManager.pointingTarget) { _, target in
             guard let target else { return }
             // A drawing in progress hands off to pointing when it drains.
@@ -439,6 +454,7 @@ struct CompanionCursorView: View {
         let mouse = NSEvent.mouseLocation
         isPointerOnThisScreen = screenFrame.contains(mouse)
         position = Self.followPosition(for: mouse, in: screenFrame)
+        updatePointerHighlight(at: mouse)
         startTrackingPointer()
         installTypingMonitor()
 
@@ -504,6 +520,7 @@ struct CompanionCursorView: View {
         let onThisScreen = screenFrame.contains(mouse)
         // Writes only on change, so a still pointer costs no SwiftUI work.
         if onThisScreen != isPointerOnThisScreen { isPointerOnThisScreen = onThisScreen }
+        updatePointerHighlight(at: mouse)
 
         // Dock flights own the position until the phase settles.
         if companionManager.cursorDockPhase.isTransitioning { return }
@@ -918,6 +935,11 @@ struct CompanionCursorView: View {
     }
 
     // MARK: - Coordinates
+
+    private func updatePointerHighlight(at mouse: CGPoint) {
+        let position = companionManager.isTalkPointerHighlighted && screenFrame.contains(mouse) ? localPoint(mouse) : nil
+        if highlightedPointerPosition != position { highlightedPointerPosition = position }
+    }
 
     /// AppKit screen point (origin bottom-left) to this overlay's top-left space.
     private func localPoint(_ screenPoint: CGPoint) -> CGPoint {

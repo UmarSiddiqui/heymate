@@ -236,10 +236,10 @@ actor ParakeetEngine {
     }
 
     /// 16 kHz mono samples in, text out.
-    func transcribe(_ samples: [Float]) async throws -> String {
+    func transcribe(_ samples: [Float], language: Language? = nil) async throws -> String {
         let manager = try await loadIfNeeded()
         var decoderState = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-        let result = try await manager.transcribe(samples, decoderState: &decoderState)
+        let result = try await manager.transcribe(samples, decoderState: &decoderState, language: language)
         return result.text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 

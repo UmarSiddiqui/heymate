@@ -45,6 +45,7 @@ enum ComposioAuthError: LocalizedError {
     case malformedResponse(String)
     case transport(String)
     case connectionFailed(String)
+    case couldNotOpenSignInPage
     case timedOut(String)
 
     var errorDescription: String? {
@@ -61,6 +62,8 @@ enum ComposioAuthError: LocalizedError {
             return "Could not reach Composio: \(detail)"
         case .connectionFailed(let status):
             return "The sign-in did not complete (\(status)). Try connecting again."
+        case .couldNotOpenSignInPage:
+            return String(localized: "Couldn’t open the sign-in page. Try connecting again.")
         case .timedOut(let name):
             return "Still waiting for \(name) in your browser. Connect again once you have finished."
         }
@@ -76,7 +79,7 @@ struct ComposioConnectionRequest: Equatable, Sendable {
     let status: String
 }
 
-struct ComposioConnectedAccountSummary: Equatable, Sendable {
+struct ComposioConnectedAccountSummary: Codable, Equatable, Sendable {
     let connectedAccountID: String
     let toolkitSlug: String
     let displayName: String
@@ -220,7 +223,10 @@ struct ComposioAuthBroker: Sendable {
                   let identifier = item["id"] as? String,
                   let toolkit = item["toolkit"] as? [String: Any],
                   let slug = toolkit["slug"] as? String else { return nil }
-            let name = (toolkit["name"] as? String) ?? slug
+            let state = item["state"] as? [String: Any]
+            let identity = (state?["val"] as? [String: Any])?["displayName"] as? String
+            let name = identity.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+                ?? (toolkit["name"] as? String) ?? slug
             return ComposioConnectedAccountSummary(
                 connectedAccountID: identifier,
                 toolkitSlug: slug,

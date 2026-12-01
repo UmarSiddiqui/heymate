@@ -653,7 +653,7 @@ nonisolated enum RemoteRedaction {
 }
 
 nonisolated enum RemoteInboxSource: Equatable, Sendable {
-    case proposal(title: String, whyNow: String)
+    case proposal(title: String, whyNow: String, requiresScheduleReview: Bool = false)
     case question(prompt: String, choices: [String])
     case routineFailed(summary: String)
     case signIn(site: String)
@@ -728,12 +728,13 @@ nonisolated enum RemotePayload {
                              choices: choices, actions: actions, atMac: atMac, createdAt: input.createdAt)
         }
         switch input.source {
-        case .proposal(let title, let whyNow):
+        case .proposal(let title, let whyNow, let requiresScheduleReview):
             let safeTitle = RemoteRedaction.line(title, limit: 80, excludedNames: excludedNames)
             let hidden = safeTitle == RemoteRedaction.privateNotice
             return entry("proposal", safeTitle,
                          hidden ? nil : RemoteRedaction.line(whyNow, limit: 240, excludedNames: excludedNames),
-                         actions: hidden ? [] : ["approve", "skip"], atMac: hidden)
+                         actions: hidden ? [] : (requiresScheduleReview ? ["skip"] : ["approve", "skip"]),
+                         atMac: hidden || requiresScheduleReview)
         case .question(let prompt, let choices):
             let safePrompt = RemoteRedaction.line(prompt, limit: 300, excludedNames: excludedNames)
             // A question you cannot read is not answered from the phone.

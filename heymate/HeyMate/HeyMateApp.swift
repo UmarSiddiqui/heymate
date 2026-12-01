@@ -15,15 +15,29 @@ struct HeyMateApp: App {
         Settings {
             AccountProtectedSettingsView(appDelegate: appDelegate)
         }
+        .commands {
+            CommandGroup(after: .toolbar) {
+                Button("Focus Drawing Follow-Ups") {
+                    appDelegate.companionManager.explainerWindowController.focusFollowUps()
+                }
+                .keyboardShortcut(.return, modifiers: [.command, .option])
+            }
+        }
         #if DEBUG
         .commands {
             CommandMenu("Developer") {
                 Button("Test Dictation Paste in 5 Seconds") {
                     Task { @MainActor in
                         try? await Task.sleep(for: .seconds(5))
+                        let text = "HeyMate insertion test."
                         let target = DictationInserter.captureTarget()
-                        let outcome = await DictationInserter.insertUsingShortcutTarget(
-                            "HeyMate insertion test.", target: target)
+                        let before = DictationInserter.focusedDraftField()
+                        RecentDraftRevision.invalidate()
+                        let outcome = await DictationInserter.insertUsingShortcutTarget(text, target: target)
+                        if CompanionManager.insertionLanded(outcome) {
+                            try? await Task.sleep(for: .milliseconds(250))
+                            RecentDraftRevision.record(text, replacing: before)
+                        }
                         HeyMateLog.log("Dictation paste probe: \(outcome)")
                     }
                 }
@@ -101,6 +115,7 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
             Task { await OnDeviceVoiceModelStore.shared.downloadAll() }
         }
         companionManager.start()
+        companionManager.phonePilot.attach(companionManager)
         let launchArguments = ProcessInfo.processInfo.arguments
         if launchArguments.contains("--detached-chat") {
             DesktopWindowPlacement.isAttached = false
@@ -153,6 +168,7 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         guard !isHostingUnitTests, servicesStarted else { return }
         companionManager.stop()
+        companionManager.phonePilot.stop()
         MateAgentServeBackend.shared.stop()
     }
 

@@ -112,6 +112,14 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     private var metalOverlay: DaVinciMetalOverlay?
     private var clearButton: NSButton?
     private var controlsPanel: NSPanel?
+    private var inspectionPanel: NSPanel?
+    private var inspectionPicker: NSPopUpButton?
+    private var inspectionTask: Task<Void, Never>?
+    private var askAboutInspectedPart: ((String) -> Void)?
+    private var followUpPanel: NSPanel?
+    private var followUpPreferenceObserver: NSObjectProtocol?
+    private var followUps: (messageID: UUID, actions: [ReplyFollowUps.Suggestion],
+                            select: (ReplyFollowUps.Suggestion) -> Void, dismiss: () -> Void, present: () -> Void)?
     private var interactionPanels: [NSPanel] = []
     /// Where the cards and figures are, in the overlay's top-left points: the mouse reaches the page only there.
     private var hitRects: [CGRect] = []
@@ -122,11 +130,13 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     /// A line points at something on the screen: where (AppKit global points), its name, and the screen.
     var onPoint: ((CGPoint, String?, CGRect) -> Void)?
     var onDropPointing: (() -> Void)?
+    var onReplayInterrupted: (() -> Void)?
+    private(set) var isReplayingChatDrawing = false
     /// A drawn button was pressed: its kind (open, copy, ask, handoff) and value.
     var onButton: ((String, Any?) -> Void)?
     /// A line's action is heard: its role (type, copy, open, handoff), text, and where on screen (AppKit global
     /// points, as HeyMate's computer use takes them).
-    var onAction: ((String, String, CGPoint?) -> Void)?
+    var onAction: ((String, String, CGPoint?, (() -> Bool)?, (() -> Bool)?) -> Void)?
     private var canvasSize: CGSize = .zero
     private let sounds = DrawingSoundPlayer()
     private var isLoaded = false
@@ -154,7 +164,20 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     /// The source window's frame when watching began. Some apps post moved or
     /// resized for no real change; those must not clear the annotations.
     private var sourceWindowElement: AXUIElement?
+    private var sourceApplicationElement: AXUIElement?
     private var sourceWindowAXFrame: CGRect?
+    private var screenMarkSource: String?
+    private var screenMarkIDs: Set<Int> = []
+    private var screenMarkAnchors: [Int: ScreenAnnotationAnchor] = [:]
+    private var screenCapture: ScreenSnapshot?
+    private var sourcePage: ScreenAnnotationAnchor.Capture?
+    private var captureNeedsRebase = false
+    private enum ScreenDragPhase {
+        case idle, waiting(CGPoint), dragging(CGPoint)
+    }
+    private var screenDragPhase: ScreenDragPhase = .idle
+    private var scrollRefreshTask: Task<Void, Never>?
+    private var latestScroll: (point: CGPoint?, time: ContinuousClock.Instant)?
     /// Display frames when the drawing opened.
     private var screenLayout: [CGRect] = []
 
@@ -190,6 +213,9 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     private var lastWindowCheck = Date.distantPast
 
     func bindCapture(_ capture: ScreenSnapshot?) {
+        stopTrackingScreenMarks()
+        screenCapture = capture
+        sourcePage = capture.flatMap { ScreenCapture.annotationCapture(for: $0, allowCompletedDrag: true) }
         captureContext = capture.map {
             ["id": $0.captureID.uuidString, "displayID": $0.displayID.map { NSNumber(value: $0) } ?? NSNull(),
              "frame": [$0.displayFrame.minX, $0.displayFrame.minY, $0.displayFrame.width, $0.displayFrame.height],
@@ -212,10 +238,17 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         if let capture, let frame = panel?.frame {
             run(Self.projectedScreenshotScript(capture, canvas: canvasSize, overlayFrame: frame))
         }
-        if let capture, !ScreenCapture.isCurrent(capture) {
-            captureContext["stale"] = true
-            captureContext["staleReason"] = "input after capture"
-            run("HeyMateCanvas.screenChanged()")
+        if let capture {
+            // A PDF page can keep moving after the last observed wheel event.
+            let needsRebase = !ScreenCapture.isCurrent(capture) || sourcePage?.pdfPageMoved() == true
+            if sourcePage?.matchesPage() == false || (needsRebase && annotationEvidence(allowCompletedDrag: true) == nil) {
+                screenChanged(reason: "source changed after capture", immediately: true)
+                return
+            }
+            let source = capture.captureID.uuidString
+            screenMarkSource = source
+            captureNeedsRebase = needsRebase
+            run("HeyMateCanvas.bindScreenMarks(\(Self.jsString(source)), \(captureNeedsRebase))")
         }
     }
 
@@ -224,8 +257,12 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
             CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
         }
         sourceWindowObserver = nil
+        sourceWindowElement = nil
+        sourceApplicationElement = nil
+        sourceWindowAXFrame = nil
         guard let app = NSWorkspace.shared.frontmostApplication, app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
         let element = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(element, 0.075)
         var focused: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &focused) == .success,
               let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return }
@@ -238,6 +275,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         guard result == .success, let observer else { return }
         let window = unsafeBitCast(focused, to: AXUIElement.self)
         sourceWindowElement = window
+        sourceApplicationElement = element
         sourceWindowAXFrame = Self.axFrame(of: window)
         for notification in [kAXMovedNotification, kAXResizedNotification] {
             AXObserverAddNotification(observer, window, notification as CFString, Unmanaged.passUnretained(self).toOpaque())
@@ -258,6 +296,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
                 self.dismiss()
             }
         })
+        guard !isReplayingChatDrawing else { return }
         screenChangeObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] notification in
@@ -266,24 +305,232 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
             Task { @MainActor [weak self] in self?.screenChanged(reason: "application activated: \(identifier ?? "unknown")") }
         })
         screenChangeObservers.append(NotificationCenter.default.addObserver(
-            forName: Notification.Name("HeyMateBrowserPageChanged"), object: nil, queue: .main
+            forName: BrowserBridge.pageChanged, object: nil, queue: .main
         ) { [weak self] _ in Task { @MainActor [weak self] in self?.screenChanged(reason: "browser page changed") } })
-        screenInputMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown]) { [weak self] event in
-            let reason = event.type == .scrollWheel ? "screen scrolled" : "screen clicked"
-            Task { @MainActor [weak self] in self?.screenChanged(reason: reason) }
+        screenChangeObservers.append(NotificationCenter.default.addObserver(
+            forName: BrowserBridge.pageScrolled, object: nil, queue: .main
+        ) { [weak self] notification in
+            let address = notification.object as? String
+            Task { @MainActor [weak self] in self?.browserScrolled(address: address) }
+        })
+        screenChangeObservers.append(NotificationCenter.default.addObserver(
+            forName: ScreenCapture.pageScrollKeyPressed, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.screenMarkSource != nil else { return }
+                self.screenScrolled(at: nil)
+            }
+        })
+        screenInputMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.scrollWheel, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            let point = event.cgEvent?.location
+            let type = event.type
+            Task { @MainActor [weak self] in
+                switch type {
+                case .scrollWheel: if let point { self?.screenScrolled(at: point) }
+                case .leftMouseDown: self?.screenMouseDown(at: point)
+                case .leftMouseDragged: self?.screenDragged()
+                case .leftMouseUp: self?.screenMouseUp()
+                default: break
+                }
+            }
         }
     }
 
-    private func screenChanged(reason: String = "screen changed") {
+    private func stopTrackingScreenMarks() {
+        scrollRefreshTask?.cancel()
+        scrollRefreshTask = nil
+        latestScroll = nil
+        screenMarkSource = nil
+        screenMarkIDs.removeAll()
+        screenMarkAnchors.removeAll()
+        screenCapture = nil
+        sourcePage = nil
+        captureNeedsRebase = false
+        screenDragPhase = .idle
+    }
+
+    private func annotationEvidence(allowCompletedDrag: Bool = false) -> ScreenAnnotationAnchor.Capture? {
+        guard let screenCapture, let evidence = ScreenCapture.annotationCapture(for: screenCapture, allowCompletedDrag: allowCompletedDrag),
+              evidence.matchesFocusedWindow(pid: NSWorkspace.shared.frontmostApplication?.processIdentifier) else { return nil }
+        return evidence
+    }
+
+    private func validatedScreenPoint(_ point: CGPoint) -> CGPoint? {
+        guard let panel, point.x.isFinite, point.y.isFinite, panel.frame.contains(point),
+              captureContext["stale"] as? Bool != true, latestScroll == nil else { return nil }
+        guard let screenCapture else { return captureContext.isEmpty ? point : nil }
+        guard sourcePage?.matchesPage() != false else { return nil }
+        if !captureNeedsRebase, ScreenCapture.isCurrent(screenCapture) { return point }
+        guard let translated = annotationEvidence()?.resolveAppKitPoint(point) else { return nil }
+        return panel.frame.contains(translated) ? translated : nil
+    }
+
+    private func browserScrolled(address: String?) {
+        guard screenMarkSource != nil, BrowserBridge.isBridgeBrowserFrontmost else { return }
+        if let address, !address.isEmpty, let original = sourcePage?.webDocument?.address {
+            guard sourcePage?.matchesPage() == true else {
+                screenChanged(reason: "source page changed", immediately: true)
+                return
+            }
+            guard original == address else { return }
+            screenScrolled(at: nil)
+        } else {
+            screenChanged(reason: "browser scroll could not be matched to the captured page", immediately: true)
+        }
+    }
+
+    private func screenScrolled(at point: CGPoint?) {
+        if let point, let frame = sourceWindowBounds ?? sourceWindowAXFrame, !frame.contains(point),
+           screenMarkAnchors.count == screenMarkIDs.count { return }
+        guard screenMarkSource != nil, screenChangeTask == nil,
+              !screenMarkIDs.isEmpty || annotationEvidence(allowCompletedDrag: true) != nil else {
+            screenChanged(reason: "screen scrolled", immediately: true)
+            return
+        }
+        onDropPointing?()
+        if !captureNeedsRebase {
+            captureNeedsRebase = true
+            run("HeyMateCanvas.screenScrolling()")
+        }
+        latestScroll = (point, .now)
+        guard scrollRefreshTask == nil else { return }
+        scrollRefreshTask = Task { [weak self] in
+            var firstRefresh = true
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(42))
+                guard let self, !Task.isCancelled, let scroll = self.latestScroll else { return }
+                self.updateScreenMarks(at: scroll.point, validateSource: firstRefresh)
+                firstRefresh = false
+                guard !Task.isCancelled else { return }
+                if scroll.time.duration(to: .now) >= .milliseconds(140) {
+                    self.latestScroll = nil
+                    self.updateScreenMarks(at: nil)
+                    self.scrollRefreshTask = nil
+                    return
+                }
+            }
+        }
+    }
+
+    private func screenMouseDown(at point: CGPoint?) {
+        guard let point, screenMarkSource != nil, screenChangeTask == nil,
+              (sourceWindowBounds ?? sourceWindowAXFrame)?.contains(point) == true,
+              screenMarkAnchors.values.contains(where: { $0.viewportFrames()?.contains(where: { $0.contains(point) }) == true }) else {
+            screenChanged(reason: "screen clicked")
+            return
+        }
+        // A press in the scroll viewport may start a pan after a pause.
+        // Keep existing marks while the gesture resolves and block stale pointers.
+        captureContext["stale"] = true
+        captureContext["staleReason"] = "screen clicked"
+        screenDragPhase = .waiting(point)
+    }
+
+    private func screenDragged() {
+        switch screenDragPhase {
+        case .idle: return
+        case .waiting(let origin), .dragging(let origin):
+            screenDragPhase = .dragging(origin)
+            screenScrolled(at: origin)
+        }
+    }
+
+    private func screenMouseUp() {
+        let phase = screenDragPhase
+        screenDragPhase = .idle
+        switch phase {
+        case .idle: return
+        case .waiting: screenChanged(reason: "screen clicked")
+        case .dragging(let origin): screenScrolled(at: origin)
+        }
+    }
+
+    private func updateScreenMarks(at point: CGPoint?, validateSource: Bool = true) {
+        guard let source = screenMarkSource, let panel, panel.frame.width > 0, panel.frame.height > 0 else { return }
+        // The app or browser may change documents without sending a bridge
+        // event. Verify at the start and end of the scroll burst, then use
+        // only the tracked element and viewport on intermediate frames.
+        if validateSource, sourcePage?.matchesFocusedWindow(pid: NSWorkspace.shared.frontmostApplication?.processIdentifier) == false {
+            screenChanged(reason: "source page changed", immediately: true)
+            return
+        }
+        let xScale = canvasSize.width / panel.frame.width
+        let yScale = canvasSize.height / panel.frame.height
+        var updates: [[String: Any]] = []
+        for id in Array(screenMarkIDs) {
+            guard var anchor = screenMarkAnchors[id] else {
+                updates.append(["id": id, "drop": true])
+                screenMarkIDs.remove(id)
+                screenMarkAnchors.removeValue(forKey: id)
+                continue
+            }
+            let frames = anchor.viewportFrames() ?? []
+            if let point, !frames.isEmpty, !frames.contains(where: { $0.contains(point) }) { continue }
+            let offset: CGPoint
+            let opacity: Double
+            switch anchor.position(in: ScreenAnnotationAnchor.clippedViewport(frames), allowsPartialVisibility: true) {
+            case let .visible(position, coverage):
+                offset = position
+                opacity = coverage
+            case .hidden:
+                offset = anchor.appliedOffset
+                opacity = 0
+            case .invalid where latestScroll != nil:
+                // Some accessibility trees report partially clipped geometry during scrolling.
+                offset = anchor.appliedOffset
+                opacity = 0
+            case .invalid:
+                updates.append(["id": id, "drop": true])
+                screenMarkIDs.remove(id)
+                screenMarkAnchors.removeValue(forKey: id)
+                continue
+            }
+            let dx = offset.x - anchor.appliedOffset.x
+            let dy = offset.y - anchor.appliedOffset.y
+            guard abs(dx) >= 0.5 || abs(dy) >= 0.5 || opacity != anchor.appliedOpacity else { continue }
+            updates.append(["id": id, "dx": dx * xScale, "dy": dy * yScale, "opacity": opacity])
+            anchor.appliedOffset = offset
+            anchor.appliedOpacity = opacity
+            screenMarkAnchors[id] = anchor
+        }
+        sendScreenMarkUpdates(updates, source: source)
+    }
+
+    private func sendScreenMarkUpdates(_ updates: [[String: Any]], source: String) {
+        if !updates.isEmpty, let data = try? JSONSerialization.data(withJSONObject: updates),
+           let json = String(data: data, encoding: .utf8) {
+            run("HeyMateCanvas.scrollScreenMarks(\(Self.jsString(source)), \(json))")
+        }
+    }
+
+    private func screenChanged(reason: String = "screen changed", immediately: Bool = false) {
+        screenDragPhase = .idle
+        let wasStale = captureContext["stale"] as? Bool == true
         captureContext["stale"] = true
         captureContext["staleReason"] = reason
+        if immediately {
+            // Drop on the first wheel event. Waiting for a quiet period leaves
+            // a marker pinned over the wrong content throughout momentum scroll.
+            if !wasStale || screenChangeTask != nil || screenMarkSource != nil {
+                screenChangeTask?.cancel()
+                screenChangeTask = nil
+                dropScreenPointing()
+            }
+            return
+        }
         screenChangeTask?.cancel()
         screenChangeTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(200))
-            guard !Task.isCancelled else { return }
-            self?.onDropPointing?()
-            self?.run("HeyMateCanvas.screenChanged()")
+            guard let self, !Task.isCancelled else { return }
+            self.screenChangeTask = nil
+            self.dropScreenPointing()
         }
+    }
+
+    private func dropScreenPointing() {
+        stopTrackingScreenMarks()
+        onDropPointing?()
+        run("HeyMateCanvas.screenChanged()")
     }
 
     var isShowing: Bool { panel != nil }
@@ -345,6 +592,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     }
 
     private func continueDrawing(screenshot: Data?) {
+        clearFollowUps()
         streamSpeaker?.cancel()
         streamSpeaker = nil
         closeTask?.cancel()
@@ -412,7 +660,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     }
 
     /// `canvas` is the screenshot the model saw, in pixels: its coordinates are the drawing's.
-    func show(program: String?, on screenFrame: CGRect, canvas: CGSize? = nil, screenshot: Data? = nil) {
+    func show(program: String?, on screenFrame: CGRect, canvas: CGSize? = nil, screenshot: Data? = nil, replay: Bool = false) {
         close()
         // ReferenceRenderer's native canvas runs as it does in its app (mate-draw-native.js over the engine and pieces,
         // handed over as text); mate-host.js paints 2D. Three.js supplies scene math and
@@ -420,6 +668,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         let scripts = ["three-r159.min", "mate-three", "mate-three-parts", "mate-metal-bridge", "mate-stage3d", "mate-host"].map(Self.resource)
         guard let native = Self.resource("mate-draw-native"), let engine = Self.resource("mate-draw-engine"),
               let pieces = Self.resource("mate-draw-pieces"), !scripts.contains(nil) else { return }
+        isReplayingChatDrawing = replay
 
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.addUserScript(WKUserScript(source: "globalThis.__heymateNativeMetal = true; globalThis.__heymateMetalSession = \(Self.jsString(UUID().uuidString));",
@@ -439,26 +688,30 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         let panel = NSPanel(contentRect: screenFrame, styleMask: [.borderless, .nonactivatingPanel],
                             backing: .buffered, defer: false)
         panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
+        panel.backgroundColor = replay ? .windowBackgroundColor : .clear
+        panel.hasShadow = replay
         panel.level = .floating
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = !replay
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let content = NSView(frame: CGRect(origin: .zero, size: screenFrame.size))
         content.wantsLayer = true
         webView.autoresizingMask = [.width, .height]
         content.addSubview(webView)
-        let clearButton = NSButton(title: "Clear", target: self, action: #selector(clearDrawing))
+        let clearTitle = replay ? "Close Replay" : "Clear drawings"
+        let clearButton = NSButton(title: replay ? clearTitle : "Clear", target: self, action: #selector(clearDrawing))
         clearButton.wantsLayer = true
-        clearButton.image = NSImage(systemSymbolName: "eraser", accessibilityDescription: nil)
+        clearButton.image = NSImage(systemSymbolName: replay ? "xmark" : "eraser", accessibilityDescription: nil)
         clearButton.imagePosition = .imageLeading
         clearButton.bezelStyle = .rounded
         clearButton.font = .systemFont(ofSize: 13, weight: .medium)
-        clearButton.toolTip = "Clear drawings"
-        clearButton.setAccessibilityLabel("Clear drawings")
+        clearButton.toolTip = clearTitle
+        clearButton.setAccessibilityLabel(clearTitle)
         clearButton.setAccessibilityIdentifier("drawing-clear")
-        clearButton.frame = CGRect(x: 0, y: 0, width: 88, height: 32)
-        let controls = NSPanel(contentRect: CGRect(x: screenFrame.midX - clearButton.frame.width / 2, y: screenFrame.maxY - 78, width: 88, height: 32),
+        let clearWidth: CGFloat = replay ? 110 : 88
+        clearButton.frame = CGRect(x: 0, y: 0, width: clearWidth, height: 32)
+        let controlsX = replay ? screenFrame.maxX - clearWidth : screenFrame.midX - clearWidth / 2
+        let controlsY = screenFrame.maxY - (replay ? 32 : 78)
+        let controls = NSPanel(contentRect: CGRect(x: controlsX, y: controlsY, width: clearWidth, height: 32),
                                styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         controls.isOpaque = false
         controls.backgroundColor = .clear
@@ -520,8 +773,179 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     func finish(keepingFor seconds: TimeInterval = 60) {
         run("HeyMateCanvas.finish()")
         keepFor = seconds
+        showFollowUpsIfReady()
         closeLater(after: seconds)
     }
+
+    func inspectSavedScene(onAsk: @escaping (String) -> Void) {
+        guard isReplayingChatDrawing else { return }
+        askAboutInspectedPart = onAsk
+        clearButton?.title = "Close"
+        clearButton?.setAccessibilityLabel("Close inspection")
+        // A finished stream releases buttons but still expects every visual beat.
+        // Advance those beats without narration to build the static scene.
+        run("""
+        MateStage3D.inspect();
+        for (let k = 0; k < \(streamLines.count); k++) {
+            HeyMateCanvas.line(k);
+            HeyMateCanvas.lineLength(k, 0.01);
+        }
+        HeyMateCanvas.finish();
+        """)
+        inspectionTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                try await waitUntilReady()
+                // Finished beats can still arrive over several animation frames.
+                for _ in 0..<24 {
+                    try await Task.sleep(for: .milliseconds(80))
+                    guard let webView, !Task.isCancelled else { return }
+                    let names = try await webView.evaluateJavaScript("MateStage3D.inspectionParts()") as? [String] ?? []
+                    try Task.checkCancellation()
+                    if !names.isEmpty { showInspectionParts(names) }
+                }
+            } catch { return }
+        }
+    }
+
+    private func showInspectionParts(_ names: [String]) {
+        guard let panel, let controlsPanel else { return }
+        let names = Array(names.filter { !$0.isEmpty && $0.count <= 120 }.prefix(80))
+        guard !names.isEmpty, names != inspectionPicker?.itemTitles else { return }
+        let picker = inspectionPicker ?? NSPopUpButton(frame: .zero, pullsDown: false)
+        let previous = picker.titleOfSelectedItem
+        picker.removeAllItems()
+        picker.addItems(withTitles: names)
+        if let previous, names.contains(previous) { picker.selectItem(withTitle: previous) }
+        if inspectionPanel != nil { return }
+
+        picker.setAccessibilityLabel("Named parts")
+        let ask = NSButton(title: "Ask about part", target: self, action: #selector(askSelectedPart))
+        ask.bezelStyle = .rounded
+        let width: CGFloat = 306
+        let origin = CGPoint(x: max(panel.frame.minX, controlsPanel.frame.maxX - width), y: controlsPanel.frame.minY - 34)
+        let bar = KeyableNotchPanel(contentRect: CGRect(origin: origin, size: CGSize(width: width, height: 32)),
+                                  styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let content = NSView(frame: CGRect(x: 0, y: 0, width: width, height: 32))
+        picker.frame = CGRect(x: 4, y: 3, width: 174, height: 26)
+        ask.frame = CGRect(x: 184, y: 3, width: 118, height: 26)
+        content.addSubview(picker)
+        content.addSubview(ask)
+        picker.nextKeyView = ask
+        ask.nextKeyView = picker
+        bar.initialFirstResponder = picker
+        bar.backgroundColor = .windowBackgroundColor
+        bar.level = .floating
+        bar.contentView = content
+        inspectionPicker = picker
+        inspectionPanel = bar
+        panel.addChildWindow(bar, ordered: .above)
+        bar.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func askSelectedPart() {
+        guard let part = inspectionPicker?.titleOfSelectedItem else { return }
+        askAboutInspectedPart?(part)
+    }
+
+    func stageFollowUps(_ actions: [ReplyFollowUps.Suggestion], messageID: UUID, owner: ObjectIdentifier,
+                        onSelect: @escaping (ReplyFollowUps.Suggestion) -> Void, onDismiss: @escaping () -> Void,
+                        onPresent: @escaping () -> Void) {
+        guard !isReplayingChatDrawing, streamOwner == owner, !actions.isEmpty, panel != nil else { return }
+        clearFollowUps()
+        followUps = (messageID, Array(actions.prefix(2)), onSelect, onDismiss, onPresent)
+        followUpPreferenceObserver = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification,
+            object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                if ReplyFollowUps.isEnabled { self?.showFollowUpsIfReady() }
+                else { self?.hideFollowUpPanel() }
+            }
+        }
+        showFollowUpsIfReady()
+    }
+
+    func clearFollowUps(for messageID: UUID? = nil) {
+        if let messageID, followUps?.messageID != messageID { return }
+        if let followUpPreferenceObserver {
+            NotificationCenter.default.removeObserver(followUpPreferenceObserver)
+            self.followUpPreferenceObserver = nil
+        }
+        hideFollowUpPanel()
+        followUps = nil
+    }
+
+    func focusFollowUps() {
+        guard ReplyFollowUps.isEnabled, let followUpPanel, followUpPanel.isVisible else {
+            NSSound.beep()
+            return
+        }
+        followUpPanel.makeKeyAndOrderFront(nil)
+        followUpPanel.makeFirstResponder(followUpPanel.initialFirstResponder)
+    }
+
+    private func hideFollowUpPanel() {
+        if let followUpPanel {
+            panel?.removeChildWindow(followUpPanel)
+            followUpPanel.orderOut(nil)
+            self.followUpPanel = nil
+        }
+    }
+
+    private func showFollowUpsIfReady() {
+        guard ReplyFollowUps.isEnabled, keepFor != nil, followUpPanel == nil,
+              let followUps, let panel, let controlsPanel else { return }
+
+        let dismissButton = NSButton(title: "", target: self, action: #selector(dismissFollowUpButtons))
+        dismissButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: "Dismiss follow-ups")
+        dismissButton.bezelStyle = .rounded
+        dismissButton.toolTip = "Dismiss suggestions for this reply"
+        dismissButton.setAccessibilityLabel("Dismiss follow-ups")
+        let buttons = followUps.actions.enumerated().map { index, suggestion in
+            let button = NSButton(title: suggestion.label, target: self, action: #selector(selectFollowUpButton(_:)))
+            button.tag = index
+            button.bezelStyle = .rounded
+            button.toolTip = suggestion.request
+            button.setAccessibilityIdentifier("drawing-follow-up-\(index)")
+            button.setAccessibilityLabel(suggestion.label)
+            button.setAccessibilityHelp(suggestion.kind == .task ? "Review this task before starting it" : suggestion.request)
+            (button.cell as? NSButtonCell)?.lineBreakMode = .byTruncatingTail
+            return button
+        }
+        let controls = NSStackView(views: buttons + [dismissButton])
+        controls.orientation = .horizontal
+        controls.alignment = .centerY
+        controls.spacing = 4
+        controls.edgeInsets = NSEdgeInsets(top: 4, left: 5, bottom: 4, right: 5)
+        for button in buttons { button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        let size = controls.fittingSize
+        let width = min(size.width, max(32, panel.frame.width - 16))
+        let frame = CGRect(x: panel.frame.midX - width / 2, y: controlsPanel.frame.minY - size.height - 3,
+                           width: width, height: size.height)
+        let actions = KeyableNotchPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        actions.title = "Drawing Follow-Ups"
+        actions.isOpaque = false
+        actions.backgroundColor = .clear
+        actions.hasShadow = true
+        actions.level = panel.level
+        actions.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        let keyboardControls = buttons + [dismissButton]
+        for (index, button) in keyboardControls.enumerated() {
+            button.nextKeyView = keyboardControls[(index + 1) % keyboardControls.count]
+        }
+        actions.contentView = controls
+        actions.initialFirstResponder = buttons.first
+        followUpPanel = actions
+        panel.addChildWindow(actions, ordered: .above)
+        actions.orderFrontRegardless()
+        followUps.present()
+    }
+
+    @objc private func selectFollowUpButton(_ sender: NSButton) {
+        guard ReplyFollowUps.isEnabled, let followUps, followUps.actions.indices.contains(sender.tag) else { return }
+        followUps.select(followUps.actions[sender.tag])
+    }
+
+    @objc private func dismissFollowUpButtons() { followUps?.dismiss() }
 
     private func closeLater(after seconds: TimeInterval) {
         closeTask?.cancel()
@@ -534,6 +958,20 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     }
 
     func close() {
+        clearFollowUps()
+        inspectionTask?.cancel()
+        inspectionTask = nil
+        askAboutInspectedPart = nil
+        inspectionPicker = nil
+        if let inspectionPanel {
+            panel?.removeChildWindow(inspectionPanel)
+            inspectionPanel.orderOut(nil)
+            self.inspectionPanel = nil
+        }
+        if isReplayingChatDrawing, streamSpeaker != nil { onReplayInterrupted?() }
+        onReplayInterrupted = nil
+        isReplayingChatDrawing = false
+        stopTrackingScreenMarks()
         heldTurn = nil
         for interaction in interactionPanels {
             panel?.removeChildWindow(interaction)
@@ -545,6 +983,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         }
         sourceWindowObserver = nil
         sourceWindowElement = nil
+        sourceApplicationElement = nil
         sourceWindowAXFrame = nil
         sourceWindowNumber = nil
         sourceWindowBounds = nil
@@ -599,9 +1038,11 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
             if current != sourceWindowBounds || windows.first?[kCGWindowIsOnscreen as String] as? Bool == false {
                 sourceWindowBounds = current
                 screenChanged(reason: "source window bounds or visibility changed")
+            } else if sourcePage?.matchesPage() == false {
+                screenChanged(reason: "source page changed", immediately: true)
             }
         }
-        panel.ignoresMouseEvents = true
+        panel.ignoresMouseEvents = !isReplayingChatDrawing
     }
 
     private func updateInteractionPanels() {
@@ -641,6 +1082,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
             interaction.orderFrontRegardless()
         }
         controlsPanel?.orderFrontRegardless()
+        followUpPanel?.orderFrontRegardless()
     }
 
     func dismiss() {
@@ -712,26 +1154,90 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
                 return CGRect(x: r[0], y: r[1], width: r[2], height: r[3])
             }
             updateInteractionPanels()
+        case "screenMarks":
+            guard let fields = payload as? [String: Any],
+                  let source = fields["source"] as? String, source == screenMarkSource,
+                  let rows = fields["marks"] as? [[String: Any]], let frame = panel?.frame,
+                  let primary = NSScreen.screens.first, canvasSize.width > 0, canvasSize.height > 0 else { break }
+            guard sourcePage?.matchesPage() != false else {
+                screenChanged(reason: "source page changed", immediately: true)
+                break
+            }
+            let xScale = frame.width / canvasSize.width
+            let yScale = frame.height / canvasSize.height
+            let previousIDs = screenMarkIDs
+            let visibleIDs = Set(rows.compactMap { $0["id"] as? Int })
+            screenMarkIDs = visibleIDs
+            screenMarkAnchors = screenMarkAnchors.filter { visibleIDs.contains($0.key) }
+            let evidence = captureNeedsRebase || sourcePage?.hasPDFPages == true ? annotationEvidence(allowCompletedDrag: true) : nil
+            var validatedMarks: [[String: Any]] = []
+            for row in rows.prefix(32) {
+                guard let id = row["id"] as? Int, !previousIDs.contains(id),
+                      let box = row["box"] as? [Double], box.count == 4, box.allSatisfy(\.isFinite),
+                      let anchor = row["anchor"] as? [Double], anchor.count == 2, anchor.allSatisfy(\.isFinite),
+                      let application = sourceApplicationElement, let window = sourceWindowElement else { continue }
+                let bounds = CGRect(x: frame.minX + box[0] * xScale,
+                                    y: primary.frame.maxY - frame.maxY + box[1] * yScale,
+                                    width: box[2] * xScale, height: box[3] * yScale)
+                let point = CGPoint(x: frame.minX + anchor[0] * xScale, y: primary.frame.maxY - frame.maxY + anchor[1] * yScale)
+                let pageAnchor = evidence?.pdfPageAnchor(at: point, markBounds: bounds)
+                if captureNeedsRebase {
+                    screenMarkAnchors[id] = pageAnchor ?? evidence?.anchor(at: point, markBounds: bounds)
+                    // The renderer keeps new marks hidden until this update.
+                    screenMarkAnchors[id]?.appliedOpacity = 0
+                } else if let anchor = pageAnchor ?? ScreenAnnotationAnchor.find(in: application, window: window, at: point, markBounds: bounds) {
+                    screenMarkAnchors[id] = anchor
+                    // Keep already attached marks visible when later additions are hidden for validation.
+                    validatedMarks.append(["id": id, "opacity": anchor.appliedOpacity])
+                }
+            }
+            sendScreenMarkUpdates(validatedMarks, source: source)
+            if captureNeedsRebase, latestScroll == nil { updateScreenMarks(at: nil) }
         case "pointAt":
+            guard !isReplayingChatDrawing else { break }
             guard let fields = payload as? [String: Any], let frame = panel?.frame,
                   let x = fields["x"] as? Double, let y = fields["y"] as? Double, canvasSize.width > 0 else { break }
             let point = CGPoint(x: frame.minX + x * frame.width / canvasSize.width,
                                 y: frame.maxY - y * frame.height / canvasSize.height)
-            onPoint?(point, fields["label"] as? String, frame)
+            let role = fields["role"] as? String
+            if let target = role == "build" ? point : validatedScreenPoint(point) {
+                onPoint?(target, fields["label"] as? String, frame)
+            }
         case "button":
+            guard !isReplayingChatDrawing else { break }
             guard let fields = payload as? [String: Any], let kind = fields["kind"] as? String else { break }
             onButton?(kind, fields["value"])
         case "action":
+            guard !isReplayingChatDrawing else { break }
             guard let fields = payload as? [String: Any], let role = fields["role"] as? String else { break }
             var point: CGPoint?
             if let x = fields["x"] as? Double, let y = fields["y"] as? Double, let frame = panel?.frame, canvasSize.width > 0 {
                 point = CGPoint(x: frame.minX + x * frame.width / canvasSize.width,
                                 y: frame.maxY - y * frame.height / canvasSize.height)
             }
-            onAction?(role, fields["text"] as? String ?? "", point)
+            let original = point
+            let resolved = role == "type" ? original.flatMap { validatedScreenPoint($0) } : original
+            var editable: ScreenAnnotationAnchor.EditableTarget?
+            let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if role == "type", let resolved, let pid, let primary = NSScreen.screens.first {
+                editable = .at(CGPoint(x: resolved.x, y: primary.frame.maxY - resolved.y), pid: pid)
+            }
+            let validate: (() -> Bool)? = if role == "type", let original, let resolved, editable != nil {
+                { [weak self] in
+                    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+                    guard let current = self?.validatedScreenPoint(original) else { return false }
+                    return hypot(current.x - resolved.x, current.y - resolved.y) <= 1
+                }
+            } else { nil }
+            let focused: (() -> Bool)? = editable.map { target in
+                { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && target.hasFocus() }
+            }
+            onAction?(role, fields["text"] as? String ?? "", role == "type" && editable == nil ? nil : resolved,
+                      validate, focused)
         case "sound":
-            if let description = payload as? [String: Any] { sounds.play(description) }
+            if askAboutInspectedPart == nil, let description = payload as? [String: Any] { sounds.play(description) }
         case "findPhoto":
+            guard !isReplayingChatDrawing else { break }
             guard let query = payload as? String else { break }
             Task { [weak self] in
                 let url = await ExplainerPhotoFinder.find(query)
@@ -739,7 +1245,12 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
                 self?.run("HeyMateCanvas.photoFound(\(Self.jsString(query)), \(url.map { Self.jsString($0.absoluteString) } ?? "null"))")
             }
         case "askPart":
-            if let part = payload as? String { onAskAboutPart?(part) }
+            guard let part = payload as? String else { break }
+            if askAboutInspectedPart != nil, inspectionPicker?.itemTitles.contains(part) == true {
+                inspectionPicker?.selectItem(withTitle: part)
+            } else if !isReplayingChatDrawing {
+                onAskAboutPart?(part)
+            }
         case "touched":
             // Someone is using it: it stays as long again as it would have after its last line.
             if let keepFor { closeLater(after: keepFor) }

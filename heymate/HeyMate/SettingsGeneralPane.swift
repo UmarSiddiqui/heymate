@@ -7,6 +7,7 @@
 //  sections now.
 //
 
+import AppKit
 import SwiftUI
 
 struct SettingsGeneralPane: View {
@@ -19,6 +20,7 @@ struct SettingsGeneralPane: View {
     @AppStorage(QuietPolicy.presentationModeKey) private var presentationMode = false
     @AppStorage(CompanionAppearancePreference.idleAnimationsKey) private var idleAnimations = true
     @AppStorage(CompanionAppearancePreference.floatingAgentsKey) private var floatingAgents = true
+    @AppStorage(ReplyFollowUps.preferenceKey) private var suggestReplyFollowUps = true
 
     var body: some View {
         SettingsPage(tab: .general, navigation: navigation) {
@@ -26,6 +28,10 @@ struct SettingsGeneralPane: View {
             presenceSection
             updatesSection
             helpSection
+        }
+        .onAppear { presencePreferences.refreshLoginItemStatus() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            presencePreferences.refreshLoginItemStatus()
         }
     }
 
@@ -44,6 +50,9 @@ struct SettingsGeneralPane: View {
             SettingsToggleRow("Idle character animation", isOn: $idleAnimations)
             SettingsDivider()
             SettingsToggleRow("Floating agent cards", isOn: $floatingAgents)
+            SettingsDivider()
+            SettingsToggleRow("Suggest follow-ups", isOn: $suggestReplyFollowUps)
+                .onChange(of: suggestReplyFollowUps) { _, _ in companionManager.resetReplyFollowUpPause() }
         }
     }
 
@@ -59,8 +68,12 @@ struct SettingsGeneralPane: View {
         SettingsSection("Startup & presence") {
             SettingsToggleRow(
                 SettingsItem.launchAtLogin.title,
+                subtitle: presencePreferences.loginItemSubtitle,
                 item: .launchAtLogin,
-                isOn: $presencePreferences.launchesAtLogin
+                isOn: Binding(
+                    get: { presencePreferences.launchesAtLogin },
+                    set: { presencePreferences.setLaunchesAtLogin($0) }
+                )
             )
             SettingsDivider()
             SettingsToggleRow(

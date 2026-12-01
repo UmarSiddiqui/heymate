@@ -1,0 +1,2084 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "All providers": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Todos los proveedores"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "كل المزوّدين" } }
+      }
+    },
+    "Refresh usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actualizar uso"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تحديث الاستخدام" } }
+      }
+    },
+    "Refresh %@ usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actualizar el uso de %@"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تحديث استخدام %@" } }
+      }
+    },
+    "Add or manage usage sources": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Añadir o gestionar fuentes de uso"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "إضافة مصادر الاستخدام أو إدارتها" } }
+      }
+    },
+    "Manage usage sources": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Gestionar fuentes de uso"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "إدارة مصادر الاستخدام" } }
+      }
+    },
+    "Open HeyMate agent work": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Abrir el trabajo de los agentes de HeyMate"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "فتح أعمال وكلاء HeyMate" } }
+      }
+    },
+    "Observed in coding tools. Select a provider ring for session details.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actividad detectada en herramientas de programación. Selecciona el anillo de un proveedor para ver los detalles de la sesión."}},
+        "ar": { "stringUnit": { "state": "translated", "value": "رُصد هذا النشاط في أدوات البرمجة. اختر حلقة أحد المزوّدين لعرض تفاصيل الجلسة." } }
+      }
+    },
+    "Enable a coding tool to see its usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Activa una herramienta de programación para ver su uso"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "فعّل أداة برمجة لعرض استخدامها" } }
+      }
+    },
+    "Provider did not report a reset time": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "El proveedor no indicó la hora del restablecimiento"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "لم يحدّد المزوّد موعد التجديد" } }
+      }
+    },
+    "Allow access…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Permitir acceso…"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "السماح بالوصول…" } }
+      }
+    },
+    "Stale reading": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Lectura desactualizada"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "القراءة قديمة" } }
+      }
+    },
+    "Reset time unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Hora de restablecimiento no disponible"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "موعد التجديد غير متاح" } }
+      }
+    },
+    "Available resets": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Restablecimientos disponibles"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "عمليات إعادة الضبط المتاحة" } }
+      }
+    },
+    "Reading…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Consultando…"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ جلب البيانات…" } }
+      }
+    },
+    "Unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No disponible"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "غير متاح" } }
+      }
+    },
+    "Reading usage…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Consultando el uso…"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ جلب بيانات الاستخدام…" } }
+      }
+    },
+    "Usage unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Datos de uso no disponibles"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "بيانات الاستخدام غير متاحة" } }
+      }
+    },
+    "Check Claude’s Usage settings": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Consulta los ajustes de uso de Claude"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "راجع إعدادات الاستخدام في Claude" } }
+      }
+    },
+    "Checking availability…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Comprobando disponibilidad…"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ التحقق من التوفّر…" } }
+      }
+    },
+    "Availability unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudo consultar la disponibilidad"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "بيانات التوفّر غير متاحة" } }
+      }
+    },
+    "Needs you": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Necesita tu atención"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "بانتظار تدخّلك" } }
+      }
+    },
+    "External · needs you": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actividad externa · Necesita tu atención"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "نشاط خارجي · بانتظار تدخّلك" } }
+      }
+    },
+    "External · complete": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actividad externa · Completada"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "نشاط خارجي · مكتمل" } }
+      }
+    },
+    "%lld active": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "En curso: %lld"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "نشطة: %lld" } }
+      }
+    },
+    "External · %lld active": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actividad externa · En curso: %lld"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "نشاط خارجي · جارٍ: %lld" } }
+      }
+    },
+    "Observed · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Actividad detectada · %@"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "نشاط مرصود · %@" } }
+      }
+    },
+    "Next expires %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Próximo vencimiento: %@"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "أقرب انتهاء صلاحية: %@" } }
+      }
+    },
+    "Show %@ usage and reset times": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Ver el uso de %@ y las horas de restablecimiento"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "عرض استخدام %@ ومواعيد التجديد" } }
+      }
+    },
+    "Connect %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Conectar %@"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "ربط %@" } }
+      }
+    },
+    "%lld more providers in Usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Más proveedores en Uso: %lld"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "مزوّدون آخرون في قسم الاستخدام: %lld" } }
+      }
+    },
+    "Close floating cards": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Cerrar tarjetas flotantes"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "إغلاق البطاقات العائمة" } }
+      }
+    },
+    "Reset passed · refresh needed": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Ya pasó la hora de restablecimiento · Actualiza el uso"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "انقضى موعد التجديد · حدّث البيانات" } }
+      }
+    },
+    "Resets in <1m": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se restablece en menos de 1 min"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "التجديد خلال أقل من دقيقة" } }
+      }
+    },
+    "Resets in %lldm": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se restablece en %lld min"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "التجديد بعد %lld د" } }
+      }
+    },
+    "Resets in %lldh": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se restablece en %lld h"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "التجديد بعد %lld س" } }
+      }
+    },
+    "Resets in %lldh %lldm": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se restablece en %lld h y %lld min"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "التجديد بعد %1$lld س و%2$lld د" } }
+      }
+    },
+    "Resets in %lldd": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se restablece en %lld d"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "التجديد بعد %lld يوم" } }
+      }
+    },
+    "Resets in %lldd %lldh": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se restablece en %lld d y %lld h"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "التجديد بعد %1$lld يوم و%2$lld س" } }
+      }
+    },
+    "%lldm": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%lld min"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "%lld د" } }
+      }
+    },
+    "%lld hours": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%lld h"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "%lld س" } }
+      }
+    },
+    "%lld days": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%lld d"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "%lld يوم" } }
+      }
+    },
+    "%@ used": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%@ consumido"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "%@ مستخدم" } }
+      }
+    },
+    "%@ left": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%@ restante"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "%@ متبقٍّ" } }
+      }
+    },
+    "Session": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Sesión"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "الجلسة" } }
+      }
+    },
+    "Weekly": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Semanal"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "أسبوعي" } }
+      }
+    },
+    "Monthly": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Mensual"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "شهري" } }
+      }
+    },
+    "5 hours": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "5 h"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "٥ ساعات" } }
+      }
+    },
+    "Sonnet weekly": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Sonnet semanal"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "Sonnet أسبوعي" } }
+      }
+    },
+    "Workspace credits": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Créditos del espacio de trabajo"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "رصيد مساحة العمل" } }
+      }
+    },
+    "Code review": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Revisión de código"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "مراجعة الشيفرة" } }
+      }
+    },
+    "Usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Uso"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "الاستخدام" } }
+      }
+    },
+    "Auto": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Automático"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تلقائي" } }
+      }
+    },
+    "Included": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Incluido"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "ضمن الخطة" } }
+      }
+    },
+    "Working": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "En curso"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "جارٍ العمل" } }
+      }
+    },
+    "Waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "En espera"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "قيد الانتظار" } }
+      }
+    },
+    "Completed": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Completado"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "مكتمل" } }
+      }
+    },
+    "Idle": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Inactivo"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "خامل" } }
+      }
+    },
+    "Complete": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Completado"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "مكتمل" } }
+      }
+    },
+    "Sign in to %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Inicia sesión en %@"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "سجّل الدخول إلى %@" } }
+      }
+    },
+    "Allow Keychain access to read usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Permite el acceso al llavero para consultar el uso"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "اسمح بالوصول إلى سلسلة المفاتيح لقراءة الاستخدام" } }
+      }
+    },
+    "Session expired — open %@ to renew": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "La sesión ha caducado. Abre %@ para renovarla"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "انتهت الجلسة. افتح %@ لتجديدها" } }
+      }
+    },
+    "Local history exceeds scan limits — reading unavailable": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "El historial local es demasiado grande para consultarlo"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "حجم السجل المحلي يتجاوز حدّ الفحص. تعذّرت قراءته" } }
+      }
+    },
+    "Rate limited — waiting to retry": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se alcanzó el límite de solicitudes. Se volverá a intentar más tarde"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تم بلوغ حدّ الطلبات. ستُعاد المحاولة لاحقًا" } }
+      }
+    },
+    "Say when it should run, like every weekday at 8, every Monday, or every 30 minutes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Indica cuándo quieres que se ejecute, por ejemplo, «de lunes a viernes a las 8», «cada lunes» o «cada 30 minutos»."}},
+        "ar": { "stringUnit": { "state": "translated", "value": "حدّد موعد التشغيل، مثل «من الاثنين إلى الجمعة عند ٨»، أو «كل اثنين»، أو «كل ٣٠ دقيقة»." } }
+      }
+    },
+    "Today": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Hoy"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "اليوم" } }
+      }
+    },
+    "No suggestions yet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Aún no hay sugerencias."}},
+        "ar": { "stringUnit": { "state": "translated", "value": "لا توجد اقتراحات بعد." } }
+      }
+    },
+    "Stack": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Volver a la pila"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "العودة إلى الرزمة" } }
+      }
+    },
+    "Retract suggestions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Guardar sugerencias en la pila"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "إعادة الاقتراحات إلى الرزمة" } }
+      }
+    },
+    "Show suggestions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar sugerencias"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "عرض الاقتراحات" } }
+      }
+    },
+    "Workspace cards": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Tarjetas del espacio de trabajo"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "بطاقات مساحة العمل" } }
+      }
+    },
+    "Mates": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Compañeros"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "الرفاق" } }
+      }
+    },
+    "AI usage": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Uso de IA"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "استخدام الذكاء الاصطناعي" } }
+      }
+    },
+    "Shows the proposed plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Muestra el plan propuesto"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "يعرض الخطة المقترحة" } }
+      }
+    },
+    "Close plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Cerrar plan"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "إغلاق الخطة" } }
+      }
+    },
+    "You’ll get": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Qué obtendrás"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "النتيجة المتوقعة" } }
+      }
+    },
+    "Why now": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Por qué ahora"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "لماذا الآن؟" } }
+      }
+    },
+    "Plan": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Plan"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "الخطة" } }
+      }
+    },
+    "Task instructions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Instrucciones de la tarea"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تعليمات المهمة" } }
+      }
+    },
+    "Approve": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Aprobar"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "موافقة" } }
+      }
+    },
+    "Adjust": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Ajustar"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تعديل" } }
+      }
+    },
+    "Dismiss": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Descartar"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تجاهل" } }
+      }
+    },
+    "Couldn’t update this suggestion.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudo actualizar esta sugerencia."}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تعذّر تحديث هذا الاقتراح." } }
+      }
+    },
+    "1 suggestion": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "1 sugerencia"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "اقتراح واحد" } }
+      }
+    },
+    "%lld suggestions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%lld sugerencias"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "الاقتراحات: %lld" } }
+      }
+    },
+    "Show all %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Ver las %lld sugerencias"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "عرض الكل (%lld)" } }
+      }
+    },
+    "%lld of %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%lld de %lld"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "%lld من %lld" } }
+      }
+    },
+    "%@ · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%1$@ · %2$@"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "%1$@ · %2$@" } }
+      }
+    },
+    "Results in %@’s chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Resultados en el chat de %@"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "ستظهر النتائج في محادثة %@" } }
+      }
+    },
+    "Task": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Tarea"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "المهمة" } }
+      }
+    },
+    "Cadence": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Frecuencia"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "معدل التكرار" } }
+      }
+    },
+    "Review changes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Revisar cambios"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "مراجعة التغييرات" } }
+      }
+    },
+    "Scheduled task": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Tarea programada"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "المهمة المجدولة" } }
+      }
+    },
+    "Schedule routine": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Programar rutina"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "جدولة المهمة" } }
+      }
+    },
+    "First run %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Primera ejecución: %@"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "التشغيل الأول: %@" } }
+      }
+    },
+    "The first run changed. Review it before scheduling.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "La primera ejecución ha cambiado. Revísala antes de programar la rutina."}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تغيّر موعد التشغيل الأول. راجعه قبل الجدولة." } }
+      }
+    },
+    "Couldn’t finish this decision. Check your routines before retrying.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No se pudo completar esta acción. Revisa tus rutinas antes de volver a intentarlo."}},
+        "ar": { "stringUnit": { "state": "translated", "value": "تعذّر إكمال هذا الإجراء. تحقّق من مهامك المجدولة قبل إعادة المحاولة." } }
+      }
+    },
+    "Enter a task of up to %lld characters.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Introduce una tarea de hasta %lld caracteres."}},
+        "ar": { "stringUnit": { "state": "translated", "value": "أدخل مهمة لا تتجاوز %lld حرفًا." } }
+      }
+    },
+    "Back": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Atrás"}},
+        "ar": { "stringUnit": { "state": "translated", "value": "رجوع" } }
+      }
+    },
+    "Skip tour": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Omitir recorrido"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تخطي الجولة"
+          }
+        }
+      }
+    },
+    "You can replay the tour from Settings › General": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Puedes volver a ver el recorrido en Ajustes › General"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكنك إعادة الجولة من الإعدادات ‹ عام"
+          }
+        }
+      }
+    },
+    "Set up": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Configura"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإعداد"
+          }
+        }
+      }
+    },
+    "Meet": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Conoce"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التعارف"
+          }
+        }
+      }
+    },
+    "Try it": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Prueba"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التجربة"
+          }
+        }
+      }
+    },
+    "%@, step %lld of %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%@, paso %lld de %lld"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@، الخطوة %lld من %lld"
+          }
+        }
+      }
+    },
+    "Continue": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Continuar"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "متابعة"
+          }
+        }
+      }
+    },
+    "Start using HeyMate": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Empezar a usar HeyMate"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ابدأ استخدام HeyMate"
+          }
+        }
+      }
+    },
+    "Let's go": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Vamos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لنبدأ"
+          }
+        }
+      }
+    },
+    "Do the step above, or Skip tour": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Completa el paso anterior o selecciona Omitir recorrido"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أكمل الخطوة أعلاه أو تخطَّ الجولة"
+          }
+        }
+      }
+    },
+    "A few permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Algunos permisos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "بعض الأذونات"
+          }
+        }
+      }
+    },
+    "One at a time. Each one says what it's for.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Te explicamos para qué sirve cada permiso antes de pedirlo."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سنعرض إذنًا واحدًا في كل مرة ونوضح الغرض منه."
+          }
+        }
+      }
+    },
+    "Hey %@! I'm your AI Mate.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "¡Hola, %@! Soy tu compañero de IA."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مرحبًا %@! أنا رفيقك بالذكاء الاصطناعي."
+          }
+        }
+      }
+    },
+    "Hey! I'm your AI Mate.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "¡Hola! Soy tu compañero de IA."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مرحبًا! أنا رفيقك بالذكاء الاصطناعي."
+          }
+        }
+      }
+    },
+    "This is the start of a great friendship. I live in your notch, ask me about anything on your screen, and I'll point at the answer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Este es el comienzo de una gran amistad. Vivo en la muesca de tu Mac. Pregúntame por algo en pantalla y te señalaré la respuesta."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هذه بداية صداقة جميلة. ستجدني في أعلى الشاشة. اسألني عن أي شيء تراه على شاشتك وسأشير إلى الإجابة."
+          }
+        }
+      }
+    },
+    "I only look at your screen when you ask. Screenshots are never stored.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solo veo tu pantalla cuando me lo pides. Las capturas nunca se guardan."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا أرى شاشتك إلا عندما تطلب مني ذلك. لا نحتفظ بلقطات الشاشة."
+          }
+        }
+      }
+    },
+    "Share usage analytics": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Compartir datos de uso"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مشاركة بيانات الاستخدام"
+          }
+        }
+      }
+    },
+    "I'd rather type. No voice.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Prefiero escribir, sin voz"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أفضّل الكتابة دون صوت."
+          }
+        }
+      }
+    },
+    "HeyMate stays quiet and you type. Change this in Settings › Voice › Advanced.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate permanece en silencio mientras escribes. Puedes cambiarlo en Ajustes › Voz › Avanzado."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يظل HeyMate صامتًا وتتواصل معه بالكتابة. يمكنك تغيير ذلك من الإعدادات ‹ الصوت ‹ متقدم."
+          }
+        }
+      }
+    },
+    "Pick my voice": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Elige mi voz"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختر صوتي"
+          }
+        }
+      }
+    },
+    "Getting me ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Preparándome"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ الإعداد"
+          }
+        }
+      }
+    },
+    "I listen and talk right on this Mac, so it works offline and nothing you say leaves it. It downloads once.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Escucho y hablo en este Mac. Funciono sin conexión y lo que dices se queda aquí. Solo hace falta una descarga."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أستمع وأتحدث على جهاز Mac هذا، لذا أعمل دون اتصال ولا يغادر كلامك الجهاز. يلزم التنزيل مرة واحدة."
+          }
+        }
+      }
+    },
+    "Voices unlock as soon as my voice is ready.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Las voces estarán disponibles en cuanto termine la preparación."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تتوفر الأصوات بعد اكتمال تجهيز الصوت."
+          }
+        }
+      }
+    },
+    "Shortcuts": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Atajos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الاختصارات"
+          }
+        }
+      }
+    },
+    "Permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Permisos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الأذونات"
+          }
+        }
+      }
+    },
+    "Talk": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Hablar"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التحدث"
+          }
+        }
+      }
+    },
+    "Chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Chat"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المحادثة"
+          }
+        }
+      }
+    },
+    "Dictate": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Dictar"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإملاء"
+          }
+        }
+      }
+    },
+    "Typed ask": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Preguntar por escrito"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سؤال مكتوب"
+          }
+        }
+      }
+    },
+    "Hands-free talk": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Hablar en manos libres"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التحدث دون استخدام اليدين"
+          }
+        }
+      }
+    },
+    "Restore default shortcuts": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Restaurar atajos predeterminados"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استعادة الاختصارات الافتراضية"
+          }
+        }
+      }
+    },
+    "Hold and ask about anything on your screen. Drag while holding to circle part of it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Mantén pulsadas las teclas y pregunta por algo en pantalla. Arrastra mientras las mantienes pulsadas para rodear una zona."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط مطولًا واسأل عن أي شيء على الشاشة. اسحب أثناء الضغط لتحديد جزء منها."
+          }
+        }
+      }
+    },
+    "Open notch chat. If a connection suggestion is showing, focus it first.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Abre el chat de la muesca. Si hay una sugerencia de conexión visible, le da el foco primero."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "افتح المحادثة أعلى الشاشة. إذا ظهر اقتراح للربط، انتقل إليه أولًا."
+          }
+        }
+      }
+    },
+    "Hold to type what you say into the field you're in.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Mantén pulsadas las teclas para dictar en el campo activo."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اضغط مطولًا لإدخال ما تقوله في الحقل الحالي."
+          }
+        }
+      }
+    },
+    "Hold to talk": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Mantén pulsado para hablar"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الضغط مطولًا للتحدث"
+          }
+        }
+      }
+    },
+    "Also used by %@. Pick a different key combination for one of these actions.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%@ también usa este atajo. Elige otra combinación para una de estas acciones."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُستخدم أيضًا في %@. اختر اختصارًا مختلفًا لأحد هذه الإجراءات."
+          }
+        }
+      }
+    },
+    "VoiceOver uses Control and Option. Choose another shortcut while VoiceOver is on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "VoiceOver usa Control y Opción. Elige otro atajo mientras VoiceOver esté activado."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم VoiceOver مفتاحَي التحكم والخيار. اختر اختصارًا آخر أثناء تشغيل VoiceOver."
+          }
+        }
+      }
+    },
+    "Double-tap": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Pulsar dos veces"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الضغط مرتين"
+          }
+        }
+      }
+    },
+    "Keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Teclas"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المفاتيح"
+          }
+        }
+      }
+    },
+    "Ends when you stop speaking.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Termina cuando dejas de hablar."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ينتهي عندما تتوقف عن الكلام."
+          }
+        }
+      }
+    },
+    "You're using the shipped shortcuts.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Estás usando los atajos predeterminados."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تستخدم الاختصارات الافتراضية."
+          }
+        }
+      }
+    },
+    "Back to the shipped keys, with double-taps off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Restaura las teclas predeterminadas y desactiva los atajos de doble pulsación."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استعد الاختصارات الافتراضية وأوقف الضغط مرتين."
+          }
+        }
+      }
+    },
+    "Restore shortcut defaults…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Restaurar atajos predeterminados…"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استعادة الإعدادات الافتراضية…"
+          }
+        }
+      }
+    },
+    "Restore the default shortcuts?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "¿Restaurar los atajos predeterminados?"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل تريد استعادة الاختصارات الافتراضية؟"
+          }
+        }
+      }
+    },
+    "Restore defaults": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Restaurar valores predeterminados"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "استعادة الإعدادات الافتراضية"
+          }
+        }
+      }
+    },
+    "Cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Cancelar"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إلغاء"
+          }
+        }
+      }
+    },
+    "Every hold-to-talk key goes back to the shipped combo, and both double-taps turn off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Los atajos que se mantienen pulsados recuperarán su combinación original y se desactivarán los dos atajos de doble pulsación."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ستُستعاد اختصارات الضغط المطوّل، وسيتوقف اختصارا الضغط مرتين."
+          }
+        }
+      }
+    },
+    "All permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Todos los permisos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "كل الأذونات"
+          }
+        }
+      }
+    },
+    "Also useful": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "También útiles"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أذونات إضافية"
+          }
+        }
+      }
+    },
+    "Everything is on": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Todo está activado"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جميع الأذونات مفعّلة"
+          }
+        }
+      }
+    },
+    "%lld of %lld on": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "%lld de %lld activados"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld من %lld مفعّلة"
+          }
+        }
+      }
+    },
+    "Allowing…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solicitando permisos…"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ طلب الإذن…"
+          }
+        }
+      }
+    },
+    "Allow all": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Permitir todo"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "السماح للكل"
+          }
+        }
+      }
+    },
+    "Asks for each one in turn. Some open System Settings so you can flip the switch.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solicita los permisos uno por uno. Algunos abren Ajustes del Sistema para que puedas activarlos."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يطلب كل إذن على حدة. لبعضها، ستُفتح إعدادات النظام لتفعيله."
+          }
+        }
+      }
+    },
+    "Turn on HeyMate under %@ in System Settings. This moves on by itself.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Activa HeyMate en %@ en Ajustes del Sistema. Continuaremos automáticamente."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فعّل HeyMate ضمن %@ في إعدادات النظام. ستنتقل الجولة تلقائيًا."
+          }
+        }
+      }
+    },
+    "Skip": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Omitir"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تخطي"
+          }
+        }
+      }
+    },
+    "On": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Activado"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مفعّل"
+          }
+        }
+      }
+    },
+    "Off": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Desactivado"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "غير مفعّل"
+          }
+        }
+      }
+    },
+    "Allow": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Permitir"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "سماح"
+          }
+        }
+      }
+    },
+    "Allow %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Permitir: %@"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "السماح بـ %@"
+          }
+        }
+      }
+    },
+    "Continue for now": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Continuar por ahora"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "المتابعة الآن"
+          }
+        }
+      }
+    },
+    "Step %lld of %lld": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Paso %lld de %lld"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الخطوة %lld من %lld"
+          }
+        }
+      }
+    },
+    "All steps done": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Todos los pasos completados"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اكتملت جميع الخطوات"
+          }
+        }
+      }
+    },
+    "See all": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Ver todos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عرض الكل"
+          }
+        }
+      }
+    },
+    "Show every permission in one list": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Mostrar todos los permisos en una lista"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "عرض جميع الأذونات في قائمة واحدة"
+          }
+        }
+      }
+    },
+    "Open Settings again": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Volver a abrir Ajustes"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "فتح الإعدادات مجددًا"
+          }
+        }
+      }
+    },
+    "Asking…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solicitando permiso…"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جارٍ طلب الإذن…"
+          }
+        }
+      }
+    },
+    "Not now": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Ahora no"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ليس الآن"
+          }
+        }
+      }
+    },
+    "Switched it on? macOS needs HeyMate to restart for this one. The tour picks up right here.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "¿Lo has activado? macOS necesita que reinicies HeyMate para aplicar este permiso. El recorrido se reanudará aquí."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل فعّلت الإذن؟ يحتاج macOS إلى إعادة تشغيل HeyMate لتطبيقه. ستُستأنف الجولة من هنا."
+          }
+        }
+      }
+    },
+    "Restart HeyMate": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Reiniciar HeyMate"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "إعادة تشغيل HeyMate"
+          }
+        }
+      }
+    },
+    "Already on and still waiting? That switch belongs to an older copy of HeyMate. Select HeyMate in the list, remove it with −, then drag this one in.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "¿Ya estaba activado? Ese permiso corresponde a una copia anterior. Selecciona HeyMate en la lista, quítalo con − y arrastra esta copia a la lista."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "هل الإذن مفعّل وما زلت تنتظر؟ قد يكون الإذن لنسخة أقدم من HeyMate. حدد HeyMate في القائمة وأزله بزر −، ثم اسحب النسخة الحالية إليها."
+          }
+        }
+      }
+    },
+    "You're all set": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Ya está todo listo"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "أصبحت جاهزًا"
+          }
+        }
+      }
+    },
+    "HeyMate can hear, see, and help.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate puede escucharte, ver tu pantalla y ayudarte."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن لـ HeyMate الآن الاستماع والرؤية ومساعدتك."
+          }
+        }
+      }
+    },
+    "You can turn the rest on later in Settings › Privacy & Data.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Puedes activar los demás permisos más tarde en Ajustes › Privacidad y datos."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكنك تفعيل بقية الأذونات لاحقًا من الإعدادات ‹ الخصوصية والبيانات."
+          }
+        }
+      }
+    },
+    "Why?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "¿Por qué?"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لماذا؟"
+          }
+        }
+      }
+    },
+    "Why HeyMate asks for these permissions": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Por qué HeyMate solicita estos permisos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لماذا يطلب HeyMate هذه الأذونات؟"
+          }
+        }
+      }
+    },
+    "Microphone": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Micrófono"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الميكروفون"
+          }
+        }
+      }
+    },
+    "Speech Recognition": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Reconocimiento de voz"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التعرّف على الكلام"
+          }
+        }
+      }
+    },
+    "Accessibility": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Accesibilidad"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تسهيلات الاستخدام"
+          }
+        }
+      }
+    },
+    "Screen Recording": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Grabación de pantalla"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تسجيل الشاشة"
+          }
+        }
+      }
+    },
+    "Notifications": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Notificaciones"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "الإشعارات"
+          }
+        }
+      }
+    },
+    "Calendar": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Calendario"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التقويم"
+          }
+        }
+      }
+    },
+    "Reminders": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Recordatorios"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التذكيرات"
+          }
+        }
+      }
+    },
+    "Contacts": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Contactos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "جهات الاتصال"
+          }
+        }
+      }
+    },
+    "HeyMate can hear you while you hold ⌃⌥": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate puede escucharte mientras mantienes pulsado ⌃⌥"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن لـ HeyMate سماعك أثناء الضغط على ⌃⌥"
+          }
+        }
+      }
+    },
+    "HeyMate can turn what you say into text": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate puede convertir tu voz en texto"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن لـ HeyMate تحويل كلامك إلى نص"
+          }
+        }
+      }
+    },
+    "HeyMate hears ⌃⌥ in every app and can click and type for you": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate detecta ⌃⌥ en todas las apps y puede hacer clic y escribir por ti"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستجيب HeyMate لاختصار ⌃⌥ في كل تطبيق، ويمكنه النقر والكتابة نيابةً عنك"
+          }
+        }
+      }
+    },
+    "HeyMate can see your screen when you ask": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate puede ver tu pantalla cuando se lo pides"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن لـ HeyMate رؤية شاشتك عندما تطلب منه ذلك"
+          }
+        }
+      }
+    },
+    "HeyMate can tell you when an agent finishes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate puede avisarte cuando un agente termina"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن لـ HeyMate إبلاغك عند انتهاء أحد الوكلاء"
+          }
+        }
+      }
+    },
+    "HeyMate can read and add calendar events": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate puede consultar y añadir eventos al calendario"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن لـ HeyMate قراءة أحداث التقويم وإضافتها"
+          }
+        }
+      }
+    },
+    "HeyMate can read and add reminders": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate puede consultar y añadir recordatorios"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن لـ HeyMate قراءة التذكيرات وإضافتها"
+          }
+        }
+      }
+    },
+    "HeyMate can look up people you mention": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate puede buscar a las personas que mencionas"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يمكن لـ HeyMate البحث عن الأشخاص الذين تذكرهم"
+          }
+        }
+      }
+    },
+    "Hears you while you hold ⌃⌥, so you can talk instead of type.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Te escucha mientras mantienes pulsado ⌃⌥, para que puedas hablar en vez de escribir."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتيح لك التحدث بدلًا من الكتابة أثناء الضغط على ⌃⌥."
+          }
+        }
+      }
+    },
+    "Turns what you say into text, so HeyMate can answer it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Convierte lo que dices en texto para que HeyMate pueda responderte."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحوّل كلامك إلى نص ليتمكن HeyMate من الرد."
+          }
+        }
+      }
+    },
+    "Hears ⌃⌥ and HeyMate's other shortcuts in every app, and points, clicks, and types when you ask it to.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Detecta ⌃⌥ y otros atajos de HeyMate en todas las apps. Puede señalar, hacer clic y escribir cuando se lo pides."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتيح استخدام ⌃⌥ واختصارات HeyMate الأخرى في جميع التطبيقات، والإشارة والنقر والكتابة عند الطلب."
+          }
+        }
+      }
+    },
+    "Sees your screen when you ask about something on it.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Ve tu pantalla cuando preguntas por algo que aparece en ella."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يتيح رؤية شاشتك عندما تسأل عن شيء عليها."
+          }
+        }
+      }
+    },
+    "Tells you when an agent finishes its job.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Te avisa cuando un agente termina su tarea."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يبلغك عند انتهاء الوكيل من عمله."
+          }
+        }
+      }
+    },
+    "Reads your events and adds new ones when you ask.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Consulta tus eventos y añade otros cuando se lo pides."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يقرأ أحداثك ويضيف أحداثًا جديدة عند طلبك."
+          }
+        }
+      }
+    },
+    "Reads your reminders and adds new ones when you ask.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Consulta tus recordatorios y añade otros cuando se lo pides."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يقرأ تذكيراتك ويضيف تذكيرات جديدة عند طلبك."
+          }
+        }
+      }
+    },
+    "Looks up people you mention by name.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Busca por nombre a las personas que mencionas."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يبحث عن الأشخاص الذين تذكرهم بالاسم."
+          }
+        }
+      }
+    },
+    "HeyMate can't hear you yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate aún no puede escucharte"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن لـ HeyMate سماعك بعد"
+          }
+        }
+      }
+    },
+    "HeyMate can't turn your voice into text yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate aún no puede convertir tu voz en texto"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن لـ HeyMate تحويل صوتك إلى نص بعد"
+          }
+        }
+      }
+    },
+    "Shortcuts like ⌃⌥ don't work yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Los atajos como ⌃⌥ aún no funcionan"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "اختصارات مثل ⌃⌥ لا تعمل بعد"
+          }
+        }
+      }
+    },
+    "HeyMate can't see your screen yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate aún no puede ver tu pantalla"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن لـ HeyMate رؤية شاشتك بعد"
+          }
+        }
+      }
+    },
+    "You won't hear when an agent finishes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "No recibirás avisos cuando termine un agente"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لن تتلقى إشعارًا عند انتهاء الوكيل"
+          }
+        }
+      }
+    },
+    "HeyMate can't see your calendar": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate no puede consultar tu calendario"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن لـ HeyMate الاطلاع على تقويمك"
+          }
+        }
+      }
+    },
+    "HeyMate can't see your reminders": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate no puede consultar tus recordatorios"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن لـ HeyMate الاطلاع على تذكيراتك"
+          }
+        }
+      }
+    },
+    "HeyMate can't look up your contacts": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "HeyMate no puede buscar entre tus contactos"}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "لا يمكن لـ HeyMate البحث في جهات اتصالك"
+          }
+        }
+      }
+    },
+    "Only while you hold the shortcut. Nothing is recorded or kept.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solo mientras mantienes pulsado el atajo. No se graba ni se guarda nada."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يعمل فقط أثناء الضغط على الاختصار. لا نسجل شيئًا ولا نحتفظ به."
+          }
+        }
+      }
+    },
+    "Used to turn your words into text, nothing else.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se usa únicamente para convertir tu voz en texto."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُستخدم لتحويل كلامك إلى نص فقط."
+          }
+        }
+      }
+    },
+    "Watches for HeyMate's shortcuts only, and acts only when you ask. You can stop it any time.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solo detecta los atajos de HeyMate y actúa si se lo pides. Puedes detenerlo en cualquier momento."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يراقب اختصارات HeyMate فقط ويتصرف عند طلبك. يمكنك إيقافه في أي وقت."
+          }
+        }
+      }
+    },
+    "Only when you press the shortcut. Screenshots are never stored.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solo cuando pulsas el atajo. Las capturas nunca se guardan."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُستخدم عند الضغط على الاختصار فقط. لا نحتفظ بلقطات الشاشة."
+          }
+        }
+      }
+    },
+    "Only for things you asked HeyMate to do.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solo para tareas que le has pedido a HeyMate."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُستخدم للأعمال التي طلبتها من HeyMate فقط."
+          }
+        }
+      }
+    },
+    "Read when you ask about your schedule. Never shared.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se consulta cuando preguntas por tu agenda. Nunca se comparte."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تُقرأ عند سؤالك عن جدولك ولا تُشارك."
+          }
+        }
+      }
+    },
+    "Read when you ask about your reminders. Never shared.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Se consultan cuando preguntas por tus recordatorios. Nunca se comparten."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "تُقرأ عند سؤالك عن تذكيراتك ولا تُشارك."
+          }
+        }
+      }
+    },
+    "Looked up when you mention someone. Never shared.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {"stringUnit": {"state": "translated", "value": "Solo se consultan si mencionas a alguien. Nunca se comparten."}},
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يُبحث فيها عندما تذكر شخصًا، ولا تُشارك."
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

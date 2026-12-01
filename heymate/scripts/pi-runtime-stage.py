@@ -10,6 +10,15 @@ import subprocess
 import tempfile
 
 
+def pinned_pi_version():
+    package = pathlib.Path(__file__).resolve().parents[1] / 'agent-runtime/package.json'
+    dependencies = json.loads(package.read_text())['dependencies']
+    version = dependencies['@earendil-works/pi-coding-agent']
+    if version != dependencies['@earendil-works/pi-ai']:
+        raise ValueError('Pi coding agent and Pi AI must use the same version.')
+    return version
+
+
 def verify_node_dependencies(binary):
     """The payload copies Node alone, so only macOS libraries may be linked."""
     output = subprocess.check_output(['/usr/bin/otool', '-L', str(binary)], text=True)
@@ -47,7 +56,7 @@ def verify(root, expected_arch=None, pristine=False):
         return manifest
     if expected_arch and manifest['architecture'] != expected_arch:
         raise ValueError('Runtime architecture mismatch.')
-    if manifest.get('piVersion') != '1.4.0' or manifest.get('executablePath') != 'bin/heymate-agent':
+    if manifest.get('piVersion') != pinned_pi_version() or manifest.get('executablePath') != 'bin/heymate-agent':
         raise ValueError('Unsupported harness manifest.')
     for relative, digest in manifest['files'].items():
         if hashlib.sha256(child(root, relative).read_bytes()).hexdigest() != digest:

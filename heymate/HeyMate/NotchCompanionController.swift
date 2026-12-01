@@ -72,6 +72,12 @@ final class NotchCompanionController {
 
     private var pillPanel: NSPanel?
     private var expandedPanel: NSPanel?
+    private var floatingHomePanels: [NSPanel] = []
+    private var floatingHomeBackdrop: OverlayWindow?
+    private let floatingHomeAnimator = NotchFrameAnimator()
+    private var isFloatingWorkspace = false
+    private var showsUsageDetail = false
+    private var showsTodayDetail = false
 
     /// Menu-bar home for displays with no notch when the user picks menu-bar
     /// placement instead of a fake notch.
@@ -92,6 +98,7 @@ final class NotchCompanionController {
     private let pillModel = NotchPillModel()
     private var compactStatus = NotchCompactStatus()
     private var compactStatusExpiryTask: Task<Void, Never>?
+    private var todayCountExpiryTask: Task<Void, Never>?
     private var compactStatusExpiry: Date?
 
     /// SwiftUI owns silhouette/rim/content staging while AppKit owns the
@@ -115,6 +122,7 @@ final class NotchCompanionController {
 
     /// True while the expanded card is on screen (the tab is ordered out).
     private var isExpanded = false
+    private var hasDeferredConnectionSuggestion = false
 
     /// Pinned cards ignore the mouse-exit grace timer and stay open until
     /// explicitly closed (a second tab click or the card's close button).
@@ -205,13 +213,23 @@ final class NotchCompanionController {
         NotchUsageStore.shared.objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.pillModel.hasUsage = !NotchUsageStore.shared.idleProviders.isEmpty
-                self?.pillModel.usageProviderCount = NotchUsageStore.shared.idleProviders.count
-                self?.syncPillFrameToModel()
+                guard let self else { return }
+                pillModel.hasUsage = !NotchUsageStore.shared.idleProviders.isEmpty
+                pillModel.usageProviderCount = NotchUsageStore.shared.idleProviders.count
+                let reducedMotion = prefersReducedMotion
+                if pillModel.reducesMotion != reducedMotion { pillModel.reducesMotion = reducedMotion }
+                syncPillFrameToModel()
             }.store(in: &cancellables)
         pillModel.hasUsage = !NotchUsageStore.shared.idleProviders.isEmpty
         pillModel.usageProviderCount = NotchUsageStore.shared.idleProviders.count
         syncPillFrameToModel()
+
+        Publishers.CombineLatest(MateInboxStore.shared.$items, companionManager.$mates)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] items, mates in
+                self?.updateTodayCount(items: items, mates: mates)
+            }
+            .store(in: &cancellables)
 
         placementObserver = AppPresencePreferences.shared.$noNotchPlacement
             .dropFirst()
@@ -233,8 +251,9 @@ final class NotchCompanionController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.collapseAndUnpin(animated: false)
+            Task { @MainActor [weak self] in
+                guard let self, screenParametersObserver != nil else { return }
+                collapseAndUnpin(animated: false)
             }
         }
 
@@ -243,8 +262,9 @@ final class NotchCompanionController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.collapseAndUnpin()
+            Task { @MainActor [weak self] in
+                guard let self, dismissCardObserver != nil else { return }
+                collapseAndUnpin()
             }
         }
 
@@ -253,8 +273,9 @@ final class NotchCompanionController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.setPrivacyDragChrome(active: true)
+            Task { @MainActor [weak self] in
+                guard let self, privacyDragBeginObserver != nil else { return }
+                setPrivacyDragChrome(active: true)
             }
         }
 
@@ -263,8 +284,9 @@ final class NotchCompanionController {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                self?.setPrivacyDragChrome(active: false)
+            Task { @MainActor [weak self] in
+                guard let self, privacyDragEndObserver != nil else { return }
+                setPrivacyDragChrome(active: false)
             }
         }
     }
@@ -274,6 +296,16 @@ final class NotchCompanionController {
     /// the old menu-bar panel.
     func expandPinned() {
         presentSurface(.fullCard, pinned: true)
+    }
+
+    /// Let a deliberate shortcut enter a passive prompt without activating HeyMate.
+    func focusPassiveConnectionSuggestion() -> Bool {
+        guard isExpanded, presentedSurface == .connectorSuggestion,
+              let expandedPanel, expandedPanel.isVisible, !expandedPanel.isKeyWindow else { return false }
+        expandedPanel.makeKey()
+        guard expandedPanel.isKeyWindow else { return false }
+        surfaceTransitionModel.requestConnectionKeyboardFocus()
+        return true
     }
 
     /// Press ctrl+command: open compact chat (or collapse it if that's
@@ -289,11 +321,29 @@ final class NotchCompanionController {
         }
     }
 
+    private func updateTodayCount(items: [MateInboxItem], mates: [Mate]) {
+        let proposals = MateInboxItem.todayProposals(in: items, for: Set(mates.filter { !$0.archived }.map(\.id)))
+        if pillModel.todaySuggestionCount != proposals.count {
+            pillModel.todaySuggestionCount = proposals.count
+            syncPillFrameToModel()
+        }
+        todayCountExpiryTask?.cancel()
+        todayCountExpiryTask = nil
+        guard let expiry = proposals.compactMap({ $0.proposal?.expiresAt }).min() else { return }
+        todayCountExpiryTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self, let companionManager else { return }
+            updateTodayCount(items: MateInboxStore.shared.items, mates: companionManager.mates)
+        }
+    }
+
     func stop() {
         // Full teardown — unlike `collapseAndUnpin` (which brings the tab
         // back), dismissing here orders out every surface before the panel
         // references are dropped.
         cancellables.removeAll()
+        todayCountExpiryTask?.cancel()
+        todayCountExpiryTask = nil
         compactStatusExpiryTask?.cancel()
         compactStatusExpiryTask = nil
         compactStatusExpiry = nil
@@ -356,8 +406,7 @@ final class NotchCompanionController {
         companionManager.computerUseCoordinator.$pendingRequest
             .receive(on: DispatchQueue.main)
             .sink { [weak self] pendingRequest in
-                guard pendingRequest != nil else { return }
-                self?.expandPinned()
+                self?.handleApprovalChanged(isPending: pendingRequest != nil)
             }
             .store(in: &cancellables)
 
@@ -367,8 +416,7 @@ final class NotchCompanionController {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] pendingRequest in
-                guard pendingRequest != nil else { return }
-                self?.expandPinned()
+                self?.handleApprovalChanged(isPending: pendingRequest != nil)
             }
             .store(in: &cancellables)
 
@@ -381,11 +429,25 @@ final class NotchCompanionController {
             }
             .store(in: &cancellables)
 
-        companionManager.contextualConnectorSuggestionMonitor.$suggestion
-            .removeDuplicates()
+        let connectorSuggestion = companionManager.contextualConnectorSuggestionMonitor
+        // Browser sign-in may have closed the card while leaving its proposal in place.
+        Publishers.Merge(
+            connectorSuggestion.$suggestion.removeDuplicates(),
+            connectorSuggestion.$connectionConfirmation.removeDuplicates().filter { $0 != nil }
+        )
             .receive(on: DispatchQueue.main)
             .sink { [weak self] suggestion in
                 self?.handleConnectorSuggestionChange(suggestion)
+            }
+            .store(in: &cancellables)
+
+        companionManager.notchFileShelf.$lastDrop
+            .dropFirst()
+            .compactMap { $0 }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self, !isExpanded || presentedSurface != .fullCard else { return }
+                presentSurface(.fullCard, pinned: true, takesKey: false)
             }
             .store(in: &cancellables)
 
@@ -440,7 +502,7 @@ final class NotchCompanionController {
 
     /// The reply hangs from the notch while it is spoken: opens with the
     /// first words, grows with the text, folds away when the caption clears.
-    private func syncCaption() {
+    func syncCaption() {
         guard let companionManager else { return }
         guard !companionManager.cursorCaptionText.isEmpty else {
             isCaptionDismissed = false
@@ -451,6 +513,12 @@ final class NotchCompanionController {
             return
         }
         guard Self.isEnabled, !isCaptionDismissed, !isTransitioning else { return }
+        if !companionManager.isHeyMateTalkTurn, companionManager.isDetachedChatTranscriptVisible {
+            if isExpanded, presentedSurface == .caption {
+                collapseAndUnpin(dismissCaption: false)
+            }
+            return
+        }
         if isExpanded {
             if presentedSurface == .caption { fitCaptionToText() }
             return
@@ -579,6 +647,11 @@ final class NotchCompanionController {
             // Defensive: every normal path collapses before re-placing, but
             // if the card is somehow still flagged open, re-place it at the
             // fresh geometry rather than flashing the tab.
+            if isFloatingWorkspace {
+                layoutFloatingHome(on: targetScreen)
+                pillPanel.orderFrontRegardless()
+                return
+            }
             if let companionManager, let cardFrame = frame(for: presentedSurface, screen: targetScreen) {
                 if expandedPanel == nil {
                     expandedPanel = makeExpandedPanel()
@@ -684,18 +757,27 @@ final class NotchCompanionController {
     private func startFollowingCursorDisplay() {
         guard cursorDisplayMonitor == nil else { return }
         cursorDisplayMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.followCursorDisplayIfNeeded() }
+            Task { @MainActor [weak self] in
+                guard let self, cursorDisplayMonitor != nil else { return }
+                followCursorDisplayIfNeeded()
+            }
         }
     }
 
     private func followCursorDisplayIfNeeded() {
-        guard NSScreen.screens.count > 1, !isExpanded, !isTransitioning,
-              let screen = Self.screenUnderCursor(), let displayID = Self.displayID(of: screen),
-              displayID != followedDisplayID else { return }
-        followedDisplayID = displayID
-        // A display that cannot host the notch keeps it where it was.
-        guard notchHousing(for: screen) != nil else { return }
+        guard !isExpanded, !isTransitioning, rememberCursorDisplay() else { return }
         showIfPossible()
+    }
+
+    @discardableResult
+    private func rememberCursorDisplay() -> Bool {
+        // Keep the last eligible display when the pointer crosses one that
+        // cannot host the pill.
+        guard NSScreen.screens.count > 1, let screen = Self.screenUnderCursor(),
+              let displayID = Self.displayID(of: screen), displayID != followedDisplayID,
+              notchHousing(for: screen) != nil else { return false }
+        followedDisplayID = displayID
+        return true
     }
 
     private static func screenUnderCursor() -> NSScreen? {
@@ -759,10 +841,12 @@ final class NotchCompanionController {
            ) {
             return NotchLayoutMath.outlinePaddedFrame(
                 hardware: pixelAlign(NotchLayoutMath.compactSurfaceFrame(
-                    hardware: hardwareFrame, showsStatus: pillModel.showsStatusText,
+                    hardware: NotchLayoutMath.shelfDropFrame(below: hardwareFrame),
+                    showsStatus: pillModel.showsStatusText,
                     usageProviderCount: pillModel.showsStatusText ? 0 : pillModel.usageProviderCount,
                     voiceOnly: pillModel.voiceState != .idle,
-                    speaking: pillModel.voiceState == .responding
+                    speaking: pillModel.voiceState == .responding,
+                    hasTodaySuggestions: pillModel.todaySuggestionCount > 0
                 ), on: screen),
                 isOutlineEnabled: outlineEnabled
             )
@@ -774,7 +858,8 @@ final class NotchCompanionController {
                     showsStatus: pillModel.showsStatusText,
                     usageProviderCount: pillModel.showsStatusText ? 0 : pillModel.usageProviderCount,
                     voiceOnly: pillModel.voiceState != .idle,
-                    speaking: pillModel.voiceState == .responding
+                    speaking: pillModel.voiceState == .responding,
+                    hasTodaySuggestions: pillModel.todaySuggestionCount > 0
                 ),
                 on: screen
             ),
@@ -985,7 +1070,7 @@ final class NotchCompanionController {
     }
 
     private func makePillPanel() -> NSPanel {
-        let panel = NSPanel(
+        let panel = NotchFileDropPanel(
             contentRect: .zero,
             styleMask: [.borderless, .nonactivatingPanel, .utilityWindow],
             backing: .buffered,
@@ -1014,6 +1099,16 @@ final class NotchCompanionController {
         panel.ignoresMouseEvents = false
         panel.isMovable = false
         panel.worksWhenModal = true
+        panel.onDropFiles = { [weak self] urls in
+            guard let companionManager = self?.companionManager, companionManager.hasCompletedOnboarding else { return false }
+            return companionManager.notchFileShelf.receive(urls)
+        }
+        panel.onFileDragHover = { [weak self] targeted in
+            guard let self, pillModel.isFileDragTargeted != targeted else { return }
+            if targeted { cancelPendingHoverExpand() }
+            pillModel.isFileDragTargeted = targeted
+        }
+        panel.registerForDraggedTypes([.fileURL])
         AppPresencePreferences.shared.registerAmbientWindow(panel)
         return panel
     }
@@ -1076,7 +1171,7 @@ final class NotchCompanionController {
         hostingView.setAccessibilityElement(true)
         hostingView.setAccessibilityRole(.button)
         hostingView.setAccessibilityLabel("HeyMate notch")
-        hostingView.setAccessibilityHelp("Opens HeyMate")
+        hostingView.setAccessibilityHelp("Opens HeyMate. Drop files below the camera to add them to the shelf.")
         return hostingView
     }
 
@@ -1131,6 +1226,206 @@ final class NotchCompanionController {
         )
     }
 
+    private func presentFloatingHome(on screen: NSScreen, companionManager: CompanionManager, takesKey: Bool) {
+        showFloatingBackdrop(on: screen)
+        let panel = expandedPanel ?? makeExpandedPanel()
+        expandedPanel = panel
+        let frames = workspaceFrames(on: screen)
+        let columns = !frames.isEmpty
+        if columns {
+            // Choose the reveal edge before hover changes the window width.
+            let expanded = NotchHomeCard.showingTodayPlan(in: frames, screen: screen.visibleFrame)
+            let plansBesideGallery = expanded[1].width > frames[1].width
+            floatingHomePanels = [NotchHomeCard.mates, .today].map { card in
+                let tile = makeExpandedPanel()
+                installFloatingCard(card, in: tile, companionManager: companionManager, plansBesideGallery: plansBesideGallery)
+                return tile
+            }
+        }
+        installFloatingCard(columns ? .usage : .combined, in: panel, companionManager: companionManager)
+        layoutFloatingHome(on: screen, opening: true)
+        if notchHousing(for: screen) != nil { pillPanel?.orderFrontRegardless() }
+        if takesKey { panel.makeKeyAndOrderFront(nil) }
+    }
+
+    private func showFloatingBackdrop(on screen: NSScreen) {
+        let backdrop = OverlayWindow(screen: screen)
+        // The workspace owns its motion, including the static Reduce Motion path.
+        backdrop.animationBehavior = .none
+        backdrop.level = .mainMenu + 1
+        backdrop.title = "HeyMate Focus"
+        backdrop.collectionBehavior.insert(.ignoresCycle)
+        let anchor = workspaceAnchor(on: screen)
+        let card = workspaceCenterFrame(on: screen)
+        let dock = notchHousing(for: screen) == nil ? nil : NotchHomeDock(anchor: anchor, card: card)
+        let host = NSHostingView(rootView: NotchFocusBackdrop(screen: screen.frame, dock: dock))
+        host.sizingOptions = []
+        backdrop.contentView = host
+        AppPresencePreferences.shared.registerAmbientWindow(backdrop)
+        floatingHomeBackdrop = backdrop
+        backdrop.alphaValue = prefersReducedMotion ? 1 : 0
+        backdrop.orderFrontRegardless()
+    }
+
+    private func installFloatingCard(_ card: NotchHomeCard, in panel: NSPanel, companionManager: CompanionManager,
+                                     plansBesideGallery: Bool = false) {
+        panel.animationBehavior = .none
+        panel.title = switch card {
+        case .mates: "HeyMate Mates"
+        case .today: "HeyMate Today"
+        case .usage: "HeyMate AI Usage"
+        case .combined: "HeyMate Cards"
+        }
+        panel.hasShadow = true
+        panel.acceptsMouseMovedEvents = card == .today || card == .combined
+        let host = NotchInteractionHostingView(rootView: AnyView(
+            NotchFloatingHomeCard(card: card, companionManager: companionManager,
+                plansBesideGallery: plansBesideGallery,
+                onClose: { [weak self] in self?.collapseAndUnpin() },
+                onUsageDetailChanged: { [weak self] showing in
+                    guard let self, isFloatingWorkspace, showing != showsUsageDetail else { return }
+                    showsUsageDetail = showing
+                    if let screen = currentTargetScreen() { layoutFloatingHome(on: screen) }
+                },
+                onTodayDetailChanged: { [weak self] showing in
+                    guard let self, isFloatingWorkspace, card == .today, showing != showsTodayDetail else { return }
+                    showsTodayDetail = showing
+                    if let screen = currentTargetScreen() { layoutFloatingHome(on: screen) }
+                })
+        ))
+        host.sizingOptions = []
+        host.onMouseEnter = { [weak self] in self?.handleExpandedCardMouseEnter() }
+        host.onMouseExit = { [weak self] in self?.handleExpandedCardMouseExit() }
+        host.onClick = { [weak self, weak panel] in
+            self?.isPinned = true
+            self?.cancelPendingGraceCollapse()
+            panel?.makeKey()
+        }
+        panel.contentView = host
+    }
+
+    private func workspaceAnchor(on screen: NSScreen) -> CGRect {
+        if let housing = notchHousing(for: screen),
+           let frame = NotchLayoutMath.pillFrame(
+               screenFrame: screen.frame, topSafeAreaInset: housing.inset,
+               auxiliaryTopLeftMaxX: housing.leftMaxX, auxiliaryTopRightMinX: housing.rightMinX,
+               activeInteraction: false
+           ) {
+            return pixelAlign(frame, on: screen)
+        }
+        return NotchLayoutMath.fallbackPillFrame(screenFrame: screen.frame)
+    }
+
+    private func workspaceFrames(on screen: NSScreen) -> [CGRect] {
+        NotchHomeCard.frames(below: workspaceAnchor(on: screen), in: screen.visibleFrame)
+    }
+
+    private func workspaceCenterFrame(on screen: NSScreen) -> CGRect {
+        let frames = workspaceFrames(on: screen)
+        return frames.isEmpty
+            ? NotchHomeCard.compactFrame(below: workspaceAnchor(on: screen), in: screen.visibleFrame)
+            : frames[1]
+    }
+
+    private func layoutFloatingHome(on screen: NSScreen, opening: Bool = false) {
+        guard let expandedPanel else { return }
+        floatingHomeAnimator.cancel()
+        var frames = workspaceFrames(on: screen)
+        if frames.count == NotchHomeCard.columns.count {
+            if showsTodayDetail {
+                frames = NotchHomeCard.showingTodayPlan(in: frames, screen: screen.visibleFrame)
+            }
+            if showsUsageDetail {
+                frames[2] = NotchHomeCard.expandedDetailFrame(frames[2], height: 430, in: screen.visibleFrame)
+            }
+        }
+        let usageFrame = frames.last ?? workspaceCenterFrame(on: screen)
+        let cards = Array(zip(floatingHomePanels + [expandedPanel], Array(frames.prefix(floatingHomePanels.count)) + [usageFrame]))
+        let animate = opening && !prefersReducedMotion
+        let anchor = workspaceAnchor(on: screen)
+        for (panel, frame) in cards {
+            panel.alphaValue = animate ? 0 : 1
+            panel.setFrame(animate ? NotchHomeCard.launchFrame(for: frame, from: anchor) : frame, display: true)
+            if !panel.isVisible { panel.orderFrontRegardless() }
+        }
+        guard animate else {
+            floatingHomeBackdrop?.alphaValue = 1
+            isTransitioning = false
+            return
+        }
+        let center = floatingHomePanels.last ?? expandedPanel
+        guard let destination = cards.first(where: { $0.0 === center })?.1 else { return }
+        let trips = cards.map { (panel: $0.0, start: $0.0.frame, end: $0.1) }
+        floatingHomeAnimator.animate(panel: center, to: destination, duration: 0.27, curve: .swoosh,
+            onProgress: { [weak self] progress, time in
+                for trip in trips {
+                    if trip.panel !== center {
+                        trip.panel.setFrame(NotchLayoutMath.interpolatedRect(
+                            from: trip.start, to: trip.end, easedProgress: progress), display: true)
+                    }
+                    let delay: CGFloat = trip.panel === center ? 0 : 0.16
+                    trip.panel.alphaValue = min(max((time - delay) / 0.48, 0), 1)
+                }
+                self?.floatingHomeBackdrop?.alphaValue = min(time / 0.7, 1)
+            },
+            completion: { [weak self] in self?.isTransitioning = false })
+    }
+
+    private func closeFloatingHome(on screen: NSScreen) {
+        guard let expandedPanel else { return }
+        let center = floatingHomePanels.last ?? expandedPanel
+        let anchor = workspaceAnchor(on: screen)
+        let trips = (floatingHomePanels + [expandedPanel]).map {
+            (panel: $0, start: $0.frame, end: NotchHomeCard.launchFrame(for: $0.frame, from: anchor), alpha: $0.alphaValue)
+        }
+        let backdropAlpha = floatingHomeBackdrop?.alphaValue ?? 0
+        isTransitioning = true
+        floatingHomeAnimator.animate(panel: center, to: NotchHomeCard.launchFrame(for: center.frame, from: anchor),
+            duration: 0.20, curve: .easeInCubic,
+            onProgress: { [weak self] progress, time in
+                for trip in trips {
+                    if trip.panel !== center {
+                        trip.panel.setFrame(NotchLayoutMath.interpolatedRect(
+                            from: trip.start, to: trip.end, easedProgress: progress), display: true)
+                    }
+                    trip.panel.alphaValue = trip.alpha * (1 - progress)
+                }
+                self?.floatingHomeBackdrop?.alphaValue = backdropAlpha * (1 - time)
+            },
+            completion: { [weak self] in
+                self?.hideFloatingHome()
+                self?.finishCollapse()
+            })
+    }
+
+    private func hideFloatingHome() {
+        floatingHomeAnimator.cancel()
+        for panel in floatingHomePanels { panel.orderOut(nil) }
+        floatingHomePanels = []
+        if floatingHomeBackdrop != nil {
+            // Ordering out a reused window can leave SwiftUI tasks alive.
+            expandedPanel?.contentView = nil
+        }
+        floatingHomeBackdrop?.orderOut(nil)
+        floatingHomeBackdrop = nil
+        // The main card is reused for chat and attached surfaces.
+        if let expandedPanel, expandedPanel.alphaValue < 1 {
+            expandedPanel.orderOut(nil)
+            expandedPanel.alphaValue = 1
+        }
+    }
+
+    private func handleApprovalChanged(isPending: Bool) {
+        if isPending {
+            expandPinned()
+        } else if isExpanded, presentedSurface == .fullCard, !isFloatingWorkspace,
+                  let companionManager, companionManager.hasCompletedOnboarding,
+                  companionManager.computerUseCoordinator.pendingRequest == nil,
+                  companionManager.connectorToolCoordinator.pendingRequest == nil {
+            presentSurface(.fullCard, pinned: isPinned, takesKey: expandedPanel?.isKeyWindow == true)
+        }
+    }
+
     // MARK: Expand / collapse state machine
 
     /// Hover widens the tab, lights its peek slots, then opens the card when
@@ -1141,14 +1436,17 @@ final class NotchCompanionController {
         isPillHovered = true
         pillModel.isHovered = true
         syncPillFrameToModel()
-        if Self.hoverOpensCard {
+        if Self.hoverOpensCard && NSEvent.pressedMouseButtons == 0 {
             scheduleHoverExpand()
         }
     }
 
     private func handlePillMouseExit() {
         cancelPendingHoverExpand()
-        guard !isExpanded else { return }
+        guard !isExpanded else {
+            if isFloatingWorkspace, !isPinned { scheduleGraceCollapse() }
+            return
+        }
         isPillHovered = false
         pillModel.isHovered = false
         syncPillFrameToModel()
@@ -1159,6 +1457,7 @@ final class NotchCompanionController {
     /// from the browser that produced the suggestion.
     private func handleConnectorSuggestionChange(_ suggestion: ContextualConnectorSuggestion?) {
         guard let companionManager else { return }
+        hasDeferredConnectionSuggestion = false
 
         guard let suggestion else {
             if isExpanded, presentedSurface == .connectorSuggestion {
@@ -1167,14 +1466,24 @@ final class NotchCompanionController {
             return
         }
 
-        guard !companionManager.composioConnections.state(for: suggestion.toolkitSlug).isConnected,
-              !isExpanded,
-              !isTransitioning else { return }
+        let monitor = companionManager.contextualConnectorSuggestionMonitor
+        let isConfirmation = monitor.connectionConfirmation == suggestion
+        guard Self.isEnabled else {
+            if isConfirmation { monitor.dismissConnectionConfirmation() }
+            return
+        }
+        guard isConfirmation || !companionManager.composioConnections.state(for: suggestion.toolkitSlug).isConnected else { return }
+        if isExpanded && presentedSurface == .connectorSuggestion { return }
+        if isExpanded || isTransitioning || companionManager.isAttachedDesktopPanelVisible {
+            hasDeferredConnectionSuggestion = true
+            return
+        }
 
         presentSurface(.connectorSuggestion, pinned: true, takesKey: false)
     }
 
     private func handlePillClick() {
+        if focusPassiveConnectionSuggestion() { return }
         if isExpanded {
             collapseAndUnpin()
         } else {
@@ -1241,6 +1550,7 @@ final class NotchCompanionController {
 
     private func pinExpandedCardAndTakeKey() {
         guard isExpanded else { return }
+        if focusPassiveConnectionSuggestion() { return }
         isPinned = true
         cancelPendingGraceCollapse()
         expandedPanel?.makeKey()
@@ -1282,12 +1592,16 @@ final class NotchCompanionController {
               let destinationFrame = frame(for: surface, screen: targetScreen) else { return }
 
         let shouldTakeKey = takesKey ?? pinned
+        let opensFloatingWorkspace = surface == .fullCard && companionManager.hasCompletedOnboarding
+            && companionManager.computerUseCoordinator.pendingRequest == nil
+            && companionManager.connectorToolCoordinator.pendingRequest == nil
 
         isPinned = pinned
         isPillHovered = false
 
         let isAlreadyShowingSameSurface = isExpanded
             && presentedSurface == surface
+            && opensFloatingWorkspace == isFloatingWorkspace
             && expandedPanel?.isVisible == true
             && !isTransitioning
 
@@ -1300,6 +1614,13 @@ final class NotchCompanionController {
 
         let preservesSurfaceMorph = surface == presentedSurface
             && expandedPanel?.isVisible == true
+        if isExpanded, presentedSurface == .connectorSuggestion, surface != .connectorSuggestion {
+            companionManager.contextualConnectorSuggestionMonitor.dismissConnectionConfirmation()
+        }
+        hideFloatingHome()
+        showsUsageDetail = false
+        showsTodayDetail = false
+        isFloatingWorkspace = opensFloatingWorkspace
         presentedSurface = surface
         isExpanded = true
         isTransitioning = true
@@ -1314,10 +1635,18 @@ final class NotchCompanionController {
         }
         installDismissalMonitors()
 
+        if opensFloatingWorkspace {
+            companionManager.shouldRevealAgentsTab = false
+            presentFloatingHome(on: targetScreen, companionManager: companionManager, takesKey: shouldTakeKey)
+            return
+        }
         if expandedPanel == nil {
             expandedPanel = makeExpandedPanel()
         }
         guard let expandedPanel else { return }
+        expandedPanel.animationBehavior = .default
+        expandedPanel.hasShadow = false
+        expandedPanel.title = ""
 
         // Grow from wherever the current visible surface actually is. The
         // window's real frame animates from here to `destinationFrame`
@@ -1391,31 +1720,48 @@ final class NotchCompanionController {
     /// display-geometry changes. Always unpins — an unpinned hover-expand
     /// never needs a separate unpin step, and pinning never survives a
     /// collapse.
-    private func collapseAndUnpin(animated: Bool = true, catchable: Bool = false) {
+    private func collapseAndUnpin(animated: Bool = true, catchable: Bool = false, dismissCaption: Bool = true) {
         cancelScheduledTransitions()
         frameAnimator.cancel()
         catchableCollapseSurface = nil
         let wasPinned = isPinned
         let wasCaption = presentedSurface == .caption
+        if isExpanded, presentedSurface == .connectorSuggestion {
+            companionManager?.contextualConnectorSuggestionMonitor.dismissConnectionConfirmation()
+        }
+        let wasFloating = isFloatingWorkspace
+        isFloatingWorkspace = false
         isPinned = false
         isPillHovered = false
         pillModel.isHovered = false
         if wasCaption, let companionManager {
             companionManager.isCursorCaptionHeld = false
-            isCaptionDismissed = !companionManager.cursorCaptionText.isEmpty
+            if dismissCaption { isCaptionDismissed = !companionManager.cursorCaptionText.isEmpty }
         }
 
         guard isExpanded, let expandedPanel, expandedPanel.isVisible else {
+            hideFloatingHome()
             finishCollapse()
             return
         }
 
         isExpanded = false
         expandedPanel.resignKey()
+        showsUsageDetail = false
+        showsTodayDetail = false
 
         if !animated {
-            frameAnimator.cancel()
+            hideFloatingHome()
             finishCollapse()
+            return
+        }
+        if wasFloating {
+            if !prefersReducedMotion, let screen = currentTargetScreen() {
+                closeFloatingHome(on: screen)
+            } else {
+                hideFloatingHome()
+                finishCollapse()
+            }
             return
         }
 
@@ -1463,22 +1809,40 @@ final class NotchCompanionController {
         isExpanded = false
         isPinned = false
         presentedSurface = .fullCard
+        // The open workspace holds its original display through retraction.
+        // On close the pointer may already be resting on another display.
+        rememberCursorDisplay()
         showIfPossible()
         // A reply still being spoken returns to the notch once the card that
         // covered it folds away.
         syncCaption()
+        if hasDeferredConnectionSuggestion, let companionManager {
+            let monitor = companionManager.contextualConnectorSuggestionMonitor
+            monitor.refresh()
+            if let suggestion = monitor.suggestion {
+                handleConnectorSuggestionChange(suggestion)
+            } else {
+                hasDeferredConnectionSuggestion = false
+            }
+        }
     }
 
     /// Orders out every notch surface and resets interaction state. Unlike
     /// `collapseAndUnpin` this does NOT bring the tab back — used when the
     /// feature is disabled or being torn down.
     private func dismissEverything() {
+        companionManager?.contextualConnectorSuggestionMonitor.dismissConnectionConfirmation()
+        hasDeferredConnectionSuggestion = false
         catchableCollapseSurface = nil
         removeDismissalMonitors()
         cancelScheduledTransitions()
         frameAnimator.cancel()
         isTransitioning = false
         isExpanded = false
+        hideFloatingHome()
+        showsUsageDetail = false
+        showsTodayDetail = false
+        isFloatingWorkspace = false
         isPinned = false
         isPillHovered = false
         presentedSurface = .fullCard
@@ -1549,6 +1913,7 @@ final class NotchCompanionController {
             guard !Task.isCancelled, let self, self.pillModel.openingCue?.id == cue.id else { return }
             self.pendingHoverExpandTask = nil
             self.pillModel.openingCue = nil
+            guard NSEvent.pressedMouseButtons == 0, !self.pillModel.isFileDragTargeted else { return }
             self.expandAfterHover()
         }
     }
@@ -1556,8 +1921,14 @@ final class NotchCompanionController {
     private func scheduleGraceCollapse() {
         cancelPendingGraceCollapse()
         pendingGraceCollapseTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.mouseExitCollapseGraceMilliseconds * 1_000_000)
+            let delay = self?.isFloatingWorkspace == true ? 320 : Self.mouseExitCollapseGraceMilliseconds
+            try? await Task.sleep(nanoseconds: delay * 1_000_000)
             guard !Task.isCancelled else { return }
+            if let self, isFloatingWorkspace,
+               ([expandedPanel, pillPanel].compactMap { $0 } + floatingHomePanels)
+                .contains(where: { $0.isVisible && $0.frame.contains(NSEvent.mouseLocation) }) {
+                return
+            }
             self?.collapseAndUnpin(catchable: true)
         }
     }
@@ -1578,9 +1949,16 @@ final class NotchCompanionController {
     private func installDismissalMonitors() {
         if escapeKeyMonitor == nil {
             escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, self.isExpanded, !self.isAboutPopoverPresented,
-                      event.keyCode == 53 else { return event }
+                guard let self, self.isExpanded, !self.isAboutPopoverPresented else { return event }
+                let modifiers = event.modifierFlags.intersection([.control, .option, .command, .shift])
+                if self.isFloatingWorkspace, event.keyCode == 48,
+                   modifiers == .control || modifiers == [.control, .shift],
+                   self.focusAdjacentFloatingCard(from: event.window, reverse: modifiers.contains(.shift)) {
+                    return nil
+                }
+                guard event.keyCode == 53 else { return event }
                 if self.presentedSurface == .caption, event.window !== self.expandedPanel { return event }
+                if self.companionManager?.dismissTaskUpdatesForEscape(event) == true { return nil }
                 if self.companionManager?.voiceState == .listening {
                     self.companionManager?.finishVoiceInputFromNotch()
                     return nil
@@ -1598,7 +1976,8 @@ final class NotchCompanionController {
                       self.presentedSurface != .fullChat,
                       self.presentedSurface != .caption,
                       event.window !== self.expandedPanel,
-                      event.window !== self.pillPanel else { return event }
+                      event.window !== self.pillPanel,
+                      !self.floatingHomePanels.contains(where: { $0 === event.window }) else { return event }
                 self.collapseAndUnpin()
                 // The clicked control still receives its original event.
                 return event
@@ -1624,10 +2003,22 @@ final class NotchCompanionController {
                     }
                     guard eventType != .leftMouseUp else { return }
                     if self.expandedPanel?.frame.contains(clickLocation) == true { return }
+                    if self.floatingHomePanels.contains(where: { $0.isVisible && $0.frame.contains(clickLocation) }) { return }
                     self.collapseAndUnpin()
                 }
             }
         }
+    }
+
+    private func focusAdjacentFloatingCard(from window: NSWindow?, reverse: Bool) -> Bool {
+        guard let expandedPanel, !floatingHomePanels.isEmpty else { return false }
+        let panels = floatingHomePanels + [expandedPanel]
+        guard let current = panels.firstIndex(where: { $0 === window }) else { return false }
+        let index = (current + (reverse ? panels.count - 1 : 1)) % panels.count
+        isPinned = true
+        cancelPendingGraceCollapse()
+        panels[index].makeKey()
+        return true
     }
 
     /// A click on another app or the desktop puts the full chat away. A
@@ -1767,10 +2158,11 @@ private final class NotchFrameAnimator: NSObject {
         completion = nil
     }
 
-    /// CADisplayLink needs an @objc selector; the link lives on the main
-    /// run loop, so the hop back onto the actor is a no-op at runtime.
+    /// The main run loop calls this selector outside Swift's actor executor.
     @objc nonisolated private func handleDisplayLinkTick(_ link: CADisplayLink) {
-        MainActor.assumeIsolated {
+        let linkID = ObjectIdentifier(link)
+        Task { @MainActor [weak self] in
+            guard let self, let displayLink, ObjectIdentifier(displayLink) == linkID else { return }
             tick()
         }
     }
@@ -1831,13 +2223,49 @@ private final class NotchFrameAnimator: NSObject {
         }
     }
 }
-/// NSHostingView subclass that reports hover enter/exit and clicks back to
-/// the controller via closures. NSTrackingArea is required because plain
-/// NSHostingView doesn't surface mouseEntered/mouseExited, and `.activeAlways`
-/// matters here: a menu-bar-only app is almost never frontmost, and the
-/// notch tab must still respond to hover while another app has focus.
-/// Type erasure is intentional: optimized universal builds crash the Swift
-/// compiler while synthesizing a generic NSHostingView subclass destructor.
+
+/// Receives Finder drops at the AppKit window, independently of SwiftUI's
+/// view registration and the replacement of the pill's content view.
+private final class NotchFileDropPanel: NSPanel, NSDraggingDestination {
+    var onDropFiles: (([URL]) -> Bool)?
+    var onFileDragHover: ((Bool) -> Void)?
+
+    func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let acceptsFile = acceptsFileDrag(sender)
+        onFileDragHover?(acceptsFile)
+        return acceptsFile ? .copy : []
+    }
+
+    func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        draggingEntered(sender)
+    }
+
+    func draggingExited(_ sender: (any NSDraggingInfo)?) {
+        onFileDragHover?(false)
+    }
+
+    func draggingEnded(_ sender: any NSDraggingInfo) {
+        onFileDragHover?(false)
+    }
+
+    func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        acceptsFileDrag(sender)
+    }
+
+    func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        onFileDragHover?(false)
+        return onDropFiles?(NotchFileShelf.fileURLs(on: sender.draggingPasteboard)) ?? false
+    }
+
+    private func acceptsFileDrag(_ sender: any NSDraggingInfo) -> Bool {
+        onDropFiles != nil && sender.draggingSourceOperationMask.contains(.copy)
+            && sender.draggingPasteboard.availableType(from: [.fileURL]) != nil
+    }
+}
+
+/// Reports hover and clicks even when another app has focus.
+/// Type erasure avoids an optimized Swift compiler crash when it synthesizes
+/// a generic NSHostingView subclass destructor.
 /// Both roots are built once, so erasure doesn't disturb their model updates.
 private final class NotchInteractionHostingView: NSHostingView<AnyView> {
     var onMouseEnter: (() -> Void)?
@@ -1868,10 +2296,12 @@ private final class NotchInteractionHostingView: NSHostingView<AnyView> {
     }
 
     override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
         onMouseEnter?()
     }
 
     override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
         onMouseExit?()
     }
 

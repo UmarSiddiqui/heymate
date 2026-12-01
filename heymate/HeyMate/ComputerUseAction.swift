@@ -36,6 +36,8 @@ enum ComputerUseAction: Equatable, Sendable {
 
     // Keyboard
     case typeText(String)
+    case replaceRecentDraft(id: UUID, text: String)
+    case undoRecentDraft(id: UUID)
     case pressKeyCombination(String)
 
     // Application
@@ -48,7 +50,7 @@ enum ComputerUseAction: Equatable, Sendable {
             return .readOnly
         case .moveCursor, .scroll, .activateApplication, .openApplication:
             return .reversibleWrite
-        case .clickElement, .clickPoint, .doubleClickPoint, .rightClickPoint, .drag, .typeText:
+        case .clickElement, .clickPoint, .doubleClickPoint, .rightClickPoint, .drag, .typeText, .replaceRecentDraft, .undoRecentDraft:
             return .externalSideEffect
         case .pressKeyCombination(let combination):
             // A key combination can be anything from ⌘C to ⌘⇧⌫. Treat the
@@ -97,6 +99,8 @@ enum ComputerUseAction: Equatable, Sendable {
         case .scroll(_, let deltaY): return deltaY >= 0 ? "Scroll up" : "Scroll down"
         case .drag: return "Drag from one point to another"
         case .typeText(let text): return "Type “\(Self.truncatedForDisplay(text))”"
+        case .replaceRecentDraft(_, let text): return "Replace the draft with “\(Self.truncatedForDisplay(text))”"
+        case .undoRecentDraft: return "Restore the previous draft in the current field"
         case .pressKeyCombination(let combination): return "Press \(combination)"
         case .openApplication(let name): return "Open \(name)"
         case .activateApplication(let name): return "Switch to \(name)"
@@ -111,8 +115,10 @@ enum ComputerUseAction: Equatable, Sendable {
     /// refuses these outright rather than asking, because "approve typing
     /// your password" is not a question we should ever pose.
     var isCredentialShaped: Bool {
-        guard case .typeText(let text) = self else { return false }
-        return Self.looksLikeCredential(text)
+        switch self {
+        case .typeText(let text), .replaceRecentDraft(_, let text): return Self.looksLikeCredential(text)
+        default: return false
+        }
     }
 
     /// Heuristic, and intentionally cautious: a false positive costs the

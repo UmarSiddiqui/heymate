@@ -5,6 +5,7 @@
 //  The timing rules behind the ctrl-ctrl and fn+ctrl double-tap shortcuts.
 //
 
+import AppKit
 import Foundation
 import Testing
 @testable import HeyMate
@@ -85,5 +86,33 @@ struct DoubleTapDetectorTests {
         detector.reset()
         let fired18 = tap(&detector, at: 0.3)
         #expect(!fired18)
+    }
+
+    @Test(arguments: [CGEventType.scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown])
+    func pointerChordCancelsThePair(event: CGEventType) {
+        var detector = DoubleTapDetector()
+        #expect(!tap(&detector, at: 0))
+        let chord = [
+            detector.receive(.flagsChanged, flags: .maskControl, required: .control, at: 0.2),
+            detector.receive(event, flags: .maskControl, required: .control, at: 0.25),
+            detector.receive(.flagsChanged, flags: [], required: .control, at: 0.3)
+        ]
+        #expect(chord == [false, false, false])
+        #expect(!tap(&detector, at: 0.4))
+        #expect(tap(&detector, at: 0.6))
+    }
+
+    @Test func releasingExtraModifierDoesNotCountAsATap() {
+        var detector = DoubleTapDetector()
+        #expect(!tap(&detector, at: 0))
+        let chord = [
+            detector.receive(.flagsChanged, flags: .maskControl, required: .control, at: 0.2),
+            detector.receive(.flagsChanged, flags: [.maskControl, .maskShift], required: .control, at: 0.24),
+            detector.receive(.flagsChanged, flags: .maskControl, required: .control, at: 0.27),
+            detector.receive(.flagsChanged, flags: [], required: .control, at: 0.3)
+        ]
+        #expect(chord == [false, false, false, false])
+        #expect(!tap(&detector, at: 0.4))
+        #expect(tap(&detector, at: 0.6))
     }
 }

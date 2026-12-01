@@ -758,15 +758,22 @@ vec4 shade_surface(vec3 position, vec3 normal, bool front, vec3 eye, vec4 style,
       if (!syncRectangle(stage)) continue;
       // Same beat keeps insertion order: a group exists before the parts inside it.
       stage.pending.sort((a, b) => a.at - b.at);
-      while (stage.pending.length && stage.pending[0].at <= now) stage.pending.shift().run();
-      growParts(stage, now);
-      for (const motion of stage.motions) applyMotion(stage, motion, now);
-      runTicks(stage, now, dt);
-      placeCamera(stage, now, dt);
+      while (stage.pending.length && (inspecting || stage.pending[0].at <= now)) stage.pending.shift().run();
+      if (inspecting) {
+        stage.parts.forEach(obj => {
+          const pose = obj.userData;
+          obj.scale.setScalar(Math.max(1e-4, (pose.scale || 1) * (pose.pulse || 1)));
+        });
+      } else {
+        growParts(stage, now);
+        for (const motion of stage.motions) applyMotion(stage, motion, now);
+        runTicks(stage, now, dt);
+      }
+      placeCamera(stage, now, inspecting ? 0 : dt);
       clipBrowserFigure(stage);
       stage.parts.forEach(obj => {
         const pose = obj.userData;
-        if (!pose.visited && now >= pose.grow && now - (stage.lastVisit || 0) > 380 && visit(stage, obj)) {
+        if (!inspecting && !pose.visited && now >= pose.grow && now - (stage.lastVisit || 0) > 380 && visit(stage, obj)) {
           pose.visited = true;
           stage.lastVisit = now;
         }
@@ -877,11 +884,29 @@ vec4 shade_surface(vec3 position, vec3 normal, bool front, vec3 eye, vec4 style,
     if (!hit) return null;
     let obj = hit.object;
     while (obj && !stage.partOf.has(obj)) obj = obj.parent;
-    return obj ? String(obj.name || '').replace(/ (mirror|\d+)$/, '') : null;
+    return obj ? partName(obj) : null;
+  }
+
+  const partName = obj => String(obj.name || '').replace(/ (mirror|\d+)$/, '');
+  let inspecting = false;
+
+  function inspectionParts() {
+    const names = new Set();
+    for (const stage of stages.values()) {
+      if (stage.suppressed) continue;
+      for (const object of stage.parts.values()) {
+        let visible = true;
+        for (let parent = object; parent; parent = parent.parent) if (!parent.visible) visible = false;
+        const name = partName(object);
+        if (visible && object.isMesh && name) names.add(name);
+      }
+    }
+    return [...names];
   }
 
   globalThis.MateStage3D = {
-    stageAt, turn, zoom, pick,
+    stageAt, turn, zoom, pick, inspectionParts,
+    inspect() { inspecting = true; },
     get rects() {
       return [...stages.values()].filter(stage => !stage.suppressed).map(stage => {
         const rect = stage.canvas.getBoundingClientRect();

@@ -147,29 +147,39 @@ final class MateDirectory {
         mates = mateStore.loadAll()
     }
 
-    func addRoutine(_ routine: MateRoutine) {
-        routineStore.upsert(routine)
+    @discardableResult
+    func addRoutine(_ routine: MateRoutine) -> Bool {
+        updateRoutine(routine)
+    }
+
+    func insertProposalRoutine(_ routine: MateRoutine) -> Bool {
+        guard routineStore.insertProposalRoutine(routine) else { return false }
         routines = routineStore.loadAll()
+        return true
     }
 
-    func deleteRoutine(id: UUID) {
-        routineStore.delete(id: id)
+    @discardableResult
+    func deleteRoutine(id: UUID) -> Bool {
+        guard routineStore.delete(id: id) else { return false }
         routines = routineStore.loadAll()
+        return true
     }
 
-    func updateRoutine(_ routine: MateRoutine) {
-        routineStore.upsert(routine)
+    @discardableResult
+    func updateRoutine(_ routine: MateRoutine) -> Bool {
+        guard routineStore.upsert(routine) else { return false }
         routines = routineStore.loadAll()
+        return true
     }
 
-    func pauseRoutine(id: UUID) {
-        guard let routine = routines.first(where: { $0.id == id }) else { return }
-        updateRoutine(MateRoutineAccounting.pauseManually(routine))
+    func pauseRoutine(id: UUID) -> Bool {
+        guard let routine = routines.first(where: { $0.id == id }) else { return false }
+        return updateRoutine(MateRoutineAccounting.pauseManually(routine))
     }
 
-    func resumeRoutine(id: UUID, now: Date, calendar: Calendar) {
-        guard let routine = routines.first(where: { $0.id == id }) else { return }
-        updateRoutine(MateRoutineAccounting.resume(routine, now: now, calendar: calendar))
+    func resumeRoutine(id: UUID, now: Date, calendar: Calendar) -> Bool {
+        guard let routine = routines.first(where: { $0.id == id }) else { return false }
+        return updateRoutine(MateRoutineAccounting.resume(routine, now: now, calendar: calendar))
     }
 
     func apply(_ routine: MateRoutine) {

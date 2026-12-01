@@ -56,6 +56,28 @@ struct ChatHistoryStoreTests {
         #expect(store.loadAll().isEmpty)
     }
 
+    @Test func savedDrawingReplaysWithoutSourceScreenOrEarlierTurns() throws {
+        let file = makeTemporaryStoreFileURL()
+        defer { removeTemporaryFile(at: file) }
+        let drawing = try #require(ChatDrawing(reply: """
+        ```heymate
+        {"id":"one","say":"A test circle.","ops":[{"op":"circle","args":[80,90,20]}]}
+        ```
+        """, canvas: CGSize(width: 800, height: 600)))
+        var message = makeMessage(role: .assistant, text: "A test circle.", offset: 1)
+        message.drawing = drawing
+        FileChatHistoryStore(fileURL: file).upsert(makeSession(title: "Drawing", minutesAfterEpochBase: 1, messages: [message]))
+        let restored = try #require(FileChatHistoryStore(fileURL: file).loadAll().first?.messages.first)
+        #expect(restored.drawing == drawing)
+        #expect(restored.visibleText == "A test circle.")
+        #expect(restored.drawing?.compile()?.lines == ["A test circle."])
+        #expect(ChatDrawing(reply: """
+        ```heymate
+        {"id":"one","say":"Move it.","ops":[{"op":"move","target":"old","args":[5,5]}]}
+        ```
+        """, canvas: CGSize(width: 800, height: 600)) == nil)
+    }
+
     @Test func upsertSkipsEmptySessions() {
         let storeFileURL = makeTemporaryStoreFileURL()
         defer { removeTemporaryFile(at: storeFileURL) }
@@ -63,6 +85,22 @@ struct ChatHistoryStoreTests {
         let store = FileChatHistoryStore(fileURL: storeFileURL)
         store.upsert(ChatSession.empty())
         #expect(store.loadAll().isEmpty)
+    }
+
+    @Test func savedModelRetainsNamedPartsThroughReopen() throws {
+        let file = makeTemporaryStoreFileURL()
+        defer { removeTemporaryFile(at: file) }
+        let block = try #require(Model3DParser.savedBlock(in: """
+        An engine cutaway.
+        {"model3d":{"title":"Engine cutaway","parts":[{"name":"Combustion chamber","shape":"box","size":[1,1,1]}]}}
+        """))
+        var message = makeMessage(role: .assistant, text: "An engine cutaway.", offset: 1)
+        message.savedModel = block
+        FileChatHistoryStore(fileURL: file).upsert(makeSession(title: "Engine", minutesAfterEpochBase: 1, messages: [message]))
+        let restored = try #require(FileChatHistoryStore(fileURL: file).loadAll().first?.messages.first)
+        #expect(restored.hasSavedVisualAnswer)
+        let saved = try #require(restored.savedModel)
+        #expect(Model3DParser.extract(from: saved).model?.parts.map(\.name) == ["Combustion chamber"])
     }
 
     @Test func loadAllReturnsNewestUpdatedFirst() {

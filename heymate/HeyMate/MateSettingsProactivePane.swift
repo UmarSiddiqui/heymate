@@ -57,7 +57,7 @@ struct MateSettingsProactivePane: View {
         let entry = heartbeats.mate(mate.id)
         return SettingsSection(
             "Check-ins",
-            footer: "Each check-in is one short, read-only turn on your plan, at most \(MateHeartbeatSchedule.slotsPerDay) a day. It never reads your screen, clipboard or mail bodies."
+            footer: "Each check-in is one short, read-only turn on your plan, at most \(MateHeartbeatSchedule.slotsPerDay) a day. Check now and check-ins you turn on for this agent can read connected calendar and task titles and unread Gmail subjects. Check-ins never read your screen, clipboard or mail bodies."
         ) {
             SettingsToggleRow(
                 "Propose work on its own",

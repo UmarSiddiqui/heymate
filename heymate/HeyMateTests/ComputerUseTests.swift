@@ -188,6 +188,29 @@ struct ComputerUseConsentTests {
         #expect(await second.value == ComputerUseCoordinator.inputRefusalMessage)
     }
 
+    @Test func draftEditsOnlyReportExecutionAfterApproval() async throws {
+        let harness = try ConsentHarness()
+        defer { harness.cleanUp() }
+        let actions: [ComputerUseAction] = [.replaceRecentDraft(id: UUID(), text: "Approved wording"), .undoRecentDraft(id: UUID())]
+        var appliedCount = 0
+        for (index, action) in actions.enumerated() {
+            let denied = Task { await harness.coordinator.perform(action, statedReason: "Edit the draft") { appliedCount += 1 } }
+            #expect(await harness.waitUntilPending())
+            #expect(harness.coordinator.pendingRequest?.action == action)
+            harness.coordinator.denyPendingRequest()
+            #expect(await denied.value == ComputerUseCoordinator.inputRefusalMessage)
+            #expect(appliedCount == index)
+            #expect(harness.executor.executionCount == index)
+
+            let approved = Task { await harness.coordinator.perform(action, statedReason: "Edit the draft") { appliedCount += 1 } }
+            #expect(await harness.waitUntilPending())
+            harness.coordinator.approvePendingRequest()
+            #expect(await approved.value == ConsentHarness.executedSummary)
+            #expect(appliedCount == index + 1)
+            #expect(harness.executor.executionCount == index + 1)
+        }
+    }
+
     @Test func conversationGrantPersistsForTheSameConversation() async throws {
         let harness = try ConsentHarness()
         defer { harness.cleanUp() }
@@ -221,6 +244,23 @@ struct ComputerUseConsentTests {
         #expect(await harness.waitUntilPending())
         harness.coordinator.denyPendingRequest()
         _ = await stillAsks.value
+    }
+
+    @Test func movedDrawingTargetIsCheckedAfterApprovalBeforeClicking() async throws {
+        let harness = try ConsentHarness()
+        defer { harness.cleanUp() }
+        var visible = true
+        var clicked = false
+        let task = Task {
+            await harness.coordinator.perform(.clickPoint(CGPoint(x: 40, y: 60)), statedReason: "Focus the draft",
+                validateTarget: { visible }, didExecute: { clicked = true })
+        }
+        #expect(await harness.waitUntilPending())
+        visible = false
+        harness.coordinator.approvePendingRequest()
+        #expect(await task.value == "The target moved or is no longer visible. No action was taken.")
+        #expect(harness.executor.executionCount == 0)
+        #expect(!clicked)
     }
 
     @Test func alwaysPreferenceSkipsTheCardWhileEnabled() async throws {

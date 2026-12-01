@@ -110,15 +110,17 @@ struct OnboardingRootView: View {
         }
         .frame(width: OnboardingWindowController.contentSize.width,
                height: OnboardingWindowController.contentSize.height)
+        .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
         .background(DS.Colors.background)
         .preferredColorScheme(.dark)
     }
 
     private var transition: AnyTransition {
         if accessibilityReduceMotion { return .opacity }
+        let offset: CGFloat = SetupLocalization.isRightToLeft ? -30 : 30
         return .asymmetric(
-            insertion: .offset(x: 30).combined(with: .opacity),
-            removal: .offset(x: -30).combined(with: .opacity)
+            insertion: .offset(x: offset).combined(with: .opacity),
+            removal: .offset(x: -offset).combined(with: .opacity)
         )
     }
 
@@ -129,7 +131,7 @@ struct OnboardingRootView: View {
             Button {
                 tour.back()
             } label: {
-                Label("Back", systemImage: "chevron.left")
+                Label(SetupLocalization.text("Back"), systemImage: "chevron.backward")
                     .labelStyle(.titleAndIcon)
                     .dsIconHitArea()
             }
@@ -149,7 +151,7 @@ struct OnboardingRootView: View {
             HStack(spacing: DS.Spacing.sm) {
                 OnboardingMusicToggle(music: tour.music)
                 Button { tour.skip() } label: {
-                    Text("Skip tour").dsIconHitArea()
+                    Text(SetupLocalization.text("Skip tour")).dsIconHitArea()
                 }
                     .buttonStyle(.plain)
                     .font(DS.Fonts.caption)
@@ -157,13 +159,13 @@ struct OnboardingRootView: View {
                     .opacity(tour.step == .reveal ? 0 : 1)
                     .disabled(tour.step == .reveal)
                     .pointerCursor()
-                    .help("You can replay the tour from Settings › General")
+                    .help(SetupLocalization.text("You can replay the tour from Settings › General"))
                     .focusEffectDisabled()
             }
             .frame(width: 116, alignment: .trailing)
         }
         // Clear of the traffic lights.
-        .padding(.leading, 56)
+        .padding(SetupLocalization.isRightToLeft ? .trailing : .leading, 56)
     }
 
     /// Thirteen dots said "long" and nothing else. Three named chapters
@@ -183,7 +185,7 @@ struct OnboardingRootView: View {
                         }
                     }
                     .frame(width: 72, height: 4)
-                    Text(chapter.title)
+                    Text(SetupLocalization.text(chapter.title))
                         .font(DS.Fonts.micro)
                         .foregroundColor(isCurrent ? DS.Colors.textPrimary : DS.Colors.textTertiary)
                 }
@@ -191,7 +193,7 @@ struct OnboardingRootView: View {
         }
         .animation(accessibilityReduceMotion ? nil : DS.Animation.controlSpring, value: tour.stepIndex)
         .accessibilityElement()
-        .accessibilityLabel("\(OnboardingChapter.of(tour.step).title), step \(tour.stepIndex + 1) of \(tour.stepCount)")
+        .accessibilityLabel(SetupLocalization.format("%@, step %lld of %lld", SetupLocalization.text(OnboardingChapter.of(tour.step).title), tour.stepIndex + 1, tour.stepCount))
     }
 
     // MARK: Footer
@@ -205,20 +207,20 @@ struct OnboardingRootView: View {
         case .interview where !tour.isStepDone:
             // Answer chips, the composer and "Skip questions" are the
             // actions here; a dead Continue under them is only noise.
-            Button("Continue") {}
+            Button(SetupLocalization.text("Continue")) {}
                 .dsCapsuleButtonStyle(.primary)
                 .hidden()
                 .accessibilityHidden(true)
         case .reveal:
-            Button("Start using HeyMate") { tour.finish(openingHome: true) }
+            Button(SetupLocalization.text("Start using HeyMate")) { tour.finish(openingHome: true) }
                 .dsCapsuleButtonStyle(.primary)
                 .keyboardShortcut(.defaultAction)
         default:
-            Button(tour.stepIndex == 0 ? "Let's go" : "Continue") { tour.next() }
+            Button(SetupLocalization.text(tour.stepIndex == 0 ? "Let's go" : "Continue")) { tour.next() }
                 .dsCapsuleButtonStyle(.primary)
                 .disabled(!tour.isStepDone)
                 .keyboardShortcut(.defaultAction)
-                .help(tour.isStepDone ? "" : "Do the step above, or Skip tour")
+                .help(tour.isStepDone ? "" : SetupLocalization.text("Do the step above, or Skip tour"))
         }
     }
 
@@ -232,7 +234,8 @@ struct OnboardingRootView: View {
         case .hello:
             OnboardingHelloStep(name: tour.heardName, tour: tour)
         case .permissions:
-            OnboardingStepFrame(title: "A few permissions", subtitle: "One at a time. Each one says what it's for.") {
+            OnboardingStepFrame(title: SetupLocalization.text("A few permissions"),
+                                subtitle: SetupLocalization.text("One at a time. Each one says what it's for.")) {
                 PermissionWalkthrough(onFinish: { tour.permissionsFinished() })
                     .frame(maxWidth: 440)
             }
@@ -591,19 +594,20 @@ struct OnboardingHelloStep: View {
             HeyMateHelloTrace(lineWidth: 4, duration: 2.6)
                 .frame(width: 180, height: 120)
                 .cueMotion(.boot)
-            Text(name.map { "Hey \($0)! I'm your AI Mate." } ?? "Hey! I'm your AI Mate.")
+            Text(name.map { SetupLocalization.format("Hey %@! I'm your AI Mate.", $0) }
+                ?? SetupLocalization.text("Hey! I'm your AI Mate."))
                 .font(.system(size: 28, weight: .semibold))
                 .foregroundColor(DS.Colors.textPrimary)
                 .opacity(revealed >= 1 ? 1 : 0)
                 .offset(y: revealed >= 1 ? 0 : 8)
-            Text("This is the start of a great friendship. I live in your notch, ask me about anything on your screen, and I'll point at the answer.")
+            Text(SetupLocalization.text("This is the start of a great friendship. I live in your notch, ask me about anything on your screen, and I'll point at the answer."))
                 .font(DS.Fonts.body)
                 .foregroundColor(DS.Colors.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 420)
                 .opacity(revealed >= 2 ? 1 : 0)
                 .offset(y: revealed >= 2 ? 0 : 8)
-            Text("I only look at your screen when you ask. Screenshots are never stored.")
+            Text(SetupLocalization.text("I only look at your screen when you ask. Screenshots are never stored."))
                 .font(DS.Fonts.caption)
                 .foregroundColor(DS.Colors.textTertiary)
                 .opacity(revealed >= 3 ? 1 : 0)
@@ -613,7 +617,7 @@ struct OnboardingHelloStep: View {
             }
             if analytics.isAvailable {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("Share usage analytics", isOn: Binding(
+                    Toggle(SetupLocalization.text("Share usage analytics"), isOn: Binding(
                         get: { analytics.isOptedIn }, set: { analytics.setOptedIn($0) }
                     ))
                     Text(UsageAnalytics.disclosure)
@@ -1004,13 +1008,13 @@ struct OnboardingTypingChoice: View {
         Button {
             tour.setPrefersTyping(!tour.prefersTyping)
         } label: {
-            Label("I'd rather type. No voice.", systemImage: tour.prefersTyping ? "checkmark.square.fill" : "square")
+            Label(SetupLocalization.text("I'd rather type. No voice."), systemImage: tour.prefersTyping ? "checkmark.square.fill" : "square")
                 .foregroundColor(DS.Colors.textSecondary)
                 .font(DS.Fonts.body)
         }
         .buttonStyle(.plain)
         .pointerCursor()
-        .help("HeyMate stays quiet and you type. Change this in Settings › Voice › Advanced.")
+        .help(SetupLocalization.text("HeyMate stays quiet and you type. Change this in Settings › Voice › Advanced."))
     }
 }
 
@@ -1182,10 +1186,10 @@ struct OnboardingVoiceFirstStep: View {
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 8) {
-                Text(store.isEverythingInstalled || !store.isSupportedOnThisMac ? "Pick my voice" : "Getting me ready")
+                Text(SetupLocalization.text(store.isEverythingInstalled || !store.isSupportedOnThisMac ? "Pick my voice" : "Getting me ready"))
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundColor(DS.Colors.textPrimary)
-                Text("I listen and talk right on this Mac, so it works offline and nothing you say leaves it. It downloads once.")
+                Text(SetupLocalization.text("I listen and talk right on this Mac, so it works offline and nothing you say leaves it. It downloads once."))
                     .font(DS.Fonts.body)
                     .foregroundColor(DS.Colors.textSecondary)
                     .multilineTextAlignment(.center)
@@ -1205,7 +1209,7 @@ struct OnboardingVoiceFirstStep: View {
             .opacity(store.speakState.isInstalled && !tour.prefersTyping ? 1 : 0.4)
             .overlay {
                 if !store.speakState.isInstalled && !store.speakState.isUnsupported {
-                    Text("Voices unlock as soon as my voice is ready.")
+                    Text(SetupLocalization.text("Voices unlock as soon as my voice is ready."))
                         .font(DS.Fonts.caption.weight(.medium))
                         .foregroundColor(DS.Colors.textPrimary)
                         .padding(.horizontal, 10)

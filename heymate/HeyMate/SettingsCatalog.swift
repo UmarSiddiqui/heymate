@@ -27,6 +27,7 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
     case shortcuts
     case voice
     case notch
+    case devices
     case brain
     case permissions
     case privacy
@@ -55,11 +56,12 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .general: return "General"
-        case .shortcuts: return "Shortcuts"
+        case .shortcuts: return SetupLocalization.text("Shortcuts")
         case .voice: return "Voice"
         case .notch: return "Notch"
+        case .devices: return "Devices"
         case .brain: return "Brain"
-        case .permissions: return "Permissions"
+        case .permissions: return SetupLocalization.text("Permissions")
         case .privacy: return "Privacy & Data"
         }
     }
@@ -70,6 +72,7 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
         case .shortcuts: return "command"
         case .voice: return "waveform"
         case .notch: return "rectangle.topthird.inset.filled"
+        case .devices: return "laptopcomputer.and.iphone"
         case .brain: return "brain"
         case .permissions: return "lock.shield"
         case .privacy: return "hand.raised"
@@ -78,7 +81,7 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
 
     var group: DesktopSettingsTabGroup {
         switch self {
-        case .general, .shortcuts, .voice, .notch: return .heyMate
+        case .general, .shortcuts, .voice, .notch, .devices: return .heyMate
         case .brain: return .intelligence
         case .permissions, .privacy: return .privacy
         }
@@ -132,6 +135,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
     // Talk & Voice
     case silentMode
     case dictationMode
+    case dictationLanguage
     case learnedWords
     case focusedWindow
     case interactionSounds
@@ -172,13 +176,16 @@ enum SettingsItem: String, CaseIterable, Identifiable {
     case permissionList
     case repairShortcuts
 
+    // Devices
+    case iphoneCompanion
+    case phoneAccess
+
     // Privacy & Data
     case excludedApps
     case screenRecordings
     case saveChats
     case memories
     case usageAnalytics
-    case phoneAccess
     case whatLeavesThisMac
     case eraseData
 
@@ -192,7 +199,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .talkShortcut, .chatShortcut, .dictateShortcut,
              .doubleTapText, .doubleTapHandsFree, .restoreShortcuts:
             return .shortcuts
-        case .silentMode, .dictationMode, .learnedWords, .focusedWindow, .interactionSounds, .captions,
+        case .silentMode, .dictationMode, .dictationLanguage, .learnedWords, .focusedWindow, .interactionSounds, .captions,
              .microphone, .listenProvider, .speakProvider, .onDeviceVoice, .speechSpeed, .onDeviceVoiceStyle,
              .macVoice, .elevenLabsKey, .elevenLabsVoice:
             return .voice
@@ -204,7 +211,8 @@ enum SettingsItem: String, CaseIterable, Identifiable {
             return .permissions
         case .permissionList, .repairShortcuts:
             return .permissions
-        case .excludedApps, .screenRecordings, .saveChats, .memories, .usageAnalytics, .phoneAccess, .whatLeavesThisMac, .eraseData:
+        case .iphoneCompanion, .phoneAccess: return .devices
+        case .excludedApps, .screenRecordings, .saveChats, .memories, .usageAnalytics, .whatLeavesThisMac, .eraseData:
             return .privacy
         }
     }
@@ -220,14 +228,15 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .softwareUpdates: return "Software updates"
         case .helpAndFeedback: return "Help and feedback"
         case .replayIntroduction: return "Introduction"
-        case .talkShortcut: return "Talk"
-        case .chatShortcut: return "Chat"
-        case .dictateShortcut: return "Dictate"
-        case .doubleTapText: return "Typed ask"
-        case .doubleTapHandsFree: return "Hands-free talk"
-        case .restoreShortcuts: return "Restore default shortcuts"
+        case .talkShortcut: return SetupLocalization.text("Talk")
+        case .chatShortcut: return SetupLocalization.text("Chat")
+        case .dictateShortcut: return SetupLocalization.text("Dictate")
+        case .doubleTapText: return SetupLocalization.text("Typed ask")
+        case .doubleTapHandsFree: return SetupLocalization.text("Hands-free talk")
+        case .restoreShortcuts: return SetupLocalization.text("Restore default shortcuts")
         case .silentMode: return "Silent mode"
         case .dictationMode: return "Dictation style"
+        case .dictationLanguage: return "Dictation language"
         case .learnedWords: return "Learned words"
         case .focusedWindow: return "Look at the front window only"
         case .interactionSounds: return "Interaction sounds"
@@ -263,7 +272,8 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .saveChats: return "Save chats on this Mac"
         case .memories: return "Memories"
         case .usageAnalytics: return "Share usage analytics"
-        case .phoneAccess: return "Reach your mates from your phone"
+        case .iphoneCompanion: return "iPhone companion"
+        case .phoneAccess: return "Reach your mates from a local browser"
         case .whatLeavesThisMac: return "What leaves this Mac"
         case .eraseData: return "Erase HeyMate data"
         }
@@ -288,6 +298,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .restoreShortcuts: return "reset defaults keys"
         case .silentMode: return "quiet mute public work type no voice"
         case .dictationMode: return "smart literal dictation mode"
+        case .dictationLanguage: return "transcription speech recognition locale multilingual automatic"
         case .learnedWords: return "dictionary vocabulary corrections custom words names spelling"
         case .focusedWindow: return "context screen capture focused window front app"
         case .interactionSounds: return "clicks chime blip sound effects feedback audio"
@@ -323,7 +334,8 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .saveChats: return "chat history conversations remember save"
         case .memories: return "memory forget remember"
         case .usageAnalytics: return "analytics consent tracking usage privacy posthog opt in"
-        case .phoneAccess: return "phone mobile remote away iphone android pair qr wifi network inbox"
+        case .iphoneCompanion: return "phone mobile iphone ios testflight pair qr sync workspace mac"
+        case .phoneAccess: return "browser android phone pair qr wifi local network inbox"
         case .whatLeavesThisMac: return "cloud data privacy sent"
         case .eraseData: return "delete reset wipe erase remove all data"
         }

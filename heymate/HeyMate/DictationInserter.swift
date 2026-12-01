@@ -37,6 +37,46 @@ nonisolated enum DictationPastePolicy {
     }
 }
 
+nonisolated enum DictationTerminalPolicy {
+    private static let terminalApps: Set<String> = [
+        "com.apple.terminal", "com.googlecode.iterm2", "com.mitchellh.ghostty",
+        "dev.warp.warp-stable", "dev.warp.warp-preview", "org.alacritty",
+        "com.github.wez.wezterm", "net.kovidgoyal.kitty"
+    ]
+    private static let terminalEditorApps: Set<String> = [
+        "com.microsoft.vscode", "com.microsoft.vscodeinsiders", "com.todesktop.230313mzl4w4u92"
+    ]
+
+    static func deliveryText(_ text: String, bundleIdentifier: String?, fieldLabels: [String]?) -> String {
+        guard isTerminal(bundleIdentifier: bundleIdentifier, fieldLabels: fieldLabels) else { return text }
+        // Terminal paste can interpret CR/LF as Return and other control
+        // characters as key bindings. Collapse each run to a space.
+        return text.unicodeScalars.split { scalar in
+            scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value)
+                || CharacterSet.newlines.contains(scalar)
+        }.map(String.init).joined(separator: " ")
+    }
+
+    static func isTerminal(bundleIdentifier: String?, fieldLabels: [String]?) -> Bool {
+        let bundle = bundleIdentifier?.lowercased() ?? ""
+        let isTerminalEditor = terminalEditorApps.contains(bundle)
+        // A missing AX field in a known editor host could be its terminal.
+        return terminalApps.contains(bundle) || (isTerminalEditor && fieldLabels == nil)
+            || fieldLabels?.contains(where: { isTerminalLabel($0, isTerminalEditor: isTerminalEditor) }) == true
+    }
+
+    private static func isTerminalLabel(_ label: String, isTerminalEditor: Bool) -> Bool {
+        let normalized = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized == "terminal input" { return true }
+        // VS Code labels terminal textareas "Terminal <number>[, <title>]".
+        guard isTerminalEditor, normalized.hasPrefix("terminal ") else { return false }
+        let suffix = normalized.dropFirst("terminal ".count)
+        let number = suffix.prefix { $0.isASCII && $0.isNumber }
+        guard !number.isEmpty else { return false }
+        return suffix.dropFirst(number.count).first.map { $0 == "," || $0.isNewline } ?? true
+    }
+}
+
 /// Everything learnable about the field that currently has keyboard focus.
 /// Used for logging, security heuristics, and debugging output.
 struct FocusedFieldInfo: Equatable {
@@ -105,6 +145,25 @@ enum DictationFieldSecurity {
     }
 }
 
+struct DraftFieldSnapshot {
+    let element: AXUIElement
+    let process: pid_t
+    let value: String
+    let selection: NSRange
+    let isWebEditor: Bool
+
+    func matches(_ other: Self) -> Bool {
+        process == other.process && CFEqual(element, other.element) && value.utf16.elementsEqual(other.value.utf16)
+    }
+
+    func verifiedReplacementRange(of text: String, after: Self) -> NSRange? {
+        guard process == after.process, CFEqual(element, after.element),
+              let selected = Range(selection, in: value),
+              value.replacingCharacters(in: selected, with: text).utf16.elementsEqual(after.value.utf16) else { return nil }
+        return NSRange(location: selection.location, length: text.utf16.count)
+    }
+}
+
 /// Inserts finalized dictation text into whatever text field has keyboard focus.
 enum DictationInserter {
 
@@ -146,6 +205,38 @@ enum DictationInserter {
         return focus.element
     }
 
+    @MainActor
+    static func focusedDraftField() -> DraftFieldSnapshot? {
+        guard !IsSecureEventInputEnabled(), let app = keyboardApplication(),
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              let focus = resolveFocusedElement(in: app),
+              [kAXTextFieldRole, kAXTextAreaRole].contains(focus.info.role ?? ""),
+              !DictationFieldSecurity.isLikelySecure(role: focus.info.role, subrole: focus.info.subrole) else { return nil }
+        let labels = [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { stringValue(of: focus.element, attribute: $0) }
+        guard !DictationTerminalPolicy.isTerminal(bundleIdentifier: app.bundleIdentifier, fieldLabels: labels.isEmpty ? nil : labels),
+              let value = stringValue(of: focus.element, attribute: kAXValueAttribute), value.utf16.count <= 32_000 else { return nil }
+        var raw: CFTypeRef?
+        var selected = CFRange()
+        guard AXUIElementCopyAttributeValue(focus.element, kAXSelectedTextRangeAttribute as CFString, &raw) == .success,
+              let raw, CFGetTypeID(raw) == AXValueGetTypeID(), AXValueGetValue(raw as! AXValue, .cfRange, &selected),
+              selected.location >= 0, selected.length >= 0, selected.location <= value.utf16.count,
+              selected.length <= value.utf16.count - selected.location else { return nil }
+        return DraftFieldSnapshot(element: focus.element, process: app.processIdentifier, value: value,
+            selection: NSRange(location: selected.location, length: selected.length),
+            isWebEditor: hasWebAreaAncestor(focus.element))
+    }
+
+    @MainActor
+    private static func hasWebAreaAncestor(_ field: AXUIElement) -> Bool {
+        var element = field
+        for _ in 0..<24 {
+            guard let parent = elementAttribute(element, kAXParentAttribute) else { return false }
+            if stringValue(of: parent, attribute: kAXRoleAttribute) == "AXWebArea" { return true }
+            element = parent
+        }
+        return false
+    }
+
     /// Inserts text using the priority ladder documented at the top of this
     /// file. Never throws.
     @MainActor
@@ -157,13 +248,14 @@ enum DictationInserter {
         guard !IsSecureEventInputEnabled(), target?.startedInSecureInput != true else {
             return .blockedSecureField
         }
-        if let target, keyboardApplication()?.processIdentifier != target.processIdentifier {
+        guard let application = keyboardApplication() else { return .failed("no focused app") }
+        let targetPID = application.processIdentifier
+        if let target, targetPID != target.processIdentifier {
             return .failed("focused app changed since dictation started")
         }
 
         prepareForDictation()
-        let targetPID = keyboardApplication()?.processIdentifier
-        var resolvedFocus = resolveFocusedElement()
+        var resolvedFocus = resolveFocusedElement(in: application)
         for _ in 0..<4 where resolvedFocus == nil {
             // Electron may publish its tree asynchronously. Do not move a
             // transcript into another app if focus changes during this wait.
@@ -172,7 +264,7 @@ enum DictationInserter {
             guard keyboardApplication()?.processIdentifier == targetPID else {
                 return .failed("focused app changed")
             }
-            resolvedFocus = resolveFocusedElement()
+            resolvedFocus = resolveFocusedElement(in: application)
         }
         guard let focus = resolvedFocus else {
             // AX focus is optional for ordinary keyboard paste. This path is
@@ -180,20 +272,22 @@ enum DictationInserter {
             HeyMateLog.log("DictationInserter: AX focus unavailable; using shortcut target's keyboard paste")
             return await insertUsingShortcutTarget(text, target: target)
         }
-        guard !IsSecureEventInputEnabled() else { return .blockedSecureField }
-        if let target, keyboardApplication()?.processIdentifier != target.processIdentifier {
-            return .failed("focused app changed since dictation started")
-        }
-
         // Security gate — ALWAYS before any mutation.
         if DictationFieldSecurity.isLikelySecure(role: focus.info.role, subrole: focus.info.subrole) {
             HeyMateLog.log("⚠️ DictationInserter: blocked insertion into likely-secure field in \(focus.info.appName ?? "unknown app")")
             return .blockedSecureField
         }
 
+        guard let text = deliveryText(text, application: application, focus: focus) else {
+            return .failed("dictation has no insertable text")
+        }
+        guard !IsSecureEventInputEnabled() else { return .blockedSecureField }
+        guard keyboardApplication()?.processIdentifier == targetPID else {
+            return .failed("focused app changed since dictation started")
+        }
         // Normal paste goes through the editor's input handling. AX writes
         // can return success without updating the app's actual draft state.
-        if await insertViaPasteboard(text, processIdentifier: target?.processIdentifier ?? keyboardApplication()?.processIdentifier) {
+        if await insertViaPasteboard(text, processIdentifier: targetPID) {
             return .insertedViaPasteboard
         }
         if setSelectedText(on: focus.element, to: text) == .success {
@@ -205,7 +299,7 @@ enum DictationInserter {
         // locale/keyboard-layout sensitive, and unreliable for long text — but
         // unlike the rungs above it needs neither AX text support nor a
         // cooperative clipboard.
-        if await insertViaTyping(text) {
+        if await insertViaTyping(text, processIdentifier: targetPID) {
             return .insertedViaTyping
         }
 
@@ -220,21 +314,25 @@ enum DictationInserter {
     @MainActor
     static func insertUsingShortcutTarget(_ text: String, target: DictationInsertionTarget?) async -> InsertionOutcome {
         guard !text.isEmpty else { return .failed("empty text") }
-        guard DictationPastePolicy.allowsUnexposedField(
-            target: target, currentPID: keyboardApplication()?.processIdentifier,
+        guard let application = keyboardApplication(), DictationPastePolicy.allowsUnexposedField(
+            target: target, currentPID: application.processIdentifier,
             secureInput: IsSecureEventInputEnabled(), canPostEvents: CGPreflightPostEventAccess()
         ) else {
             return .failed("no focused field or safe shortcut paste target")
         }
         // If AX does expose a secure field, it remains blocked even if its
         // app did not enable macOS Secure Event Input.
-        if let focus = resolveFocusedElement(),
+        let focus = resolveFocusedElement(in: application)
+        if let focus,
            DictationFieldSecurity.isLikelySecure(role: focus.info.role, subrole: focus.info.subrole) {
             return .blockedSecureField
         }
-        guard keyboardApplication()?.processIdentifier == target?.processIdentifier,
+        guard let text = deliveryText(text, application: application, focus: focus) else {
+            return .failed("dictation has no insertable text")
+        }
+        guard keyboardApplication()?.processIdentifier == application.processIdentifier,
               !IsSecureEventInputEnabled() else { return .failed("paste target changed") }
-        return await insertViaPasteboard(text, processIdentifier: target?.processIdentifier) ? .insertedViaPasteboard
+        return await insertViaPasteboard(text, processIdentifier: application.processIdentifier) ? .insertedViaPasteboard
             : .unsupportedPath("couldn't post dictation paste")
     }
 
@@ -246,8 +344,22 @@ enum DictationInserter {
     }
 
     @MainActor
-    private static func resolveFocusedElement() -> ResolvedFocus? {
-        guard let frontmostApplication = keyboardApplication() else { return nil }
+    private static func deliveryText(_ text: String, application: NSRunningApplication,
+                                     focus: ResolvedFocus?) -> String? {
+        let fieldLabels = focus.map { focus in
+            [kAXTitleAttribute, kAXDescriptionAttribute].compactMap {
+                stringValue(of: focus.element, attribute: $0)
+            }
+        }
+        let delivery = DictationTerminalPolicy.deliveryText(
+            text, bundleIdentifier: application.bundleIdentifier, fieldLabels: fieldLabels
+        )
+        return delivery.isEmpty ? nil : delivery
+    }
+
+    @MainActor
+    private static func resolveFocusedElement(in application: NSRunningApplication? = nil) -> ResolvedFocus? {
+        guard let frontmostApplication = application ?? keyboardApplication() else { return nil }
 
         let applicationElement = AXUIElementCreateApplication(frontmostApplication.processIdentifier)
         // App-scoped focus can succeed when the system-wide AX proxy has no
@@ -372,6 +484,15 @@ enum DictationInserter {
         AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef)
     }
 
+    @MainActor
+    static func pasteIntoVerifiedDraftSelection(_ text: String, field: DraftFieldSnapshot) async -> Bool {
+        guard CGPreflightPostEventAccess() else { return false }
+        return await insertViaPasteboard(text, processIdentifier: field.process) {
+            guard !Task.isCancelled, let current = focusedDraftField() else { return false }
+            return field.matches(current) && current.selection == field.selection
+        }
+    }
+
     // MARK: - Pasteboard + synthetic Cmd+V
 
     /// Puts `text` on the pasteboard, synthesizes Cmd+V toward the frontmost
@@ -379,7 +500,8 @@ enum DictationInserter {
     /// original clipboard contents. Returns false only when the synthetic
     /// events could not even be created.
     @MainActor
-    private static func insertViaPasteboard(_ text: String, processIdentifier: pid_t?) async -> Bool {
+    private static func insertViaPasteboard(_ text: String, processIdentifier: pid_t?,
+                                           verifyTarget: (() -> Bool)? = nil) async -> Bool {
         guard let processIdentifier else { return false }
         let snapshotOfOriginalClipboard = ClipboardSnapshot.save()
 
@@ -405,6 +527,10 @@ enum DictationInserter {
 
         commandVKeyDown.flags = .maskCommand
         commandVKeyUp.flags = .maskCommand
+        guard verifyTarget?() != false else {
+            ClipboardSnapshot.restore(snapshotOfOriginalClipboard, ifUnchangedSince: insertionChangeCount)
+            return false
+        }
         // Address the recipient explicitly. Posting to the global HID tap can
         // be diverted by an overlay or another app while recognition finishes.
         commandVKeyDown.postToPid(processIdentifier)
@@ -432,7 +558,7 @@ enum DictationInserter {
     /// immediately when an event cannot be created (the only way this rung
     /// fails); true once every keystroke has been posted.
     @MainActor
-    private static func insertViaTyping(_ text: String) async -> Bool {
+    private static func insertViaTyping(_ text: String, processIdentifier: pid_t) async -> Bool {
         // Iterate Swift Characters (not UTF-16 units) so surrogate pairs stay
         // inside a single event's payload.
         for character in text {
@@ -448,8 +574,8 @@ enum DictationInserter {
             // The Unicode payload rides on the keyDown — that is the event the
             // receiving app turns into text; the keyUp merely ends the press.
             keyDown.keyboardSetUnicodeString(stringLength: characterCodeUnits.count, unicodeString: &characterCodeUnits)
-            keyDown.post(tap: .cghidEventTap)
-            keyUp.post(tap: .cghidEventTap)
+            keyDown.postToPid(processIdentifier)
+            keyUp.postToPid(processIdentifier)
 
             // Pace the stream so the receiving app drains each keystroke
             // before the next arrives. `try?` mirrors the pasteboard path:

@@ -51,7 +51,7 @@ jobs:
       - name: Set up pinned harness Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.21.0'
+          node-version: '24.22.3'
       - name: Check custom Pi harness
         run: |
           python3 heymate/scripts/pi-runtime-tests.py
@@ -141,7 +141,7 @@ jobs:
       - name: Set up pinned harness Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.21.0'
+          node-version: '24.22.3'
 
       # Release builds refuse to run without a staged Pi harness payload.
       - name: Prepare Pi harness payload

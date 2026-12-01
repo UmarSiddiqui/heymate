@@ -96,7 +96,11 @@ const GOLDEN = {
   tour: `spotlight(300, 300, 200, 100); jobTicket(100, 100, {title: 'Your mashup', steps: ['listen', 'match', 'pick'], time: '2 min', icon: 'chart', handOff: {task: 't'}}); dreamMedal(800, 300, '$1', {caption: 'from a stranger'}); sticky(900, 550, 'Note', 'mint'); cheer(600, 700)`,
 };
 const EXPECTED = JSON.parse(fs.readFileSync(new URL('draw-pieces-golden.json', import.meta.url), 'utf8'));
-const fingerprint = marks => createHash('sha256').update(JSON.stringify(marks, (k, v) => (typeof v === 'number' ? Math.round(v * 1000) / 1000 : v))).digest('hex');
+// Scroll anchors describe tracking, independent of the mark's initial appearance.
+const fingerprint = marks => createHash('sha256').update(JSON.stringify(marks, (k, v) => {
+  if (k === 'scrollAnchor') return undefined;
+  return typeof v === 'number' ? Math.round(v * 1000) / 1000 : v;
+})).digest('hex');
 
 test('drawings look the way they did', () => {
   const hosts = { plain: {}, gold2x: { __mateInk: '#D4A017', __canvasUnitPoints: 2 }, windows: { __hostDrawsWindows: true, __hostDrawsMarquee: true } };
