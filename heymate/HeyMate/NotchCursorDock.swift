@@ -12,6 +12,8 @@ import SwiftUI
 
 struct NotchCursorDock: View {
     @ObservedObject var companionManager: CompanionManager
+    /// The floating notch home draws it as one of its bottom pills.
+    var homePill = false
 
     var body: some View {
         rocketLauncherControl
@@ -21,7 +23,7 @@ struct NotchCursorDock: View {
         let phase = companionManager.cursorDockPhase
         let canToggle = phase.acceptsDeploymentToggle && companionManager.voiceState == .idle
 
-        return Button(action: {
+        let button = Button(action: {
             companionManager.toggleCursorDeployment()
         }) {
             HStack(spacing: 5) {
@@ -43,16 +45,23 @@ struct NotchCursorDock: View {
                     .lineLimit(1)
             }
             .foregroundColor(phase == .deployed ? DS.Colors.textPrimary : DS.Colors.textSecondary)
-            .padding(.horizontal, 10)
-            .frame(height: NotchControlMetrics.controlSize)
+            .padding(.horizontal, homePill ? 0 : 10)
+            .frame(height: homePill ? nil : NotchControlMetrics.controlSize)
         }
-        // Borderless like the rest of the notch. A deployed buddy keeps a
-        // soft accent fill so "it is out" still reads at a glance.
-        .notchSoftButtonStyle(
-            .capsule,
-            isActive: phase == .deployed,
-            activeFill: DS.Colors.accent.opacity(0.22)
-        )
+
+        return Group {
+            if homePill {
+                button.buttonStyle(NotchHomePillStyle())
+            } else {
+                // Borderless like the rest of the notch. A deployed buddy keeps a
+                // soft accent fill so "it is out" still reads at a glance.
+                button.notchSoftButtonStyle(
+                    .capsule,
+                    isActive: phase == .deployed,
+                    activeFill: DS.Colors.accent.opacity(0.22)
+                )
+            }
+        }
         .disabled(!canToggle)
         .help(launcherHelp(for: phase, canToggle: canToggle))
         .accessibilityLabel(launcherTitle(for: phase))
