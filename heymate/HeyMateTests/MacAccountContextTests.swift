@@ -69,4 +69,27 @@ struct MacAccountContextTests {
     @Test func emptyInboxSaysSo() {
         #expect(MacAccountContext.mailPromptBlock(rawOutput: "\"\"").contains("the inbox is empty"))
     }
+
+    @Test func remindersQuestionsReadReminders() {
+        #expect(MacAccountContext.topics(in: "Review my overdue “Invite guests for Dai” reminder") == [.reminders])
+        #expect(MacAccountContext.topics(in: "what's on my to-do list") == [.reminders])
+        #expect(MacAccountContext.topics(in: "what's on today") == [.calendar])
+    }
+
+    @Test func remindersBlockPutsOverdueFirstWithListAndNotes() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let block = MacAccountContext.remindersPromptBlock([
+            .init(title: "Buy flowers", list: "Home", due: nil),
+            .init(title: "Book venue", list: "Dai", due: now.addingTimeInterval(86_400)),
+            .init(title: "Invite guests for Dai", list: "Dai", due: now.addingTimeInterval(-60 * 86_400),
+                  notes: "Ana, Sam\nand the cousins", priority: 1)
+        ], now: now)
+        let lines = block.split(separator: "\n").map(String.init)
+        #expect(lines[1].hasPrefix("- Invite guests for Dai [list: Dai] · overdue since "))
+        #expect(lines[1].hasSuffix("priority 1 · notes: Ana, Sam and the cousins"))
+        #expect(lines[2].hasPrefix("- Book venue [list: Dai] · due "))
+        #expect(lines[3] == "- Buy flowers [list: Home]")
+        #expect(MacAccountContext.remindersPromptBlock([], now: now).contains("- no open reminders."))
+    }
 }
+

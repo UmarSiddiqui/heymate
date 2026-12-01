@@ -57,6 +57,30 @@ heymate_require_developer_id() {
   fi
 }
 
+# Mach-O files in a bundle, NUL-separated. Reads each file's magic number in
+# one Python pass instead of running `file` on every file: the bundled Node
+# runtimes hold tens of thousands of files, which took minutes.
+heymate_macho_files() {
+  /usr/bin/python3 -I -c '
+import os, sys
+thin = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe"}
+fat = {b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf"}
+for root, _, names in os.walk(sys.argv[1]):
+    for name in names:
+        path = os.path.join(root, name)
+        if os.path.islink(path) or not os.path.isfile(path):
+            continue
+        try:
+            with open(path, "rb") as handle:
+                head = handle.read(8)
+        except OSError:
+            continue
+        # Java class files share the fat magic; their next word is a large version.
+        if head[:4] in thin or (head[:4] in fat and 0 < int.from_bytes(head[4:8], "big") < 32):
+            sys.stdout.write(path + "\0")
+' "$1"
+}
+
 # Notarization rejects any Mach-O without a secure timestamp, and any
 # executable without the hardened runtime. Checking up front gives a clear
 # list instead of a rejected submission.
@@ -65,7 +89,6 @@ heymate_require_notarizable_bundle() {
   local failures=0 file kind details
   while IFS= read -r -d '' file; do
     kind=$(file -b "$file")
-    case "$kind" in *Mach-O*) ;; *) continue ;; esac
     if ! details=$(codesign -dvv "$file" 2>&1); then
       echo "Unsigned Mach-O: $file" >&2
       failures=$((failures + 1))
@@ -83,7 +106,7 @@ heymate_require_notarizable_bundle() {
         fi
         ;;
     esac
-  done < <(find "$bundle" -type f -print0)
+  done < <(heymate_macho_files "$bundle")
   if [ "$failures" -gt 0 ]; then
     echo "$failures nested signature problem(s) would fail notarization" >&2
     return 1
@@ -96,14 +119,13 @@ heymate_reject_debug_entitlements_in_bundle() {
   local bundle="$1"
   local failures=0 file
   while IFS= read -r -d '' file; do
-    case "$(file -b "$file")" in *Mach-O*) ;; *) continue ;; esac
     # plutil -extract reads the dots in the key as a path, so match the XML.
     if codesign -d --entitlements - --xml "$file" 2>/dev/null | tr -d ' \t\n' \
         | grep -q '<key>com.apple.security.get-task-allow</key><true/>'; then
       echo "get-task-allow is set: $file" >&2
       failures=$((failures + 1))
     fi
-  done < <(find "$bundle" -type f -print0)
+  done < <(heymate_macho_files "$bundle")
   [ "$failures" -eq 0 ]
 }
 
