@@ -2,7 +2,7 @@
 //  AppThemeTests.swift
 //  HeyMateTests
 //
-//  Theme color persists, unknown values fall back to Signal blue, and
+//  Theme color persists, unknown values fall back to Leaf green, and
 //  notch chrome remains solid black regardless of old rim preferences.
 //
 
@@ -13,7 +13,8 @@ import Testing
 
 struct AppThemeTests {
 
-    @Test func unknownHexFallsBackToSignalBlue() {
+    @Test func unknownHexFallsBackToLeafGreen() {
+        #expect(AppTheme.defaultHex == "22C55E")
         #expect(AppTheme.resolvedHex(storedRawValue: nil) == AppTheme.defaultHex)
         #expect(AppTheme.resolvedHex(storedRawValue: "not-a-color") == AppTheme.defaultHex)
         #expect(AppTheme.resolvedHex(storedRawValue: "#3380FF") == "3380FF")

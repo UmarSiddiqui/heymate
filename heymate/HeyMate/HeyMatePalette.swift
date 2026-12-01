@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Color tokens shared by the Mac workspace and iPhone companion.
 enum HeyMatePalette {
-    static let defaultAccentHex = "3380FF"
+    /// Leaf green: HeyMate's own accent, distinct from other notch buddies' blue.
+    static let defaultAccentHex = "22C55E"
     static let workspace = rgb(0x0F0F0F)
     static let rail = rgb(0x121212)
     static let surface = rgb(0x181818)

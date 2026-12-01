@@ -25,6 +25,8 @@ struct NotchTodayProposals: View {
     var onCloseHome: () -> Void = {}
     /// Snapshot renders open the deck already spread.
     var startsSpread = false
+    /// Shown along the bottom of the home's main card, such as AI usage.
+    var heroFooter: AnyView? = nil
     @ObservedObject var inbox: MateInboxStore = .shared
     @ObservedObject private var heartbeats = MateHeartbeatStore.shared
     @State private var lastRequestedMateID: UUID?
@@ -105,8 +107,8 @@ struct NotchTodayProposals: View {
     }
 
     private func deckTitle(_ count: Int) -> String {
-        return count == 1 ? SetupLocalization.text("1 thing your mates can do today")
-            : SetupLocalization.format("%lld things your mates can do today", count)
+        return count == 1 ? SetupLocalization.text("1 thing I can take off your plate")
+            : SetupLocalization.format("%lld things I can take off your plate", count)
     }
 
     private var checkInStatus: String {
@@ -351,7 +353,7 @@ struct NotchTodayProposals: View {
                             .font(.system(size: 21, weight: .bold, design: .rounded))
                             .foregroundStyle(DS.Colors.paperInk)
                             .fixedSize(horizontal: false, vertical: true)
-                        Text(SetupLocalization.text("Choose what they take on."))
+                        Text(SetupLocalization.text("Pick what I take on today."))
                             .font(DS.Fonts.bodyLarge)
                             .foregroundStyle(DS.Colors.paperInkSecondary)
                         mateFaces(preview).padding(.top, 4)
@@ -374,7 +376,14 @@ struct NotchTodayProposals: View {
                 .dsCapsuleButtonStyle(.primary, height: DS.ControlSize.large)
                 .focused($focusedControl, equals: .showSuggestions)
                 .accessibilityIdentifier("notch-today-see-all")
-                .padding(.bottom, 16)
+                .padding(.bottom, heroFooter == nil ? 16 : 10)
+            }
+            if let heroFooter {
+                heroFooter
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .frame(maxWidth: .infinity)
+                    .background(DS.Colors.paperStrip)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
