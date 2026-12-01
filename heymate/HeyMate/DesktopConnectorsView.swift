@@ -22,6 +22,7 @@ struct DesktopConnectorsView: View {
 
     @State private var searchText = ""
     @State private var isShowingWebSetup = false
+    @State private var webSetupSuggestion: ContextualConnectorSuggestion?
     @State private var connectorAwaitingKeyEntry: Connector?
     @State private var connectorAwaitingCommandEntry: Connector?
     @State private var apiKeyDraft = ""
@@ -49,7 +50,7 @@ struct DesktopConnectorsView: View {
                 if let failure = composioToolkitDirectory.loadFailureMessage {
                     Text(failure).font(DS.Fonts.caption).foregroundStyle(DS.Colors.warningText)
                 }
-                if !composioConnections.isConfigured { composioSetupCard }
+                if !composioConnections.isConfigured { composioSetupCard() }
                 DisclosureGroup("Google accounts on this Mac") { googleAccountCard.padding(.top, 12) }
                     .disclosureGroupStyle(.ds)
                     .font(DS.Fonts.control)
@@ -63,10 +64,16 @@ struct DesktopConnectorsView: View {
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
         .background(WorkspaceBackground())
-        .sheet(isPresented: $isShowingWebSetup) {
+        .onChange(of: companionManager.contextualConnectorSetup, initial: true) { _, suggestion in
+            guard suggestion != nil else { return }
+            webSetupSuggestion = companionManager.consumeContextualConnectorSetup()
+            isShowingWebSetup = true
+        }
+        .sheet(isPresented: $isShowingWebSetup, onDismiss: { webSetupSuggestion = nil }) {
             VStack(alignment: .trailing, spacing: 12) {
                 Button("Done") { isShowingWebSetup = false }.buttonStyle(.plain)
-                composioSetupCard
+                composioSetupCard(toolkitName: webSetupSuggestion?.toolkitName)
+                if let webSetupSuggestion { contextualSignIn(for: webSetupSuggestion) }
             }
             .padding(24).frame(width: 520)
             .background(DS.Colors.background)
@@ -99,15 +106,15 @@ struct DesktopConnectorsView: View {
                 switch prompt?.kind {
                 case .connector(let connector):
                     Task { await runtime.disconnect(connector) }
-                case .composio(let slug, _):
-                    Task { await composioConnections.disconnect(slug) }
+                case .composio(let slug, _, let accountID):
+                    Task { await composioConnections.disconnect(slug, accountID: accountID) }
                 case nil:
                     break
                 }
             }
             Button("Cancel", role: .cancel) { disconnectPrompt = nil }
         } message: {
-            Text("HeyMate will forget this connection on this Mac.")
+            Text("This disconnects the selected connection from HeyMate.")
         }
         .confirmationDialog(
             commandRemovalPrompt.map { "Remove the command for \($0.displayName)?" } ?? "Remove the command?",
@@ -183,6 +190,13 @@ struct DesktopConnectorsView: View {
                             accounts: composioConnections.availableAccounts[toolkit.slug] ?? [],
                             selectedAccountID: composioConnections.records[toolkit.slug]?.connectedAccountID,
                             onSelectAccount: { account in Task { await composioConnections.selectAccount(account) } },
+                            accountLabels: composioConnections.accountLabels,
+                            onLabelAccount: { account, label in composioConnections.setLabel(label, for: account) },
+                            onDisconnectAccount: { account in
+                                disconnectPrompt = .init(kind: .composio(slug: toolkit.slug,
+                                    name: "\(toolkit.name) · \(composioConnections.label(for: account))",
+                                    accountID: account.connectedAccountID))
+                            },
                             onReconnect: {
                                 if composioConnections.isConfigured {
                                     Task { await composioConnections.connect(toolkit, replacingAccount: true) }
@@ -239,9 +253,9 @@ struct DesktopConnectorsView: View {
         )
     }
 
-    private var composioSetupCard: some View {
+    private func composioSetupCard(toolkitName: String? = nil) -> some View {
         DesktopCard(
-            title: "More integrations (optional)",
+            title: toolkitName.map { "Set up \($0)" } ?? "More integrations (optional)",
             footnote: "Mac apps like Calendar and Notes never need this. It is only for web apps."
         ) {
             HStack(spacing: 12) {
@@ -250,7 +264,7 @@ struct DesktopConnectorsView: View {
                     .frame(width: 38, height: 38)
                     .background(DS.Colors.surface3, in: RoundedRectangle(cornerRadius: DS.CornerRadius.large, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Want Gmail, Slack, Notion, and more?")
+                    Text(toolkitName.map { "Connect \($0) with Composio" } ?? "Want Gmail, Slack, Notion, and more?")
                         .font(DS.Fonts.headline)
                     Text("Paste a free Composio key below. Your app logins stay with Composio.")
                         .font(DS.Fonts.caption)
@@ -261,6 +275,33 @@ struct DesktopConnectorsView: View {
             }
             ComposioKeyRow(companionManager: companionManager)
                 .padding(.top, 10)
+        }
+    }
+
+    @ViewBuilder
+    private func contextualSignIn(for suggestion: ContextualConnectorSuggestion) -> some View {
+        let state = composioConnections.state(for: suggestion.toolkitSlug)
+        if state.isConnected {
+            Label("\(suggestion.toolkitName) connected", systemImage: "checkmark.circle")
+                .font(DS.Fonts.control)
+        } else if state == .connecting {
+            Label((composioConnections.signInStage(for: suggestion.toolkitSlug) ?? .preparing).message, systemImage: "link")
+                .font(DS.Fonts.control)
+            if composioConnections.canStopWaitingForSignIn(suggestion.toolkitSlug) {
+                Button("Stop waiting") {
+                    composioConnections.stopWaitingForSignIn(suggestion.toolkitSlug)
+                }
+                .dsCapsuleButtonStyle(.quiet)
+            }
+        } else {
+            if case .needsAttention(let reason) = state {
+                SettingsInlineHelp(reason, tone: .attention)
+            }
+            Button(state == .notConnected ? "Continue to sign-in" : "Retry sign-in") {
+                Task { await composioConnections.connect(suggestion.toolkit) }
+            }
+            .dsCapsuleButtonStyle(.primary)
+            .disabled(!composioConnections.isConfigured || !store.connectionState(for: ComposioSessionStore.connectorID).isConnected)
         }
     }
 
@@ -508,7 +549,8 @@ struct DesktopConnectorsView: View {
     }
 
     private func requestComposioDisconnect(_ toolkit: ComposioToolkit) {
-        disconnectPrompt = DisconnectPrompt(kind: .composio(slug: toolkit.slug, name: toolkit.name))
+        disconnectPrompt = DisconnectPrompt(kind: .composio(slug: toolkit.slug, name: toolkit.name,
+            accountID: composioConnections.records[toolkit.slug]?.connectedAccountID))
     }
 
     private func beginLaunchCommandEntry(for connector: Connector) {
@@ -667,7 +709,7 @@ struct DesktopConnectorsView: View {
 private struct DisconnectPrompt: Identifiable {
     enum Kind {
         case connector(Connector)
-        case composio(slug: String, name: String)
+        case composio(slug: String, name: String, accountID: String?)
     }
 
     let id = UUID()
@@ -677,7 +719,7 @@ private struct DisconnectPrompt: Identifiable {
         switch kind {
         case .connector(let connector):
             return connector.displayName
-        case .composio(_, let name):
+        case .composio(_, let name, _):
             return name
         }
     }
@@ -949,6 +991,9 @@ private struct ComposioToolkitCard: View {
     let accounts: [ComposioConnectedAccountSummary]
     let selectedAccountID: String?
     let onSelectAccount: (ComposioConnectedAccountSummary) -> Void
+    let accountLabels: [String: String]
+    let onLabelAccount: (ComposioConnectedAccountSummary, String?) -> Void
+    let onDisconnectAccount: (ComposioConnectedAccountSummary) -> Void
     let onReconnect: () -> Void
 
     @State private var isHovered = false
@@ -980,7 +1025,48 @@ private struct ComposioToolkitCard: View {
                         .buttonStyle(ToolkitCardButtonStyle(prominence: .primary))
                 }
             }
-            if state.isConnected {
+            if ComposioConnectionsRuntime.multiAccountToolkits.contains(toolkit.slug), !accounts.isEmpty {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(accounts, id: \.connectedAccountID) { account in
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(accountLabels[account.connectedAccountID] ?? account.displayName)
+                                    .font(DS.Fonts.headline)
+                                if accountLabels[account.connectedAccountID] != nil {
+                                    Text(account.displayName).font(DS.Fonts.caption)
+                                        .foregroundStyle(DS.Colors.textSecondary)
+                                }
+                            }
+                            Spacer()
+                            if selectedAccountID == account.connectedAccountID, state.isConnected {
+                                Text("Default").font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
+                            }
+                            Menu {
+                                Button("Use as default") { onSelectAccount(account) }
+                                    .disabled(selectedAccountID == account.connectedAccountID && state.isConnected)
+                                Button("Label Work") { onLabelAccount(account, "Work") }
+                                    .disabled(accounts.contains { $0.connectedAccountID != account.connectedAccountID && accountLabels[$0.connectedAccountID] == "Work" })
+                                Button("Label Personal") { onLabelAccount(account, "Personal") }
+                                    .disabled(accounts.contains { $0.connectedAccountID != account.connectedAccountID && accountLabels[$0.connectedAccountID] == "Personal" })
+                                Button("Clear label") { onLabelAccount(account, nil) }
+                                    .disabled(accountLabels[account.connectedAccountID] == nil)
+                                Divider()
+                                Button("Disconnect this account", role: .destructive) { onDisconnectAccount(account) }
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+                            .disabled(state == .connecting)
+                            .accessibilityLabel("Manage \(accountLabels[account.connectedAccountID] ?? account.displayName)")
+                        }
+                        .padding(10)
+                    }
+                    Button("Add another account", action: onReconnect)
+                        .buttonStyle(ToolkitCardButtonStyle(prominence: .secondary))
+                        .disabled(state == .connecting)
+                }
+            } else if state.isConnected {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 10) {
                         Image(systemName: "person.crop.circle").font(.system(size: 24)).foregroundStyle(DS.Colors.textSecondary)

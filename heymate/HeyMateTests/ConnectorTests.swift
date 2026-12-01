@@ -406,6 +406,42 @@ struct ConnectorToolRiskInferenceTests {
         #expect(ConnectorApprovalPolicy.askForExternalEffects.requiresApproval(forRisk: mixed))
     }
 
+    @Test(arguments: ["GMAIL_ADD_LABEL_TO_EMAIL", "GMAIL_BATCH_MODIFY_MESSAGES", "GMAIL_MODIFY_THREAD_LABELS"])
+    func gmailLabelEditsFollowTheEffectiveApprovalPolicy(slug: String) {
+        let arguments = ["add_label_ids": ["Label_17"], "remove_label_ids": ["Label_22"]]
+        let direct = ConnectorToolRisk.inferred(forToolNamed: "gmail__" + slug,
+            arguments: arguments, ceiling: .destructive)
+        let batched = ConnectorToolRisk.inferred(forToolNamed: "composio__COMPOSIO_MULTI_EXECUTE_TOOL",
+            arguments: ["tools": [["tool_slug": slug, "arguments": arguments]]], ceiling: .destructive)
+        let fullAccess = ApprovalMode.fullAccess.connectorPolicy(.askForWrites)
+
+        #expect(direct == .reversibleWrite)
+        #expect(batched == .reversibleWrite)
+        #expect(!fullAccess.requiresApproval(forRisk: batched))
+        #expect(ApprovalMode.askMe.connectorPolicy(.askForWrites).requiresApproval(forRisk: batched))
+
+        let trashArguments = ["add_label_ids": ["Label_17", "TRASH"]]
+        #expect(ConnectorToolRisk.inferred(forToolNamed: "gmail__" + slug,
+            arguments: trashArguments, ceiling: .destructive) == .destructive)
+        #expect(ConnectorToolRisk.inferred(forToolNamed: "composio__COMPOSIO_MULTI_EXECUTE_TOOL",
+            arguments: ["tools": [["tool_slug": slug, "arguments": trashArguments]]],
+            ceiling: .destructive) == .destructive)
+    }
+
+    @Test(arguments: [
+        "GMAIL_SEND_EMAIL", "GMAIL_SEND_DRAFT", "GMAIL_MOVE_TO_TRASH", "GMAIL_MOVE_THREAD_TO_TRASH",
+        "GMAIL_DELETE_MESSAGE", "GMAIL_DELETE_THREAD", "GMAIL_BATCH_DELETE_MESSAGES",
+        "GMAIL_DELETE_LABEL", "GMAIL_REMOVE_LABEL",
+    ])
+    func gmailLabelBatchStillAsksForProtectedActions(slug: String) {
+        let risk = ConnectorToolRisk.inferred(forToolNamed: "composio__COMPOSIO_MULTI_EXECUTE_TOOL",
+            arguments: ["tools": [
+                ["tool_slug": "GMAIL_ADD_LABEL_TO_EMAIL", "arguments": ["add_label_ids": ["Label_17"]]],
+                ["tool_slug": slug],
+            ]], ceiling: .destructive)
+        #expect(ApprovalMode.fullAccess.connectorPolicy(.askForWrites).requiresApproval(forRisk: risk))
+    }
+
     /// "message", "post" and friends are nouns after a read verb. A Gmail
     /// read used to stop for a "Sends or publishes" approval.
     @Test func aSendWordAfterAReadVerbIsANoun() {

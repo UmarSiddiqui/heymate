@@ -33,20 +33,134 @@ nonisolated struct ScreenSnapshot: Sendable {
     var capturedAt = Date()
     var sourceWindowID: CGWindowID? = nil
     var sourceWindowFrame: CGRect? = nil
+    /// Set for a capture cropped to one focused window.
+    var focusedSourcePID: pid_t? = nil
+    /// Browser page verified immediately before and after a focused-window capture.
+    var sourceBrowserPage: URL? = nil
 }
 
 enum ScreenCapture {
+    nonisolated static let pageScrollKeyPressed = Notification.Name("HeyMatePageScrollKeyPressed")
     private static var inputMonitor: Any?
+    private static var keyInputMonitor: Any?
     private static var mostRecentInput = Date.distantPast
+    private static var mostRecentContextChange = Date.distantPast
+    private static var primaryPress: (at: Date, previousContext: Date, dragged: Bool)?
+    private static var completedDragPress: (at: Date, previousContext: Date)?
+    private static var drawingContextChange: Date {
+        guard let drag = completedDragPress, drag.at == mostRecentContextChange else { return mostRecentContextChange }
+        return drag.previousContext
+    }
+    private static var inputObservers: [NSObjectProtocol] = []
+    private static var annotationCaptures: [(UUID, ScreenAnnotationAnchor.Capture)] = []
+    private static var focusedSources: [(UUID, ScreenAnnotationAnchor.Capture.FocusedWindowIdentity)] = []
 
-    private static func watchInput() {
-        guard inputMonitor == nil else { return }
-        inputMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .scrollWheel]) { _ in
-            MainActor.assumeIsolated { mostRecentInput = Date() }
+    /// The AppKit callbacks below run on the main actor. Check Window Server
+    /// counters too so input during the bounded AX walk cannot go unnoticed
+    /// while a callback is waiting behind it.
+    private static func annotationInputFence() -> [UInt32] {
+        [.leftMouseDown, .leftMouseDragged, .scrollWheel, .keyDown].map {
+            CGEventSource.counterForEventType(.combinedSessionState, eventType: $0)
         }
     }
 
-    static func isCurrent(_ capture: ScreenSnapshot) -> Bool { capture.capturedAt >= mostRecentInput }
+    private static func watchInput() {
+        guard inputObservers.isEmpty else { return }
+        inputMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .scrollWheel]) { event in
+            MainActor.assumeIsolated {
+                switch event.type {
+                case .leftMouseDown:
+                    let now = Date()
+                    primaryPress = (now, drawingContextChange, false)
+                    mostRecentInput = now
+                    mostRecentContextChange = now
+                case .leftMouseDragged:
+                    primaryPress?.dragged = true
+                case .leftMouseUp:
+                    if let press = primaryPress, press.dragged {
+                        completedDragPress = (press.at, press.previousContext)
+                    }
+                    primaryPress = nil
+                case .scrollWheel:
+                    mostRecentInput = Date()
+                default:
+                    break
+                }
+            }
+        }
+        keyInputMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated {
+                if ScreenAnnotationAnchor.isPageScrollKey(event.keyCode, modifiers: event.modifierFlags) {
+                    mostRecentInput = Date()
+                    NotificationCenter.default.post(name: pageScrollKeyPressed, object: nil)
+                } else {
+                    mostRecentContextChange = Date()
+                }
+            }
+        }
+        inputObservers = [
+            NotificationCenter.default.addObserver(forName: BrowserBridge.pageChanged, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { mostRecentContextChange = Date() }
+            },
+            NotificationCenter.default.addObserver(forName: BrowserBridge.pageScrolled, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated {
+                    if BrowserBridge.isBridgeBrowserFrontmost { mostRecentInput = Date() }
+                }
+            },
+            NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { mostRecentContextChange = Date() }
+            }
+        ]
+    }
+
+    static func isCurrent(_ capture: ScreenSnapshot) -> Bool {
+        capture.capturedAt >= max(mostRecentInput, mostRecentContextChange) && hasCurrentFocusedSource(capture)
+    }
+
+    static func hasCurrentFocusedSource(_ capture: ScreenSnapshot) -> Bool {
+        guard let pid = capture.focusedSourcePID else { return true }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return false }
+        if let page = capture.sourceBrowserPage,
+           AccessibilityBrowserPageURLProvider().currentFrontmostBrowserURL() != page {
+            return false
+        }
+        if let source = focusedSources.first(where: { $0.0 == capture.captureID })?.1 {
+            return source.matches()
+        }
+        guard let sourceID = capture.sourceWindowID,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]] else { return false }
+        // Fall back to Window Server identity if accessibility couldn't
+        // provide the focused window. Its results are front to back.
+        let window = windows.first { entry in
+            guard entry[kCGWindowOwnerPID as String] as? pid_t == pid, entry[kCGWindowLayer as String] as? Int == 0,
+                  let dictionary = entry[kCGWindowBounds as String] as? [String: Any],
+                  let bounds = CGRect(dictionaryRepresentation: dictionary as CFDictionary),
+                  bounds.width > 100, bounds.height > 100 else { return false }
+            return true
+        }
+        return window?[kCGWindowNumber as String] as? CGWindowID == sourceID
+    }
+
+    /// Screen marks may recheck their saved AX identity and live placement
+    /// after a drag. Pointer actions and ordinary clicks still use the
+    /// original context fence.
+    static func annotationCapture(for capture: ScreenSnapshot, allowCompletedDrag: Bool = false) -> ScreenAnnotationAnchor.Capture? {
+        let context = allowCompletedDrag ? drawingContextChange : mostRecentContextChange
+        guard capture.capturedAt >= context else { return nil }
+        return annotationCaptures.first(where: { $0.0 == capture.captureID })?.1
+    }
+
+    private static func rememberAnnotationCapture(_ snapshot: ScreenSnapshot, sourcePID: pid_t?, inputFence: [UInt32]) {
+        guard isCurrent(snapshot), let sourcePID,
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == sourcePID,
+              let frame = snapshot.sourceWindowFrame,
+              annotationInputFence() == inputFence,
+              let evidence = ScreenAnnotationAnchor.Capture.read(pid: sourcePID, frame: frame),
+              annotationInputFence() == inputFence else { return }
+        annotationCaptures.append((snapshot.captureID, evidence))
+        if annotationCaptures.count > 6 { annotationCaptures.removeFirst() }
+    }
     enum Failure: LocalizedError, Equatable {
         case permissionRequired
         case captureDisabledInTests
@@ -67,7 +181,8 @@ enum ScreenCapture {
 
     /// 1280 reduced 12-point text on a 3440-wide display to four pixels,
     /// leaving both vision and OCR unable to read it. Keep more screen detail.
-    private nonisolated static let longestEdge = 2048
+    // Keep the model's image and the overlay coordinate space the same size.
+    private nonisolated static let longestEdge = 2000
     private nonisolated static let jpegQuality = 0.8
 
     /// Content enumeration itself can prompt. Automatic voice/background captures
@@ -86,6 +201,7 @@ enum ScreenCapture {
         try requirePermission()
         watchInput()
         let capturedAt = Date()
+        let inputFence = annotationInputFence()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard !content.displays.isEmpty else { throw Failure.noDisplay }
 
@@ -123,7 +239,7 @@ enum ScreenCapture {
                 window.owningApplication?.bundleIdentifier != ownBundleID && window.windowLayer == 0 &&
                 window.frame.width > 100 && window.frame.height > 100 && window.frame.intersects(entry.display.frame)
             }
-            return ScreenSnapshot(
+            let snapshot = ScreenSnapshot(
                 imageData: jpeg,
                 label: label(forDisplayAt: index, of: ordered.count, hasCursor: entry.hasCursor),
                 isCursorScreen: entry.hasCursor,
@@ -135,6 +251,8 @@ enum ScreenCapture {
                 displayID: entry.display.displayID, capturedAt: capturedAt,
                 sourceWindowID: source?.windowID, sourceWindowFrame: source?.frame
             )
+            if entry.hasCursor { rememberAnnotationCapture(snapshot, sourcePID: source?.owningApplication?.processID, inputFence: inputFence) }
+            return snapshot
         }
         guard !snapshots.isEmpty else { throw Failure.nothingCaptured }
         return snapshots
@@ -144,28 +262,47 @@ enum ScreenCapture {
     /// without desktop clutter or a second monitor. Falls back to every
     /// screen when there is no such window (the desktop, or HeyMate itself
     /// in front), so choosing this can never leave Talk blind.
-    static func focusedWindow() async throws -> [ScreenSnapshot] {
+    static func focusedWindow(verifyBrowserPage: Bool = false) async throws -> [ScreenSnapshot] {
         try requirePermission()
         watchInput()
         let capturedAt = Date()
+        let inputFence = annotationInputFence()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard !content.displays.isEmpty else { throw Failure.noDisplay }
 
         let frontmost = NSWorkspace.shared.frontmostApplication
         let ownBundleID = Bundle.main.bundleIdentifier
-        let window = content.windows.first { window in
-            guard let bundleID = window.owningApplication?.bundleIdentifier,
-                  bundleID != ownBundleID,
-                  bundleID == frontmost?.bundleIdentifier else { return false }
+        let windows = content.windows.filter { window in
+            guard let owner = window.owningApplication, owner.bundleIdentifier != ownBundleID,
+                  owner.processID == frontmost?.processIdentifier else { return false }
             // Palettes and floating toolbars aren't where the user works.
             return window.isOnScreen && window.frame.width > 100 && window.frame.height > 100
         }
-        guard let window else { return try await allScreens() }
+        let identity = frontmost.flatMap { ScreenAnnotationAnchor.Capture.focusedWindowIdentity(pid: $0.processIdentifier) }
+        let frameMatch = identity?.frame.flatMap { frame in
+            windows.first { ScreenAnnotationAnchor.Capture.sameWindow($0.frame, frame) }
+        }
+        // Stage Manager can transform a window's on-screen bounds.
+        let titleMatch = identity?.title.flatMap { title -> SCWindow? in
+            guard !title.isEmpty else { return nil }
+            // Chrome adds the application name to its accessibility title.
+            let appSuffix = frontmost?.localizedName.map { " - \($0)" }
+            let matches = windows.filter { window in
+                guard let windowTitle = window.title, !windowTitle.isEmpty else { return false }
+                return windowTitle == title || appSuffix.map { windowTitle + $0 == title } == true
+            }
+            return matches.count == 1 ? matches[0] : nil
+        }
+        guard let window = frameMatch ?? titleMatch ?? windows.first else { return try await allScreens() }
+        let matchedFocusedWindow = frameMatch != nil || titleMatch != nil
+        let browserPageProvider = AccessibilityBrowserPageURLProvider()
+        let browserPage = verifyBrowserPage && matchedFocusedWindow
+            ? browserPageProvider.currentFrontmostBrowserURL() : nil
 
         let width = Int(window.frame.width)
         let height = Int(window.frame.height)
         let size = scaledSize(width: width, height: height)
-        let image = try await capture(SCContentFilter(desktopIndependentWindow: window), size: size)
+        let image = try await capture(SCContentFilter(desktopIndependentWindow: window), size: size, fitsWindow: true)
         guard let jpeg = jpegData(from: image) else { throw Failure.encodingFailed }
 
         let appName = frontmost?.localizedName ?? "unknown app"
@@ -182,7 +319,7 @@ enum ScreenCapture {
             height: CGFloat(height)
         )
 
-        return [ScreenSnapshot(
+        var snapshot = ScreenSnapshot(
             imageData: jpeg,
             label: title.isEmpty ? "focused window (\(appName))" : "focused window (\(appName) — \(title))",
             // The only image, so it is also where pointing lands, even when
@@ -191,11 +328,23 @@ enum ScreenCapture {
             displayWidthInPoints: width,
             displayHeightInPoints: height,
             displayFrame: frame,
-            screenshotWidthInPixels: Int(size.width),
-            screenshotHeightInPixels: Int(size.height),
+            screenshotWidthInPixels: image.width,
+            screenshotHeightInPixels: image.height,
             displayID: NSScreen.screens.first(where: { $0.frame.intersects(frame) })?.displayID,
-            capturedAt: capturedAt, sourceWindowID: window.windowID, sourceWindowFrame: window.frame
-        )]
+            capturedAt: capturedAt, sourceWindowID: window.windowID, sourceWindowFrame: window.frame,
+            focusedSourcePID: window.owningApplication?.processID
+        )
+        if let identity, matchedFocusedWindow {
+            focusedSources.append((snapshot.captureID, identity))
+            if focusedSources.count > 6 { focusedSources.removeFirst() }
+        }
+        if let browserPage, isCurrent(snapshot),
+           browserPage == browserPageProvider.currentFrontmostBrowserURL(),
+           annotationInputFence() == inputFence, isCurrent(snapshot) {
+            snapshot.sourceBrowserPage = browserPage
+        }
+        rememberAnnotationCapture(snapshot, sourcePID: window.owningApplication?.processID, inputFence: inputFence)
+        return [snapshot]
     }
 
     /// Geometry measured from the same image sent to the model. Never captures
@@ -260,10 +409,14 @@ enum ScreenCapture {
             : "\(position) — secondary screen"
     }
 
-    private nonisolated static func capture(_ filter: SCContentFilter, size: CGSize) async throws -> CGImage {
+    private nonisolated static func capture(_ filter: SCContentFilter, size: CGSize, fitsWindow: Bool = false) async throws -> CGImage {
         let configuration = SCStreamConfiguration()
         configuration.width = Int(size.width)
         configuration.height = Int(size.height)
+        if fitsWindow {
+            configuration.scalesToFit = true
+            configuration.ignoreShadowsSingleWindow = true
+        }
         do {
             return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)
         } catch {

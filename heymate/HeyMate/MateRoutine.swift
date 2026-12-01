@@ -100,13 +100,13 @@ nonisolated enum RoutineSchedule: Codable, Equatable {
     func advance(from scheduled: Date, now: Date, calendar: Calendar) -> Date {
         switch self {
         case .everyHours(let hours):
-            let interval = TimeInterval(max(1, hours) * 3_600)
+            let interval = Double(max(1, hours)) * 3_600
             if scheduled > now { return scheduled }
             let elapsed = now.timeIntervalSince(scheduled)
             let steps = floor(elapsed / interval) + 1
             return scheduled.addingTimeInterval(steps * interval)
         case .everyMinutes(let minutes):
-            let interval = TimeInterval(max(Self.minimumMinutes, minutes) * 60)
+            let interval = Double(max(Self.minimumMinutes, minutes)) * 60
             if scheduled > now { return scheduled }
             let steps = floor(now.timeIntervalSince(scheduled) / interval) + 1
             return scheduled.addingTimeInterval(steps * interval)
@@ -159,6 +159,30 @@ nonisolated struct MateRoutine: Codable, Equatable, Identifiable {
     var autoRetried: Bool? = nil
     /// When the routine first found HeyMate busy for this slot.
     var busySince: Date? = nil
+    var timeZoneIdentifier: String? = nil
+
+    var isPaused: Bool { !enabled || pausedReason != nil }
+
+    func nextRunLabel(calendar: Calendar = .current, locale: Locale = .current) -> String {
+        Self.runLabel(nextRunAt, calendar: calendar, timeZone: scheduleCalendar(calendar).timeZone, locale: locale)
+    }
+
+    func scheduleCalendar(_ localCalendar: Calendar) -> Calendar {
+        guard let timeZoneIdentifier, let timeZone = TimeZone(identifier: timeZoneIdentifier) else { return localCalendar }
+        var calendar = localCalendar
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
+    static func runLabel(_ date: Date, calendar: Calendar, timeZone: TimeZone, locale: Locale) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = locale
+        formatter.calendar = calendar
+        formatter.timeZone = timeZone
+        formatter.dateStyle = .full
+        formatter.timeStyle = .short
+        return "\(formatter.string(from: date)) (\(timeZone.identifier))"
+    }
 }
 
 /// One finished run of a routine, kept so the person can see how it has
@@ -192,6 +216,7 @@ nonisolated struct MateRoutineRun: Codable, Equatable, Identifiable {
 extension MateRoutine {
     /// A new enabled routine whose first run is the schedule's next slot.
     nonisolated static func scheduled(
+        id: UUID = UUID(),
         mateID: UUID,
         task: String,
         schedule: RoutineSchedule,
@@ -199,7 +224,7 @@ extension MateRoutine {
         calendar: Calendar
     ) -> MateRoutine {
         MateRoutine(
-            id: UUID(),
+            id: id,
             mateID: mateID,
             task: task,
             enabled: true,
@@ -218,7 +243,7 @@ extension MateRoutine {
             schedulePhrase,
             mateID: mateID,
             now: now,
-            calendar: calendar
+            calendar: scheduleCalendar(calendar)
         ) else { return nil }
         var copy = self
         let trimmedTask = task.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -316,7 +341,7 @@ nonisolated enum MateRoutineAccounting {
         case .everyMinutes(let minutes):
             copy.nextRunAt = now.addingTimeInterval(Double(max(RoutineSchedule.minimumMinutes, minutes)) * 60)
         case .daily, .weekdays, .weekly:
-            copy.nextRunAt = routine.schedule.advance(from: now, now: now, calendar: calendar)
+            copy.nextRunAt = routine.schedule.advance(from: now, now: now, calendar: routine.scheduleCalendar(calendar))
         }
         return copy
     }
@@ -328,7 +353,7 @@ nonisolated enum MateRoutineAccounting {
             copy.busySince = nil
             copy.pendingRetryAt = nil
             copy.lastStatusMessage = busySkippedStatus
-            copy.nextRunAt = routine.schedule.advance(from: now, now: now, calendar: calendar)
+            copy.nextRunAt = routine.schedule.advance(from: now, now: now, calendar: routine.scheduleCalendar(calendar))
             var waited = copy
             waited.lastRunAt = since
             return appendingRun(copy, startedFrom: waited, now: now, outcome: .interrupted, status: busySkippedStatus)
@@ -398,7 +423,7 @@ nonisolated enum MateRoutineAccounting {
         // still advance here. Completion must not drift a running schedule.
         if routine.runCount == nil {
             copy.lastRunAt = now
-            copy.nextRunAt = routine.schedule.advance(from: routine.nextRunAt, now: now, calendar: calendar)
+            copy.nextRunAt = routine.schedule.advance(from: routine.nextRunAt, now: now, calendar: routine.scheduleCalendar(calendar))
         }
         return copy
     }
@@ -458,7 +483,7 @@ nonisolated enum MateRoutineAccounting {
         copy.enabled = true
         copy.pendingRetryAt = nil
         copy.consecutiveFailures = 0
-        copy.nextRunAt = routine.schedule.advance(from: now, now: now, calendar: calendar)
+        copy.nextRunAt = routine.schedule.advance(from: now, now: now, calendar: routine.scheduleCalendar(calendar))
         return copy
     }
 }

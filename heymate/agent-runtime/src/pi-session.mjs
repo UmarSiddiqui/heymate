@@ -84,7 +84,7 @@ export async function createPiSession({ home, record, access, tools, approve, em
   previewNote = () => {}, sideEffect = async (_name, _args, _id, run, beforeRun) => {
     await beforeRun?.();
     return run();
-  }, effectsNote = () => '', stats = () => {}, limits = turnLimits, heartbeat = null,
+  }, effectsNote = () => '', stats = () => {}, limits = turnLimits, heartbeat = null, toolsDisabled = false,
   fileHistory = fileHistoryFromEnv() }) {
   const baseConfig = await readJSON(path.join(home, 'model.json'), {});
   const config = await resolveSessionBrain(access, baseConfig, brainOverride, modelSpeeds);
@@ -98,12 +98,13 @@ export async function createPiSession({ home, record, access, tools, approve, em
   let checkpointTurn, modelOrdinal = 0;
   const journalID = id => `${record.activeTurnID ?? 'standalone'}:${id}`;
   const settings = SettingsManager.inMemory({ autoCompaction: { enabled: true }, retry: { enabled: true } });
-  const enabledSkills = await skillPrompt(home, skillNames);
+  const enabledSkills = toolsDisabled ? '' : await skillPrompt(home, skillNames);
   // Interface instructions and mate identity belong in the system prompt, not
   // in each user message where they would be stored and resent every turn.
   const loader = new DefaultResourceLoader({ cwd: record.cwd, agentDir: home, settingsManager: settings,
     noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true,
-    systemPrompt: 'You are HeyMate, a personal assistant in a native macOS app. Do authorized work, use tools, verify outcomes, and report failures honestly. Ask before irreversible external actions. Never claim an action succeeded from a plan or tool discovery. Follow the current mate identity supplied by the host.\n\n' + replyFirst + '\n\n' + workingFast + '\n\n' + webGuide + '\n\n' + notesGuide + '\n\n' + enabledSkills + (heartbeat ? '\n\n' + heartbeatGuide : ''),
+    systemPrompt: toolsDisabled ? 'You are HeyMate. Follow the formatting instructions for this text-only request.'
+      : 'You are HeyMate, a personal assistant in a native macOS app. Do authorized work, use tools, verify outcomes, and report failures honestly. Ask before irreversible external actions. Never claim an action succeeded from a plan or tool discovery. Follow the current mate identity supplied by the host.\n\n' + replyFirst + '\n\n' + workingFast + '\n\n' + webGuide + '\n\n' + notesGuide + '\n\n' + enabledSkills + (heartbeat ? '\n\n' + heartbeatGuide : ''),
     // The side-effect ledger is rebuilt from the durable chat record, not from
     // the model's summary, so compaction can never drop what was already done.
     extensionFactories: [{ name: 'heymate-ledger', factory: pi => {
@@ -128,9 +129,8 @@ export async function createPiSession({ home, record, access, tools, approve, em
     appendSystemPrompt: system ? [system] : [] });
   await loader.reload();
   // A heartbeat keeps only read, confined to the mate's own folder (heartbeat.mjs).
-  const codingTools = heartbeat
-    ? createCodingTools(record.cwd).filter(tool => heartbeatKeepsBuiltin(tool.name)).map(tool => confineRead(tool, heartbeat.readRoot))
-    : createCodingTools(record.cwd);
+  let codingTools = toolsDisabled ? [] : createCodingTools(record.cwd);
+  if (heartbeat) codingTools = codingTools.filter(tool => heartbeatKeepsBuiltin(tool.name)).map(tool => confineRead(tool, heartbeat.readRoot));
   const builtins = codingTools.map(tool => ({
     ...tool, label: tool.name,
     ...(tool.name === 'read' ? {} : { executionMode: 'sequential' }),
@@ -153,7 +153,7 @@ export async function createPiSession({ home, record, access, tools, approve, em
       kind: tool.name === 'note_read' || (readEntries.has(tool.name) && (!readEntries.get(tool.name).allows || readEntries.get(tool.name).allows(args))) ? 'read' : 'write', signal },
       () => tool.execute(id, args, signal, onUpdate)) }));
   const baseTools = [...builtins, ...custom];
-  const entries = [{ tool: builtins.find(tool => tool.name === 'read') },
+  const entries = [...builtins.filter(tool => tool.name === 'read').map(tool => ({ tool })),
     ...[...readEntries.values()].map(entry => ({ ...entry, tool: custom.find(tool => tool.name === entry.tool.name),
       // Native browser operations must stay in their observed order.
       speculative: !entry.allows }))];
@@ -165,7 +165,7 @@ export async function createPiSession({ home, record, access, tools, approve, em
       ?? tool.execute(id, args, signal, onUpdate) }));
   const readBatch = batchReadTool(entries.map(entry => ({ ...entry, tool: exposed.find(tool => tool.name === entry.tool.name) })));
   // No programs in a heartbeat: reads only, each across its own boundary.
-  const program = heartbeat ? null : scriptTool(exposed, { emit, telemetry: event => telemetry.onEvent(event) });
+  const program = heartbeat || toolsDisabled ? null : scriptTool(exposed, { emit, telemetry: event => telemetry.onEvent(event) });
   const manager = record.sessionFile
     ? SessionManager.open(record.sessionFile, path.join(home, 'sessions'), record.cwd)
     : SessionManager.create(record.cwd, path.join(home, 'sessions'));
@@ -174,7 +174,7 @@ export async function createPiSession({ home, record, access, tools, approve, em
   }
   const { session } = await createAgentSession({ cwd: record.cwd, agentDir: home,
     modelRuntime: access.runtime, model, thinkingLevel: heartbeat ? heartbeatEffort(model) : config.effort ?? 'medium', settingsManager: settings, sessionManager: manager,
-    resourceLoader: loader, noTools: 'builtin', customTools: [...exposed, readBatch, ...(program ? [program] : [])] });
+    resourceLoader: loader, noTools: 'builtin', customTools: toolsDisabled ? [] : [...exposed, readBatch, ...(program ? [program] : [])] });
   record.sessionFile = manager.getSessionFile();
   let turn = null;
   // kind is 'steps', 'time' or 'stall'; only the first two may continue in a new turn (continuation.mjs).

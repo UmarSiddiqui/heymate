@@ -13,7 +13,7 @@ import Foundation
 
 /// Something that reacts to keys pressed anywhere while HeyMate runs.
 protocol SharedKeyboardTapListener: AnyObject {
-    /// Every flags-changed, key-down and key-up event, on the main thread.
+    /// Keyboard events and modifier-assisted clicks and scrolls, on the main thread.
     func keyboardTapReceived(_ type: CGEventType, keyCode: UInt16, flags: CGEventFlags)
     /// The system disabled the tap (it was slow, or secure input took the
     /// keyboard) and it has just been re-enabled. Events in the gap are
@@ -39,14 +39,22 @@ final class SharedKeyboardTap {
 
     private let tap = PassThroughEventTap(
         name: "Global shortcuts",
-        events: [.flagsChanged, .keyDown, .keyUp],
+        events: [.flagsChanged, .keyDown, .keyUp, .scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown],
         onResume: {
             DispatchQueue.main.async { SharedKeyboardTap.shared.resumed() }
         },
         handler: { type, event in
-            // Copy the two fields used by the shortcut state machines.
-            let keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
             let flags = event.flags
+            let keyCode: UInt16
+            switch type {
+            case .flagsChanged, .keyDown, .keyUp:
+                keyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
+            default:
+                // Only pointer events that can use a double-tap modifier
+                // need to cross to the shortcut listeners on the main queue.
+                guard !flags.isDisjoint(with: [.maskControl, .maskCommand, .maskAlternate]) else { return }
+                keyCode = 0
+            }
             DispatchQueue.main.async {
                 SharedKeyboardTap.shared.deliver(type, keyCode: keyCode, flags: flags)
             }

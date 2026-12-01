@@ -127,16 +127,19 @@ struct DesktopRootView: View {
     /// Collapses the notch it is hosted in. Nil in a window.
     var onClose: (() -> Void)?
     var onDetach: ((DesktopSection) -> Void)?
+    var onSectionChange: ((DesktopSection) -> Void)?
 
     init(
         companionManager: CompanionManager,
         initialSection: DesktopSection,
         onClose: (() -> Void)? = nil,
-        onDetach: ((DesktopSection) -> Void)? = nil
+        onDetach: ((DesktopSection) -> Void)? = nil,
+        onSectionChange: ((DesktopSection) -> Void)? = nil
     ) {
         self.companionManager = companionManager
         self.onClose = onClose
         self.onDetach = onDetach
+        self.onSectionChange = onSectionChange
         Self.rememberSettingsTab(for: initialSection)
         _selectedSection = State(initialValue: initialSection.landingSection)
     }
@@ -156,6 +159,7 @@ struct DesktopRootView: View {
     var body: some View {
         workspaceContent
         .tint(DS.Colors.accent)
+        .onChange(of: selectedSection) { _, section in onSectionChange?(section) }
         .onReceive(NotificationCenter.default.publisher(for: .heyMateDesktopSelectSection)) { notification in
             guard let rawValue = notification.userInfo?["section"] as? String,
                   let section = DesktopSection(rawValue: rawValue) else { return }

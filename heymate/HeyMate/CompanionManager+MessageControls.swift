@@ -13,7 +13,9 @@ extension CompanionManager {
     /// User text immediately before an assistant message. Nil when regenerate should no-op.
     func precedingUserText(for messageID: UUID) -> String? {
         guard let index = currentChat.messages.firstIndex(where: { $0.id == messageID }) else { return nil }
-        guard currentChat.messages[index].role == .assistant else { return nil }
+        let reply = currentChat.messages[index]
+        // Regenerating can repeat the original request and create a second routine.
+        guard reply.role == .assistant, reply.routineIDs?.isEmpty != false else { return nil }
         guard let text = currentChat.messages[..<index].last(where: { $0.role == .user })?.text else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }

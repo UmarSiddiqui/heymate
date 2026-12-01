@@ -110,6 +110,45 @@ struct NotchCodenotchIntegrationTests {
         // Unknown Codex must remain after a known-but-blocked quota.
         #expect(store.displayedProviders == [.kimi, .codex])
     }
+    @MainActor @Test func expiredWindowsKeepTheirValuesWithoutBlockingFreshQuotas() throws {
+        let suite = "cn-window-freshness-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["codex", "claude", "cursor"], forKey: "heymate.notch.usageProviders.v1")
+        let observed = Date(timeIntervalSince1970: 1_800_000_000)
+        let weeklyReset = observed.addingTimeInterval(60)
+        let claudeReset = observed.addingTimeInterval(90)
+        let later = observed.addingTimeInterval(900)
+        let readings: [NotchUsageProvider: [NotchUsageWindow]] = [
+            .codex: [
+                .init(id: "primary_window", title: "Session", usedPercent: 22, resetsAt: later),
+                .init(id: "secondary_window", title: "Weekly", usedPercent: 100, resetsAt: weeklyReset),
+            ],
+            .claude: [
+                .init(id: "five_hour", title: "Session", usedPercent: 100, resetsAt: claudeReset),
+                .init(id: "claude:weekly_scoped:fable", title: "Fable · Weekly", usedPercent: 100, resetsAt: later,
+                      group: "Fable", duration: 7 * 86_400),
+            ],
+            .cursor: [.init(id: "auto", title: "Auto", usedPercent: 40, resetsAt: nil)],
+        ]
+        for (provider, windows) in readings {
+            let reading = NotchUsageReading(windows: windows, fetchedAt: observed)
+            defaults.set(try JSONEncoder().encode(reading), forKey: "heymate.notch.usage.\(provider.rawValue)")
+        }
+        let store = NotchUsageStore(defaults: defaults)
+        store.ringOrder = .remaining
+        #expect(store.isBlocked(.codex, at: observed))
+        #expect(store.displayedProviders(at: observed) == [.cursor, .codex, .claude])
+        #expect(store.weeklyQuota(.codex)?.usedPercent == 100)
+        #expect(!store.isBlocked(.codex, at: weeklyReset))
+        #expect(!store.quotaIsStale(store.headline(.codex), for: .codex, at: weeklyReset))
+        #expect(store.quotaIsStale(store.weeklyQuota(.codex), for: .codex, at: weeklyReset))
+        #expect(store.displayedProviders(at: weeklyReset) == [.codex, .cursor, .claude])
+        #expect(store.isBlocked(.claude, at: weeklyReset))
+        #expect(store.weeklyQuota(.claude) == nil)
+        #expect(!store.isBlocked(.claude, at: claudeReset))
+        #expect(store.quotaIsStale(store.headline(.cursor), for: .cursor, at: observed.addingTimeInterval(301)))
+    }
     @Test func quotaGroupIDsStayUniqueAndCountsRejectOverflow() throws {
         let reading = try NotchCodenotchReader.reading([
             .init(id: "session", group: "Gemini", label: "Session", usedFraction: 0.2),
@@ -167,6 +206,84 @@ struct NotchCodenotchIntegrationTests {
         #expect(store.status[.kimi]?.contains("Rate limited") == true)
         store.stop()
     }
+    @MainActor @Test func quotaResetRefreshUsesCurrentDistinctDeadlinesWithoutRetryingOldReadings() async throws {
+        let suite = "cn-quota-reset-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["codex", "claude"], forKey: "heymate.notch.usageProviders.v1")
+        let now = Date()
+        let first = now.addingTimeInterval(60)
+        let second = now.addingTimeInterval(120)
+        let reading = NotchUsageReading(windows: [
+            .init(id: "primary_window", title: "Session", usedPercent: 90, resetsAt: first),
+            .init(id: "extra", title: "Reserve", usedPercent: 80, resetsAt: first),
+            .init(id: "secondary_window", title: "Weekly", usedPercent: 36, resetsAt: second),
+            .init(id: "prior", title: "Past", usedPercent: 32, resetsAt: now),
+            .init(id: "unavailable", title: "Other", usedPercent: 40, resetsAt: nil),
+        ], fetchedAt: now)
+        #expect(reading.quotaResetDates == [first, second])
+        defaults.set(try JSONEncoder().encode(reading), forKey: "heymate.notch.usage.codex")
+        let counter = FetchCounter()
+        let store = NotchUsageStore(defaults: defaults, fetchReading: { provider, interactive, _ in
+            await counter.add(provider, interactive: interactive)
+            return reading
+        })
+        defer { store.stop() }
+        store.refreshAfterQuotaReset(.codex, now: now)
+        store.refreshAfterQuotaReset(.codex, now: first.addingTimeInterval(31))
+        #expect(store.refreshing.isEmpty)
+        store.refreshAfterQuotaReset(.codex, now: first)
+        await waitUntil { !store.refreshing.contains(.codex) }
+        store.refreshAfterQuotaReset(.codex, now: first.addingTimeInterval(4))
+        #expect(store.refreshing.isEmpty)
+        store.refreshAfterQuotaReset(.codex, now: second)
+        await waitUntil { !store.refreshing.contains(.codex) }
+        #expect(await counter.calls == [.codex, .codex])
+    }
+    @MainActor @Test(arguments: [false, true])
+    func quotaResetDuringAnInFlightReadRefreshesOnlyIfTheWindowRemainsExpired(advancesWindow: Bool) async throws {
+        let suite = "cn-overlapping-reset-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["codex"], forKey: "heymate.notch.usageProviders.v1")
+        let reset = Date()
+        let nextReset = reset.addingTimeInterval(3600)
+        func reading(_ percent: Double, expires: Date, fetchedAt: Date) -> NotchUsageReading {
+            .init(windows: [.init(id: "primary_window", title: "Session", usedPercent: percent, resetsAt: expires)],
+                  fetchedAt: fetchedAt)
+        }
+        let cached = reading(95, expires: reset, fetchedAt: reset.addingTimeInterval(-5))
+        let expired = reading(95, expires: reset, fetchedAt: reset.addingTimeInterval(1))
+        let fresh = reading(2, expires: nextReset, fetchedAt: reset.addingTimeInterval(1))
+        defaults.set(try JSONEncoder().encode(cached), forKey: "heymate.notch.usage.codex")
+
+        let counter = FetchCounter()
+        let (started, startSignal) = AsyncStream<Void>.makeStream()
+        let (release, releaseSignal) = AsyncStream<Void>.makeStream()
+        let store = NotchUsageStore(defaults: defaults, fetchReading: { provider, interactive, _ in
+            await counter.add(provider, interactive: interactive)
+            guard await counter.calls.count == 1 else { return fresh }
+            startSignal.yield()
+            for await _ in release { break }
+            return advancesWindow ? fresh : expired
+        })
+        defer {
+            startSignal.finish()
+            releaseSignal.finish()
+            store.stop()
+        }
+        store.refresh(.codex)
+        for await _ in started { break }
+        store.refreshAfterQuotaReset(.codex, now: reset)
+        store.refreshAfterQuotaReset(.codex, now: reset.addingTimeInterval(2))
+        #expect(await counter.calls.count == 1)
+        releaseSignal.yield()
+        await waitUntil { !store.refreshing.contains(.codex) }
+        #expect(await counter.calls.count == (advancesWindow ? 1 : 2))
+        #expect(store.headline(.codex)?.usedPercent == 2)
+        #expect(store.headline(.codex)?.reportedReset == nextReset)
+    }
+
     @MainActor @Test func authFailureClearsCacheButTransientFailurePreservesIt() async throws {
         let suite = "cn-errors-\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -215,25 +332,24 @@ struct NotchCodenotchIntegrationTests {
         #expect(windows[2].resetsAt == nil)
         #expect(throws: (any Error).self) { try CNClaudeUsageCLI.parse("Total cost: $0.00", now: now) }
     }
-    @MainActor @Test func brainFocusShowsAndPollsOnlySignedInBrains() async throws {
-        let suite = "cn-brain-\(UUID())", defaults = UserDefaults(suiteName: suite)!
+    @MainActor @Test func allEnabledProvidersAppearAndRefresh() async throws {
+        let suite = "cn-enabled-\(UUID())", defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(["codex", "claude", "kimi"], forKey: "heymate.notch.usageProviders.v1")
+        defaults.set(["codex", "claude", "cursor"], forKey: "heymate.notch.usageProviders.v1")
         let counter = FetchCounter(), reading = fixture()
         let store = NotchUsageStore(defaults: defaults, fetchReading: { provider, interactive, _ in
             await counter.add(provider, interactive: interactive); return reading
         })
-        #expect(store.displayedProviders.count == 3)
-        // Codex selected, Claude signed in too: both show, Kimi does not.
-        store.brainFocus = [.codex, .claude]
-        #expect(store.displayedProviders == [.codex, .claude])
+        defer { store.stop() }
+        #expect(store.displayedProviders == [.codex, .claude, .cursor])
+        #expect(store.idleProviders == [.codex, .claude, .cursor])
+        store.setIdleVisible(false, provider: .cursor)
+        #expect(store.displayedProviders == [.codex, .claude, .cursor])
         #expect(store.idleProviders == [.codex, .claude])
         store.refresh()
-        await waitUntil { !store.refreshing.contains(.claude) && !store.refreshing.contains(.codex) }
-        #expect(Set(await counter.calls) == [.codex, .claude])
-        store.brainFocus = []
-        #expect(store.displayedProviders.isEmpty)
-        store.stop()
+        await waitUntil { store.refreshing.isEmpty }
+        #expect(Set(await counter.calls) == [.codex, .claude, .cursor])
+        #expect(store.readings[.cursor]?.windows.first?.usedPercent == 25)
     }
     @MainActor @Test func claudeCLIReadsThroughEndpointBackoff() async throws {
         let suite = "cn-claude-cli-\(UUID())", defaults = UserDefaults(suiteName: suite)!

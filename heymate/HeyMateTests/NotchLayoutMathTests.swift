@@ -84,6 +84,14 @@ struct NotchLayoutMathTests {
         #expect(frame.midX != Self.macBookScreen.midX)         // 757.5 vs 756
     }
 
+    @Test func fileDropEdgeExtendsBelowTheCameraWithoutMovingTheNotch() {
+        let housing = CGRect(x: 665, y: 950, width: 185, height: 32)
+        let frame = NotchLayoutMath.shelfDropFrame(below: housing)
+        #expect(frame == CGRect(x: 665, y: 946, width: 185, height: 36))
+        #expect(frame.contains(CGPoint(x: housing.midX, y: housing.minY - 3)))
+        #expect(frame.maxY == housing.maxY)
+    }
+
     @Test func nonNotchedScreenYieldsNoFrame() {
         // External display: no top safe-area inset → feature absent.
         #expect(NotchLayoutMath.pillFrame(
@@ -143,6 +151,24 @@ struct NotchLayoutMathTests {
         let external = CGRect(x: -2100, y: 1400, width: 148, height: 22)
         let fallback = NotchLayoutMath.compactSurfaceFrame(hardware: external, showsStatus: true, usageProviderCount: 0)
         #expect(fallback.midX == external.midX && fallback.maxY == external.maxY)
+    }
+
+    @Test func todayCountAndUsageShareTheIdleNotchWings() {
+        let hardware = CGRect(x: 665, y: 950, width: 185, height: 32)
+        let today = NotchLayoutMath.compactSurfaceFrame(
+            hardware: hardware, showsStatus: false, usageProviderCount: 0, hasTodaySuggestions: true)
+        #expect(today.width == hardware.width + NotchLayoutMath.activeWidthBonus)
+        #expect(today.midX == hardware.midX && today.maxY == hardware.maxY)
+        for count in [1, 3, 5] {
+            let frame = NotchLayoutMath.compactSurfaceFrame(
+                hardware: hardware, showsStatus: false, usageProviderCount: count, hasTodaySuggestions: true)
+            let wing = (frame.width - hardware.width) / 2
+            #expect(wing >= NotchLayoutMath.activeWidthBonus / 2)
+            #expect(wing >= NotchLayoutMath.compactUsageWidth(providerCount: count) + 14)
+        }
+        let voice = NotchLayoutMath.compactSurfaceFrame(
+            hardware: hardware, showsStatus: true, usageProviderCount: 3, voiceOnly: true, hasTodaySuggestions: true)
+        #expect(voice.width == hardware.width + NotchLayoutMath.compactVoiceWidthBonus)
     }
 
     @Test func threeUsageRingsFitWithoutChangingNotchHeightOrCenter() throws {
@@ -413,6 +439,20 @@ struct NotchLayoutMathTests {
         #expect(frame.width == NotchLayoutMath.connectorSuggestionWidth)
         #expect(frame.height == NotchLayoutMath.connectorSuggestionHeight)
         #expect(frame.maxY == external.maxY - NotchLayoutMath.fallbackMenuBarHeight)
+    }
+
+    @Test func connectorSuggestionReservesASecondRowOnNarrowDisplays() throws {
+        let screen = CGRect(x: 200, y: 0, width: 500, height: 480)
+        let fallback = NotchLayoutMath.fallbackConnectorSuggestionFrame(screenFrame: screen)
+        let hardware = try #require(NotchLayoutMath.connectorSuggestionFrame(
+            screenFrame: screen, topSafeAreaInset: Self.notchInset
+        ))
+
+        #expect(screen.contains(fallback))
+        #expect(screen.contains(hardware))
+        #expect(fallback.height == NotchLayoutMath.connectorSuggestionStackedHeight)
+        #expect(hardware.height == Self.notchInset + fallback.height)
+        #expect(hardware.maxY == screen.maxY)
     }
 
     @Test func captionGrowsWithTextBetweenOneLineAndItsCap() {

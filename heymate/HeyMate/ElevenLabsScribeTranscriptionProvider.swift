@@ -14,6 +14,13 @@ import Foundation
 final class ElevenLabsScribeTranscriptionProvider: SpeechToTextProvider {
     let displayName = "ElevenLabs"
     let needsSpeechRecognitionPermission = false
+    let languageCode: String?
+    let languageIdentifier: String
+
+    init(languageIdentifier: String = DictationLanguage.automatic) {
+        self.languageCode = DictationLanguage.scribeCode(for: languageIdentifier)
+        self.languageIdentifier = languageIdentifier
+    }
 
     var isConfigured: Bool { ElevenLabsCredentials.isAvailable }
 
@@ -41,7 +48,7 @@ final class ElevenLabsScribeTranscriptionProvider: SpeechToTextProvider {
 
         let session = ScribeSession(handlers: handlers)
         try await session.connect(
-            request: try ScribeSession.websocketRequest(credential: credential, keyterms: keyterms),
+            request: try ScribeSession.websocketRequest(credential: credential, keyterms: keyterms, languageCode: languageCode),
             using: Self.websocketURLSession
         )
         return session
@@ -116,7 +123,7 @@ private nonisolated final class ScribeSession: LiveTranscriptionSession, @unchec
         self.handlers = handlers
     }
 
-    static func websocketRequest(credential: Credential, keyterms: [String]) throws -> URLRequest {
+    static func websocketRequest(credential: Credential, keyterms: [String], languageCode: String?) throws -> URLRequest {
         guard var components = URLComponents(string: endpoint) else {
             throw SpeechToTextError(message: "ElevenLabs websocket URL is invalid.")
         }
@@ -125,6 +132,7 @@ private nonisolated final class ScribeSession: LiveTranscriptionSession, @unchec
             URLQueryItem(name: "audio_format", value: "pcm_\(sampleRate)"),
             URLQueryItem(name: "commit_strategy", value: "manual")
         ]
+        if let languageCode { query.append(URLQueryItem(name: "language_code", value: languageCode)) }
         // One `keyterms` item per term, as the official SDK sends them,
         // capped so a long list can't push the URL past the server's limit.
         query += keyterms
@@ -278,15 +286,14 @@ private nonisolated final class ScribeSession: LiveTranscriptionSession, @unchec
         resolveConnect(.failure(error))
         queue.async {
             guard !self.isClosed else { return }
-            let transcript = self.transcript
-            if self.isFinishing && !transcript.isEmpty {
-                HeyMateLog.log("[ElevenLabs Scribe] ⚠️ Error while finishing, keeping what was heard: \(error.localizedDescription)")
-                self.deliverFinal(transcript)
-                return
-            }
-            HeyMateLog.log("[ElevenLabs Scribe] ❌ Session failed: \(error.localizedDescription)")
             self.isClosed = true
+            // connect() throws startup failures so the recorder can fall back.
+            // Once connected, a transport failure remains an interruption even
+            // after release, when delivering a final would submit a partial.
+            guard case .success? = self.connectResult else { return }
+            HeyMateLog.log("[ElevenLabs Scribe] ❌ Session failed: \(error.localizedDescription)")
             self.handlers.onError(error)
+            self.socket?.cancel(with: .goingAway, reason: nil)
         }
     }
 

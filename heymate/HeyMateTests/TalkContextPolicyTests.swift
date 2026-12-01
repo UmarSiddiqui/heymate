@@ -2,6 +2,15 @@ import Testing
 @testable import HeyMate
 
 struct TalkContextPolicyTests {
+    @Test func onlyDocumentQuestionsRequestTheActiveDocument() {
+        for phrase in ["Summarize this PDF", "What does this web page say?", "Find the deadline in the entire document", "Summarize this"] {
+            #expect(TalkContextPolicy.asksAboutActiveDocument(phrase), "\(phrase)")
+        }
+        for phrase in ["What time is it?", "Open this file", "Scroll this page", "What's on my screen?", "Explain PDF compression"] {
+            #expect(!TalkContextPolicy.asksAboutActiveDocument(phrase), "\(phrase)")
+        }
+    }
+
     @Test func pushToTalkDoesNotGuessScreenIntentFromWording() {
         for phrase in ["yes", "again", "do you see it now", "and this one", "tell me a joke"] {
             #expect(TalkContextPolicy.shouldCaptureScreen(for: phrase, hasSpatialSelection: false, isPushToTalk: true))

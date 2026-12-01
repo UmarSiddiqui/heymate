@@ -236,6 +236,7 @@ def compare(before, after, approved):
     missing = sorted(set(approved) - after.keys())
     changes = []
     breaking = []
+    intentional = []
     for name in sorted(set(approved) & before.keys() & after.keys()):
         old, new = before[name], after[name]
         if old != new:
@@ -243,10 +244,20 @@ def compare(before, after, approved):
         added_required = set(new.get("required", [])) - set(old.get("required", []))
         removed_properties = set(old.get("properties", {})) - set(new.get("properties", {}))
         if added_required or removed_properties:
-            breaking.append({"tool": name, "added_required": sorted(added_required),
-                             "removed_properties": sorted(removed_properties)})
+            change = {"tool": name, "added_required": sorted(added_required),
+                      "removed_properties": sorted(removed_properties)}
+            legacy_page_fields = {"bundle_id", "cdp_port", "javascript", "selector", "target_url_contains",
+                                  "text", "user_has_confirmed_enabling"}
+            actions = new.get("properties", {}).get("action", {}).get("enum", [])
+            browser_tools = {"get_browser_state", "browser_navigate", "browser_click", "browser_type"}
+            if (name == "page" and not added_required and removed_properties == legacy_page_fields and
+                set(actions) == {"get_text", "query_dom"} and browser_tools <= after.keys()):
+                intentional.append({**change, "replacement": "Use typed browser tools for input and navigation."})
+            else:
+                breaking.append(change)
     return {"missing_approved_tools": missing, "changed_input_schemas": changes,
             "potential_breaking_changes": breaking,
+            "reviewed_compatibility_changes": intentional,
             "new_tools_not_automatically_approved": sorted(after.keys() - before.keys()),
             "scope": "Tool presence and top-level schema checks; nested constraints and behavior require review."}
 

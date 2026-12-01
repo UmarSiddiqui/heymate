@@ -12,8 +12,7 @@
 //  first prove it was not the first half of a double tap.
 //
 //  A tap only counts when the modifier set is pressed and released cleanly:
-//  held briefly, with no other key pressed in between. That is what keeps
-//  ctrl+C from ever looking like half of a ctrl double tap.
+//  held briefly, with no other modifier, key, click, or scroll in between.
 //
 
 import AppKit
@@ -68,6 +67,32 @@ nonisolated struct DoubleTapDetector {
     private var heldSince: TimeInterval?
     private var keyPressedDuringHold = false
     private var firstTapEndedAt: TimeInterval?
+    private var modifierChordInProgress = false
+
+    mutating func receive(_ type: CGEventType, flags: CGEventFlags,
+                          required: NSEvent.ModifierFlags, at now: TimeInterval) -> Bool {
+        switch type {
+        case .keyDown, .scrollWheel, .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            keyPressed()
+        case .flagsChanged:
+            let held = NSEvent.ModifierFlags(rawValue: UInt(flags.rawValue))
+                .intersection(.deviceIndependentFlagsMask)
+                .subtracting(.capsLock)
+            if !held.subtracting(required).isEmpty {
+                reset()
+                modifierChordInProgress = !held.isDisjoint(with: required)
+            } else if modifierChordInProgress {
+                // Releasing an extra modifier is not a fresh press of the
+                // shortcut. Wait for its remaining keys to come up.
+                modifierChordInProgress = !held.isDisjoint(with: required)
+            } else {
+                return modifiersChanged(requiredSetHeld: held == required, at: now)
+            }
+        default:
+            break
+        }
+        return false
+    }
 
     /// The required modifier set became exactly held (`true`) or stopped
     /// being held (`false`). Returns true when this release completes a
@@ -97,8 +122,7 @@ nonisolated struct DoubleTapDetector {
         return false
     }
 
-    /// A real key went down: whatever is in progress is a chord (ctrl+C),
-    /// not a tap.
+    /// Another input used the modifier, so invalidate the current tap and pair.
     mutating func keyPressed() {
         keyPressedDuringHold = heldSince != nil
         firstTapEndedAt = nil
@@ -143,19 +167,9 @@ final class ModifierDoubleTapMonitor: SharedKeyboardTapListener, KeyboardShortcu
             detector.reset()
             return
         }
-        switch type {
-        case .keyDown:
-            detector.keyPressed()
-        case .flagsChanged:
-            let held = NSEvent.ModifierFlags(rawValue: UInt(flags.rawValue))
-                .intersection(.deviceIndependentFlagsMask)
-                .subtracting(.capsLock)
-            let requiredSetHeld = held == shortcutProvider().requiredModifierFlags
-            if detector.modifiersChanged(requiredSetHeld: requiredSetHeld, at: ProcessInfo.processInfo.systemUptime) {
-                doubleTapPublisher.send(())
-            }
-        default:
-            break
+        if detector.receive(type, flags: flags, required: shortcutProvider().requiredModifierFlags,
+                            at: ProcessInfo.processInfo.systemUptime) {
+            doubleTapPublisher.send(())
         }
     }
 

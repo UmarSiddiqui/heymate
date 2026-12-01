@@ -37,11 +37,12 @@ enum NotchLayoutMath {
     nonisolated static let compactShoulderRadius: CGFloat = 0
 
     nonisolated static func compactSurfaceFrame(
-        hardware: CGRect, showsStatus: Bool, usageProviderCount: Int, voiceOnly: Bool = false, speaking: Bool = false
+        hardware: CGRect, showsStatus: Bool, usageProviderCount: Int, voiceOnly: Bool = false, speaking: Bool = false,
+        hasTodaySuggestions: Bool = false
     ) -> CGRect {
         let usageBonus = usageProviderCount > 0 ? 2 * (compactUsageWidth(providerCount: usageProviderCount) + 14) : 0
         let bonus = speaking ? compactSpeakingWidthBonus : voiceOnly ? compactVoiceWidthBonus
-            : (showsStatus ? compactStatusWidthBonus : usageBonus)
+            : (showsStatus ? compactStatusWidthBonus : max(usageBonus, hasTodaySuggestions ? activeWidthBonus : 0))
         return CGRect(x: hardware.minX - bonus / 2, y: hardware.minY,
                       width: hardware.width + bonus, height: hardware.height)
     }
@@ -319,7 +320,9 @@ enum NotchLayoutMath {
 
     /// Visible height below the camera housing. Identity, actions, and
     /// capability chips fit without compressing labels or controls.
-    nonisolated static let connectorSuggestionHeight: CGFloat = 84
+    nonisolated static let connectorSuggestionHeight: CGFloat = 96
+    nonisolated static let connectorSuggestionStackedHeight: CGFloat = 168
+    nonisolated static let connectorSuggestionMinimumHeaderWidth: CGFloat = 540
 
     /// HeyMate's spoken words, hanging from the housing like the notch is
     /// talking. The card and the controller's text measurement share these
@@ -452,7 +455,8 @@ enum NotchLayoutMath {
             rightMinX: auxiliaryTopRightMinX
         )
         let width = max(connectorSuggestionWidth, idleWidth + 40) + cardShoulderRadius * 2
-        let height = topSafeAreaInset + connectorSuggestionHeight
+        let contentWidth = min(width, screenFrame.width) - cardShoulderRadius * 2
+        let height = topSafeAreaInset + connectorSuggestionBodyHeight(width: contentWidth)
         let notchCenterX = hardwareNotchCenterX(
             screenFrame: screenFrame,
             auxiliaryTopLeftMaxX: auxiliaryTopLeftMaxX,
@@ -539,6 +543,14 @@ enum NotchLayoutMath {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
+    nonisolated static let shelfDropEdgeHeight: CGFloat = 4
+
+    /// Reserves a clear hit area below the hardware-sized pill for clicks and file drops.
+    nonisolated static func shelfDropFrame(below housing: CGRect) -> CGRect {
+        CGRect(x: housing.minX, y: housing.minY - shelfDropEdgeHeight,
+               width: housing.width, height: housing.height + shelfDropEdgeHeight)
+    }
+
     /// Top-center tab on a display with no camera housing: hangs just below
     /// the menu bar so non-notched Macs still get the same control surface
     /// after the menu-bar panel is removed.
@@ -587,11 +599,15 @@ enum NotchLayoutMath {
 
     /// Software-notch placement for displays without camera housing.
     nonisolated static func fallbackConnectorSuggestionFrame(screenFrame: CGRect) -> CGRect {
-        let width = connectorSuggestionWidth
-        let height = connectorSuggestionHeight
+        let width = min(connectorSuggestionWidth, screenFrame.width)
+        let height = connectorSuggestionBodyHeight(width: width)
         let x = screenFrame.midX - width / 2
         let y = screenFrame.maxY - fallbackMenuBarHeight - height
         return fittedSurfaceFrame(CGRect(x: x, y: y, width: width, height: height), on: screenFrame)
+    }
+
+    private nonisolated static func connectorSuggestionBodyHeight(width: CGFloat) -> CGFloat {
+        width < connectorSuggestionMinimumHeaderWidth ? connectorSuggestionStackedHeight : connectorSuggestionHeight
     }
 
     /// Keep controls reachable after display scaling or reconnecting a smaller

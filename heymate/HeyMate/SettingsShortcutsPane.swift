@@ -28,6 +28,7 @@ struct SettingsShortcutsPane: View {
             doubleTapSection
             restoreSection
         }
+        .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
         .onChange(of: isTextDoubleTapEnabled) { _, newValue in
             ModifierDoubleTapPreferences.isTextShortcutEnabled = newValue
         }
@@ -62,9 +63,9 @@ struct SettingsShortcutsPane: View {
 
     private func subtitle(for role: SettingsShortcutRole) -> String {
         switch role {
-        case .talk: return "Hold and ask about anything on your screen. Drag while holding to circle part of it."
-        case .chat: return "Press to drop the notch chat, ready for typing."
-        case .dictate: return "Hold to type what you say into the field you're in."
+        case .talk: return SetupLocalization.text("Hold and ask about anything on your screen. Drag while holding to circle part of it.")
+        case .chat: return SetupLocalization.text("Open notch chat. If a connection suggestion is showing, focus it first.")
+        case .dictate: return SetupLocalization.text("Hold to type what you say into the field you're in.")
         }
     }
 
@@ -75,7 +76,7 @@ struct SettingsShortcutsPane: View {
 
     private var holdToTalkSection: some View {
         let conflicts = SettingsShortcutRole.conflictingRoles(in: assignments)
-        return SettingsSection("Hold to talk") {
+        return SettingsSection(SetupLocalization.text("Hold to talk")) {
             ForEach(Array(SettingsShortcutRole.allCases.enumerated()), id: \.element) { index, role in
                 if index > 0 {
                     SettingsDivider()
@@ -101,6 +102,14 @@ struct SettingsShortcutsPane: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .settingsRowContentInsets()
                     }
+                    if NSWorkspace.shared.isVoiceOverEnabled, assignments[role]?.usesVoiceOverModifiers == true {
+                        SettingsInlineHelp(
+                            SetupLocalization.text("VoiceOver uses Control and Option. Choose another shortcut while VoiceOver is on."),
+                            tone: .attention
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .settingsRowContentInsets()
+                    }
                 }
             }
         }
@@ -112,7 +121,7 @@ struct SettingsShortcutsPane: View {
             .filter { $0 != role && assignments[$0] == option }
             .map { $0.item.title }
         let list = ListFormatter.localizedString(byJoining: others)
-        return "Also used by \(list). Whichever you press first wins — pick a different combo for one of them."
+        return SetupLocalization.format("Also used by %@. Pick a different key combination for one of these actions.", list)
     }
 
     // MARK: Double tap
@@ -123,7 +132,7 @@ struct SettingsShortcutsPane: View {
         }
 
     private var doubleTapSection: some View {
-        SettingsSection("Double-tap") {
+        SettingsSection(SetupLocalization.text("Double-tap")) {
             SettingsToggleRow(
                 SettingsItem.doubleTapText.title,
                 item: .doubleTapText,
@@ -131,7 +140,7 @@ struct SettingsShortcutsPane: View {
             )
             if isTextDoubleTapEnabled {
                 SettingsPickerRow(
-                    "Keys",
+                    SetupLocalization.text("Keys"),
                     selection: $textDoubleTapShortcut,
                     options: Self.doubleTapOptions
                 )
@@ -142,13 +151,13 @@ struct SettingsShortcutsPane: View {
 
             SettingsToggleRow(
                 SettingsItem.doubleTapHandsFree.title,
-                subtitle: "Ends when you stop speaking.",
+                subtitle: SetupLocalization.text("Ends when you stop speaking."),
                 item: .doubleTapHandsFree,
                 isOn: $isHandsFreeDoubleTapEnabled
             )
             if isHandsFreeDoubleTapEnabled {
                 SettingsPickerRow(
-                    "Keys",
+                    SetupLocalization.text("Keys"),
                     selection: $handsFreeDoubleTapShortcut,
                     options: Self.doubleTapOptions
                 )
@@ -171,25 +180,25 @@ struct SettingsShortcutsPane: View {
         SettingsSection {
             SettingsRow(
                 SettingsItem.restoreShortcuts.title,
-                subtitle: isEverythingDefault
+                subtitle: SetupLocalization.text(isEverythingDefault
                     ? "You're using the shipped shortcuts."
-                    : "Back to the shipped keys, with double-taps off.",
+                    : "Back to the shipped keys, with double-taps off."),
                 item: .restoreShortcuts
             ) {
-                Button("Restore defaults…") { isConfirmingRestore = true }
+                Button(SetupLocalization.text("Restore shortcut defaults…")) { isConfirmingRestore = true }
                     .dsCapsuleButtonStyle(.secondary)
                     .disabled(isEverythingDefault)
             }
         }
         .confirmationDialog(
-            "Restore the default shortcuts?",
+            SetupLocalization.text("Restore the default shortcuts?"),
             isPresented: $isConfirmingRestore,
             titleVisibility: .visible
         ) {
-            Button("Restore defaults", action: restoreDefaults)
-            Button("Cancel", role: .cancel) {}
+            Button(SetupLocalization.text("Restore defaults"), action: restoreDefaults)
+            Button(SetupLocalization.text("Cancel"), role: .cancel) {}
         } message: {
-            Text("Every hold-to-talk key goes back to the shipped combo, and both double-taps turn off.")
+            Text(SetupLocalization.text("Every hold-to-talk key goes back to the shipped combo, and both double-taps turn off."))
         }
     }
 
@@ -259,6 +268,7 @@ struct KeyCapsView: View {
                 }
             }
         }
+        .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(labels.joined(separator: " "))
     }

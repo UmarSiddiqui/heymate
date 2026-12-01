@@ -57,6 +57,8 @@ public enum CuaDriverToolPolicy {
         "set_value",
         "scroll",
         "move_cursor",
+        // Cua 0.62 limits this to reading text and querying the DOM.
+        // Keep it on the execute leg for compatibility with older drivers.
         "page",
         "browser_navigate",
         "browser_click",
@@ -70,7 +72,6 @@ public enum CuaDriverToolPolicy {
         "get_agent_cursor_state",
         "start_session",
         "get_session",
-        "get_session_state",
         "list_sessions",
         "end_session"
     ]

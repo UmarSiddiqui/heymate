@@ -25,7 +25,7 @@ class PayloadTests(unittest.TestCase):
         launcher = self.root / 'bin/heymate-agent'
         launcher.write_text('#!/bin/sh\nexit 0\n')
         launcher.chmod(0o755)
-        self.manifest = {'schema': 1, 'engine': 'heymate-pi', 'piVersion': '1.4.0',
+        self.manifest = {'schema': 1, 'engine': 'heymate-pi', 'piVersion': stage.pinned_pi_version(),
             'sourceCommit': 'a' * 40, 'architecture': subprocess.check_output(['/usr/bin/lipo', '-archs', '/bin/echo'], text=True).split()[0],
             'executablePath': 'bin/heymate-agent', 'runtimePath': 'bin',
             'files': {'bin/heymate-agent': hashlib.sha256(launcher.read_bytes()).hexdigest()}, 'nativeImages': ['bin/node'],

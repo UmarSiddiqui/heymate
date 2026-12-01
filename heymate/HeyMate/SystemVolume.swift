@@ -58,6 +58,27 @@ nonisolated enum SystemVolume {
         return source != headphonesDataSource
     }
 
+    /// Unknown and external speaker routes stay in turn-taking mode.
+    static func verifiedHeadphoneOutput() -> AudioDeviceID? {
+        guard let device = defaultOutputDevice() else { return nil }
+        let dataSource = CoreAudioProperty(kAudioDevicePropertyDataSource, scope: kAudioDevicePropertyScopeOutput)
+        if dataSource.read(UInt32.self, from: device) == headphonesDataSource { return device }
+
+        var address = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyStreams,
+            mScope: kAudioDevicePropertyScopeOutput, mElement: kAudioObjectPropertyElementMain)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(device, &address, 0, nil, &size) == noErr, size > 0 else { return nil }
+        var streams = [AudioStreamID](repeating: 0, count: Int(size) / MemoryLayout<AudioStreamID>.stride)
+        let status = streams.withUnsafeMutableBytes { storage in
+            guard let bytes = storage.baseAddress else { return kAudioHardwareUnspecifiedError }
+            return AudioObjectGetPropertyData(device, &address, 0, nil, &size, bytes)
+        }
+        guard status == noErr, !streams.isEmpty,
+              streams.allSatisfy({ CoreAudioProperty(kAudioStreamPropertyTerminalType).read(UInt32.self, from: $0)
+                == kAudioStreamTerminalTypeHeadphones }) else { return nil }
+        return device
+    }
+
     // MARK: - CoreAudio
 
     private static let stereoChannels: [AudioObjectPropertyElement] = [1, 2]

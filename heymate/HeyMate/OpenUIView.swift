@@ -530,7 +530,7 @@ private struct OpenUITags: View {
     let items: [(String, OpenUITone)]
 
     var body: some View {
-        OpenUIFlowLayout(spacing: 6) {
+        WrappingRowLayout(spacing: 6) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                 let tint = item.1 == .neutral ? DS.Colors.textPrimary : item.1.color
                 Text(item.0)
@@ -634,7 +634,7 @@ private struct OpenUIButton: View {
 }
 
 /// Lays children out left to right, wrapping to a new line when full.
-private struct OpenUIFlowLayout: Layout {
+struct WrappingRowLayout: Layout {
     var spacing: CGFloat = 6
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {

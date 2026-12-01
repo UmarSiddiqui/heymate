@@ -52,6 +52,7 @@ final class VoiceDictation: ObservableObject {
     private static let defaultFinalTranscriptTimeout: TimeInterval = 2.4
 
     private var provider: any SpeechToTextProvider
+    private let simulatedMicrophone: (() throws -> Void)?
     private let audioEngine = AVAudioEngine()
     /// Where live microphone buffers go while the mic is open. Kept so a
     /// device change mid-press can reopen capture into the same session.
@@ -66,9 +67,11 @@ final class VoiceDictation: ObservableObject {
     private var permissionRequest: Task<Bool, Never>?
     private var lastPermissionRequestEnded: Date?
 
-    init() {
-        provider = SpeechToTextProviders.preferred()
-        transcriptionProviderDisplayName = provider.displayName
+    init(provider: (any SpeechToTextProvider)? = nil, simulatedMicrophone: (() throws -> Void)? = nil) {
+        let selectedProvider = provider ?? SpeechToTextProviders.preferred()
+        self.provider = selectedProvider
+        self.simulatedMicrophone = simulatedMicrophone
+        transcriptionProviderDisplayName = selectedProvider.displayName
     }
 
     func useProvider(_ provider: any SpeechToTextProvider) {
@@ -84,22 +87,28 @@ final class VoiceDictation: ObservableObject {
     func beginHoldToTalk(
         existingDraft: String,
         onDraftChange: @escaping (String) -> Void,
+        onInterrupted: @escaping (String, String) -> Void,
         onSubmit: @escaping (String) -> Void
     ) async {
         await begin(.holdToTalkButton, existingDraft: existingDraft, submitsWhenDone: true,
-                    onDraftChange: onDraftChange, onSubmit: onSubmit)
+                    onMicrophoneStarted: {}, onDraftChange: onDraftChange,
+                    onInterrupted: onInterrupted, onTranscriptUpdate: { _ in }, onSubmit: onSubmit)
     }
 
     /// A held global shortcut. Submits on release unless the user already
     /// had a draft going, in which case the words are added to the draft.
     func beginShortcutDictation(
         existingDraft: String,
+        onMicrophoneStarted: () -> Void,
         onDraftChange: @escaping (String) -> Void,
+        onInterrupted: @escaping (String, String) -> Void = { _, _ in },
+        onTranscriptUpdate: @escaping (String) -> Void = { _ in },
         onSubmit: @escaping (String) -> Void
     ) async {
         let submitsWhenDone = existingDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         await begin(.keyboardShortcut, existingDraft: existingDraft, submitsWhenDone: submitsWhenDone,
-                    onDraftChange: onDraftChange, onSubmit: onSubmit)
+                    onMicrophoneStarted: onMicrophoneStarted, onDraftChange: onDraftChange,
+                    onInterrupted: onInterrupted, onTranscriptUpdate: onTranscriptUpdate, onSubmit: onSubmit)
     }
 
     func finishHoldToTalk() { finish(.holdToTalkButton) }
@@ -120,16 +129,18 @@ final class VoiceDictation: ObservableObject {
         _ trigger: Trigger,
         existingDraft: String,
         submitsWhenDone: Bool,
+        onMicrophoneStarted: () -> Void,
         onDraftChange: @escaping (String) -> Void,
+        onInterrupted: @escaping (String, String) -> Void,
+        onTranscriptUpdate: @escaping (String) -> Void,
         onSubmit: @escaping (String) -> Void
     ) async {
-        guard !isDictationInProgress else { return }
+        guard !Task.isCancelled, !isDictationInProgress else { return }
         HeyMateLog.log("🎙️ VoiceDictation: start requested (\(trigger))")
-
-        if needsPermissionPrompt {
-            // The system sheet only appears over an active app.
-            NSApplication.shared.activate(ignoringOtherApps: true)
-            try? await Task.sleep(for: .milliseconds(200))
+        if provider is AppleSpeechTranscriptionProvider, let unavailable = provider.unavailableExplanation {
+            lastErrorMessage = unavailable
+            onInterrupted("", unavailable)
+            return
         }
 
         startGeneration += 1
@@ -137,13 +148,20 @@ final class VoiceDictation: ObservableObject {
         lastErrorMessage = nil
         isPreparingToRecord = true
 
-        guard await ensurePermissions() else {
-            HeyMateLog.log("🎙️ VoiceDictation: permissions missing or denied")
-            isPreparingToRecord = false
-            return
+        if simulatedMicrophone == nil, needsPermissionPrompt {
+            // The system sheet only appears over an active app.
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            try? await Task.sleep(for: .milliseconds(200))
         }
-        guard !Task.isCancelled, generation == startGeneration else {
-            HeyMateLog.log("🎙️ VoiceDictation: start abandoned before recording began")
+
+        guard generation == startGeneration else { return }
+        let granted = !Task.isCancelled ? await ensureCapturePermissions() : false
+        // An old permission request must never clear a newer press's state.
+        guard generation == startGeneration else { return }
+        guard granted, !Task.isCancelled else {
+            HeyMateLog.log(Task.isCancelled
+                ? "🎙️ VoiceDictation: start abandoned before recording began"
+                : "🎙️ VoiceDictation: permissions missing or denied")
             isPreparingToRecord = false
             return
         }
@@ -153,31 +171,36 @@ final class VoiceDictation: ObservableObject {
             draftBefore: existingDraft,
             submitsWhenDone: submitsWhenDone,
             onDraftChange: onDraftChange,
+            onInterrupted: onInterrupted,
+            onTranscriptUpdate: onTranscriptUpdate,
             onSubmit: onSubmit
         )
         active = utterance
-        isRecordingFromButton = trigger == .holdToTalkButton
-        isRecordingFromKeyboardShortcut = trigger == .keyboardShortcut
         currentAudioPowerLevel = 0
 
         do {
-            try await startCapture(for: utterance)
-            if active === utterance { isPreparingToRecord = false }
+            try await startCapture(for: utterance) {
+                isRecordingFromButton = trigger == .holdToTalkButton
+                isRecordingFromKeyboardShortcut = trigger == .keyboardShortcut
+                isPreparingToRecord = false
+                HeyMateLog.log("🎙️ VoiceDictation: microphone started (\(trigger))")
+                onMicrophoneStarted()
+            }
         } catch {
             HeyMateLog.log("❌ VoiceDictation: couldn't start (\(provider.displayName)): \(error)")
             guard active === utterance else { return }
-            lastErrorMessage = Self.userFacingMessage(for: error, fallback: "couldn't start voice input. try again.")
-            endUtterance()
+            recover(utterance, reason: Self.userFacingMessage(for: error, fallback: "Couldn't start voice input."))
         }
     }
 
-    private func finish(_ trigger: Trigger) {
+    private func finish(_ trigger: Trigger, interruption: String? = nil) {
         startGeneration += 1
         guard let active, active.trigger == trigger else {
             isPreparingToRecord = false
             return
         }
         guard !isFinalizingTranscript else { return }
+        active.interruption = interruption
         HeyMateLog.log("🎙️ VoiceDictation: stop requested (\(trigger))")
 
         // Finalizing goes up before recording comes down, so observers never
@@ -204,19 +227,14 @@ final class VoiceDictation: ObservableObject {
 
     // MARK: - Capture
 
-    private func startCapture(for utterance: Utterance) async throws {
+    private func startCapture(for utterance: Utterance, onMicrophoneStarted: () -> Void) async throws {
         let router = AudioBufferRouter()
         try startMicrophone(feeding: router)
+        onMicrophoneStarted()
 
-        let session: any LiveTranscriptionSession
-        do {
-            // Run detached from the caller's task: releasing the key cancels
-            // that task, but audio already captured should still be heard.
-            session = try await Task { try await self.openSession(for: utterance) }.value
-        } catch {
-            stopMicrophone()
-            throw error
-        }
+        // Releasing the key cancels the caller's task. The transcription
+        // session still needs to process the audio captured before release.
+        let (session, displayName) = try await Task { try await self.openSession(for: utterance) }.value
 
         guard active === utterance else {
             // Cancelled while the engine was connecting.
@@ -224,6 +242,7 @@ final class VoiceDictation: ObservableObject {
             return
         }
         utterance.session = session
+        transcriptionProviderDisplayName = displayName
         router.attach(session)
         if utterance.isFinishing { session.finish() }
         HeyMateLog.log("🎙️ VoiceDictation: \(transcriptionProviderDisplayName) ready, queued audio handed over")
@@ -232,16 +251,17 @@ final class VoiceDictation: ObservableObject {
     /// Opens the selected engine, or for this one press an offline fallback
     /// when it can't start (offline, bad key, quota). The selection itself
     /// stays put, so the next press tries the chosen engine again.
-    private func openSession(for utterance: Utterance) async throws -> any LiveTranscriptionSession {
+    private func openSession(for utterance: Utterance) async throws -> (any LiveTranscriptionSession, String) {
+        let provider = self.provider
         do {
-            return try await open(provider, for: utterance)
+            return (try await open(provider, for: utterance), provider.displayName)
         } catch {
             guard let fallback = SpeechToTextProviders.fallback(after: provider) else { throw error }
             HeyMateLog.log("⚠️ VoiceDictation: \(provider.displayName) failed to start (\(error.localizedDescription)), using \(fallback.displayName)")
             if fallback.needsSpeechRecognitionPermission {
                 guard await requestSpeechRecognitionAccess() else { throw error }
             }
-            return try await open(fallback, for: utterance)
+            return (try await open(fallback, for: utterance), fallback.displayName)
         }
     }
 
@@ -255,15 +275,14 @@ final class VoiceDictation: ObservableObject {
         let handlers = TranscriptionHandlers(
             onPartial: { [weak self, weak utterance] text in
                 Task { @MainActor in
-                    guard let self, let utterance, self.active === utterance else { return }
-                    utterance.heard = DictationVocabulary.shared.applyLearnedCorrections(to: text)
+                    guard let self, let utterance else { return }
+                    self.receiveTranscript(text, final: false, for: utterance)
                 }
             },
             onFinal: { [weak self, weak utterance] text in
                 Task { @MainActor in
-                    guard let self, let utterance, self.active === utterance else { return }
-                    utterance.heard = DictationVocabulary.shared.applyLearnedCorrections(to: text)
-                    if utterance.isFinishing { self.complete(utterance) }
+                    guard let self, let utterance else { return }
+                    self.receiveTranscript(text, final: true, for: utterance)
                 }
             },
             onError: { [weak self, weak utterance] error in
@@ -276,13 +295,34 @@ final class VoiceDictation: ObservableObject {
         return try await provider.openSession(keyterms: Self.currentKeyterms, handlers: handlers)
     }
 
+    private func receiveTranscript(_ text: String, final: Bool, for utterance: Utterance) {
+        guard active === utterance else { return }
+        let previous = utterance.heardTrimmed
+        utterance.record(DictationVocabulary.shared.applyLearnedCorrections(to: text))
+        if utterance.isFinishing {
+            if final { complete(utterance) }
+        } else if utterance.heardTrimmed != previous {
+            // Some recognizers commit a segment before emitting a partial.
+            // Report either kind of update while the microphone is open.
+            utterance.onTranscriptUpdate(utterance.heardTrimmed)
+        }
+    }
+
     private func startMicrophone(feeding router: AudioBufferRouter) throws {
+        if let simulatedMicrophone {
+            try simulatedMicrophone()
+            liveRouter = router
+            return
+        }
         let input = audioEngine.inputNode
         // The device has to be chosen before reading the format: switching
         // microphones changes sample rate and channel count, and a tap
         // installed with the old format makes the engine throw.
         selectPreferredInputDevice(on: input)
         let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw SpeechToTextError(message: "No microphone input is available.")
+        }
         let meter = AudioLevelMeter { [weak self] level in
             self?.publishAudioLevel(level)
         }
@@ -304,6 +344,11 @@ final class VoiceDictation: ObservableObject {
             NotificationCenter.default.removeObserver(engineConfigurationObserver)
             self.engineConfigurationObserver = nil
         }
+        stopAudioEngine()
+    }
+
+    private func stopAudioEngine() {
+        guard simulatedMicrophone == nil else { return }
         audioEngine.stop()
         audioEngine.inputNode.removeTap(onBus: 0)
     }
@@ -323,17 +368,16 @@ final class VoiceDictation: ObservableObject {
         }
     }
 
-    private func reopenMicrophoneAfterDeviceChange() {
+    func reopenMicrophoneAfterDeviceChange() {
         guard let router = liveRouter, let active, !active.isFinishing else { return }
         HeyMateLog.log("🎙️ VoiceDictation: audio device changed mid-press, reopening the microphone")
-        audioEngine.stop()
-        audioEngine.inputNode.removeTap(onBus: 0)
+        stopAudioEngine()
         do {
             try startMicrophone(feeding: router)
         } catch {
             HeyMateLog.log("❌ VoiceDictation: couldn't reopen the microphone after a device change: \(error)")
-            lastErrorMessage = "the microphone changed and couldn't restart. try again."
-            cancel(keepingDraft: true)
+            // Give the provider a chance to decode audio it already received.
+            finish(active.trigger, interruption: "The microphone disconnected and couldn't restart.")
         }
     }
 
@@ -367,19 +411,26 @@ final class VoiceDictation: ObservableObject {
     // MARK: - Ending
 
     private func handleSessionError(_ error: Error, in utterance: Utterance) {
-        if utterance.isFinishing && !utterance.heardTrimmed.isEmpty {
-            complete(utterance)
-            return
-        }
         HeyMateLog.log("❌ VoiceDictation error (\(transcriptionProviderDisplayName)): \(error)")
-        lastErrorMessage = Self.userFacingMessage(for: error, fallback: "couldn't transcribe that. try again.")
-        cancel(keepingDraft: false)
+        recover(utterance, reason: utterance.interruption
+            ?? Self.userFacingMessage(for: error, fallback: "Dictation was interrupted."))
+    }
+
+    private func recover(_ utterance: Utterance, reason: String) {
+        let transcript = utterance.heardTrimmed
+        lastErrorMessage = reason
+        endUtterance()
+        utterance.onInterrupted(transcript, reason)
     }
 
     /// Delivers the utterance: submits it when it should, otherwise writes
     /// it into the draft.
     private func complete(_ utterance: Utterance) {
         guard active === utterance else { return }
+        if let interruption = utterance.interruption {
+            recover(utterance, reason: interruption)
+            return
+        }
         let draft = utterance.draft
         let heardSomething = !utterance.heardTrimmed.isEmpty
         endUtterance()
@@ -407,6 +458,11 @@ final class VoiceDictation: ObservableObject {
 
     // MARK: - Permissions
 
+    private func ensureCapturePermissions() async -> Bool {
+        if simulatedMicrophone != nil { return true }
+        return await ensurePermissions()
+    }
+
     private var needsPermissionPrompt: Bool {
         AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
             || (provider.needsSpeechRecognitionPermission
@@ -423,6 +479,7 @@ final class VoiceDictation: ObservableObject {
         }
         if let lastPermissionRequestEnded, Date().timeIntervalSince(lastPermissionRequestEnded) < 1 {
             let status = AVCaptureDevice.authorizationStatus(for: .audio)
+            guard !provider.needsSpeechRecognitionPermission else { return await requestPermissions() }
             return status != .denied && status != .restricted
         }
 
@@ -484,23 +541,35 @@ private final class Utterance {
     let draftBefore: String
     let submitsWhenDone: Bool
     let onDraftChange: (String) -> Void
+    let onInterrupted: (String, String) -> Void
+    let onTranscriptUpdate: (String) -> Void
     let onSubmit: (String) -> Void
     var session: (any LiveTranscriptionSession)?
-    var heard = ""
+    private var heard = ""
     var isFinishing = false
+    var interruption: String?
 
     init(
         trigger: VoiceDictation.Trigger,
         draftBefore: String,
         submitsWhenDone: Bool,
         onDraftChange: @escaping (String) -> Void,
+        onInterrupted: @escaping (String, String) -> Void,
+        onTranscriptUpdate: @escaping (String) -> Void,
         onSubmit: @escaping (String) -> Void
     ) {
         self.trigger = trigger
         self.draftBefore = draftBefore
         self.submitsWhenDone = submitsWhenDone
         self.onDraftChange = onDraftChange
+        self.onInterrupted = onInterrupted
+        self.onTranscriptUpdate = onTranscriptUpdate
         self.onSubmit = onSubmit
+    }
+
+    func record(_ transcript: String) {
+        guard !transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        heard = transcript
     }
 
     var heardTrimmed: String { heard.trimmingCharacters(in: .whitespacesAndNewlines) }

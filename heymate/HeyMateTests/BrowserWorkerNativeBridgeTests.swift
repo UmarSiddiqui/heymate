@@ -50,10 +50,18 @@ struct BrowserWorkerNativeBridgeTests {
             _ = (data + Data([10])).withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) }
         }
         func reply(to message: [String: Any]) {
-            send(["type": "result", "id": message["id"]!, "ok": true,
-                  "result": ["tabId": message["owner"] as? String == "a" ? 10 : 20,
-                             "title": "Fixture", "url": "https://fixture.test", "text": "Fixture",
-                             "elements": [["ref": 1, "role": "button", "name": "Send"]]]])
+            let result: [String: Any]
+            switch message["op"] as? String {
+            case "end":
+                result = ["handoffKept": message["tabId"] != nil]
+            case "open_handoff":
+                result = ["shown": message["tabId"] as? Int ?? 0]
+            default:
+                result = ["tabId": message["owner"] as? String == "a" ? 10 : 20, "owned": true,
+                          "title": "Fixture", "url": "https://fixture.test", "text": "Fixture",
+                          "elements": [["ref": 1, "role": "button", "name": "Send"]]]
+            }
+            send(["type": "result", "id": message["id"]!, "ok": true, "result": result])
         }
     }
 
@@ -72,9 +80,9 @@ struct BrowserWorkerNativeBridgeTests {
         for _ in 0..<100 { if bridge.isConnected { break }; try await Task.sleep(for: .milliseconds(10)) }
         try #require(bridge.isConnected)
         var ordinary: [String] = [], floor: [String] = []
-        func perform(_ op: String, _ owner: String, _ fields: [String: Any] = [:]) async -> (text: String, isError: Bool) {
+        func perform(_ op: String, _ owner: String, _ fields: [String: Any] = [:], scope: String? = nil) async -> (text: String, isError: Bool) {
             var arguments = fields; arguments["op"] = op
-            return await bridge.perform(arguments: arguments, owner: owner, scope: owner + "1", groupTitle: "HeyMate · " + owner, isActive: { true }) { _, every in
+            return await bridge.perform(arguments: arguments, owner: owner, scope: scope ?? owner + "1", groupTitle: "HeyMate · " + owner, isActive: { true }) { _, every in
                 if every { floor.append(owner) } else { ordinary.append(owner) }
                 return true
             }
@@ -104,6 +112,29 @@ struct BrowserWorkerNativeBridgeTests {
         try #require(cancel["owner"] as? String == "a" && cancel["scope"] as? String == "a1")
         try #require(!(await perform("open", "b", ["url": "https://fixture.test"])).isError)
         try #require(ordinary == ["a", "b"])
+
+        host.send(["type": "hello", "protocol": 5, "version": "handoff-fixture"])
+        for _ in 0..<100 { if bridge.extensionVersion == "handoff-fixture" { break }; try await Task.sleep(for: .milliseconds(10)) }
+        let scope = UUID()
+        bridge.beginTurn(owner: "handoff", scope: scope.uuidString)
+        try #require(!(await perform("open", "handoff", ["url": "https://fixture.test"], scope: scope.uuidString)).isError)
+        #expect(bridge.captureHandoffPage(owner: "handoff", scope: UUID()) == nil)
+        let pageID = try #require(bridge.captureHandoffPage(owner: "handoff", scope: scope))
+        #expect(await bridge.openHandoffPage(owner: "handoff", id: pageID) != nil)
+        bridge.finishTurn(owner: "handoff", scope: scope.uuidString, cancelled: false)
+        var openError: String?
+        for _ in 0..<100 {
+            openError = await bridge.openHandoffPage(owner: "handoff", id: pageID)
+            if openError == nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(openError == nil)
+        let records = host.observed().filter { $0["owner"] as? String == "handoff" }
+        #expect(records.compactMap { $0["op"] as? String } == ["open", "end", "open_handoff"])
+        #expect(records.dropFirst().allSatisfy { $0["tabId"] as? Int == 20 && $0["expectedURL"] as? String == "https://fixture.test" })
+        bridge.beginTurn(owner: "handoff", scope: UUID().uuidString)
+        #expect(await bridge.openHandoffPage(owner: "handoff", id: pageID) != nil)
+
         host.send(["type": "hello", "protocol": 3, "version": "legacy"])
         for _ in 0..<100 { if bridge.extensionVersion == "legacy" { break }; try await Task.sleep(for: .milliseconds(10)) }
         let legacy = await perform("open", "b", ["url": "https://fixture.test"])

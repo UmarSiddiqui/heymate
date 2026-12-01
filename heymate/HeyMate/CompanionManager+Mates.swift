@@ -43,7 +43,9 @@ extension CompanionManager: MateRoutineRunning {
         let loaded = chatHistoryStore.loadAll()
         savedChats = rememberConversationsEnabled ? loaded : []
         if rememberConversationsEnabled,
-           let newest = loaded.first(where: { ($0.mateID ?? defaultID) == defaultID && !$0.messages.isEmpty }) {
+           let newest = loaded.first(where: {
+               ($0.mateID ?? defaultID) == defaultID && (!$0.messages.isEmpty || $0.draftText != nil)
+           }) {
             currentChat = newest
             mateDirectory.markRead(id: defaultID)
         } else {
@@ -64,6 +66,12 @@ extension CompanionManager: MateRoutineRunning {
         var session = currentChat
         session.draftText = normalized
         currentChat = session
+        if normalized == nil, session.messages.isEmpty, rememberConversationsEnabled,
+           chatHistoryStore.session(id: session.id) != nil {
+            chatHistoryStore.delete(id: session.id)
+            savedChats = chatHistoryStore.loadAll()
+            return
+        }
         persistCurrentChatIfNeeded()
     }
 
@@ -76,7 +84,7 @@ extension CompanionManager: MateRoutineRunning {
         mateDirectory.markRead(id: id)
         applyStoredPreferences(of: mate)
         let saved = rememberConversationsEnabled ? chatHistoryStore.loadAll().first(where: {
-            ($0.mateID ?? mateDirectory.defaultMateID) == id && !$0.messages.isEmpty
+            ($0.mateID ?? mateDirectory.defaultMateID) == id && (!$0.messages.isEmpty || $0.draftText != nil)
         }) : nil
         let active = independentSession(forMateID: id)
         let newest = [saved, active].compactMap { $0 }.max { $0.updatedAt < $1.updatedAt }
@@ -246,10 +254,10 @@ extension CompanionManager: MateRoutineRunning {
 
     /// A deleted chat stays deleted. Never redirect to the newest chat of a
     /// mate, and never save hidden history when conversation storage is off.
-    func postAgentMessage(owner: AgentChatOwner, text: String, taskRun: AgentRun? = nil) {
+    func postAgentMessage(owner: AgentChatOwner, text: String, taskRun: AgentRun? = nil, routineIDs: [UUID]? = nil) {
         guard mateDirectory.mates.contains(where: { $0.id == owner.mateID }) else { return }
         if heyMateTalkSession.id == owner.chatID {
-            heyMateTalkSession.messages.append(ChatMessage(id: UUID(), role: .assistant, text: text, createdAt: Date(), taskRunID: taskRun?.id, taskResultKey: taskRun?.resultDeliveryKey))
+            heyMateTalkSession.messages.append(ChatMessage(id: UUID(), role: .assistant, text: text, createdAt: Date(), taskRunID: taskRun?.id, taskResultKey: taskRun?.resultDeliveryKey, routineIDs: routineIDs))
             heyMateTalkSession.updatedAt = Date()
             return
         }
@@ -258,11 +266,14 @@ extension CompanionManager: MateRoutineRunning {
         let source: ChatSession?
         if isBackground { source = backgroundRoutineSession }
         else if isVisible { source = currentChat }
-        else if rememberConversationsEnabled { source = chatHistoryStore.loadAll().first { $0.id == owner.chatID } }
+        else if rememberConversationsEnabled {
+            source = chatHistoryStore.session(id: owner.chatID)
+                ?? (routineIDs == nil ? nil : mateInboxChat(mateID: owner.mateID, chatID: owner.chatID))
+        }
         else { source = nil }
         guard var session = source,
               (session.mateID ?? mateDirectory.defaultMateID) == owner.mateID else { return }
-        session.messages.append(ChatMessage(id: UUID(), role: .assistant, text: text, createdAt: Date(), taskRunID: taskRun?.id, taskResultKey: taskRun?.resultDeliveryKey))
+        session.messages.append(ChatMessage(id: UUID(), role: .assistant, text: text, createdAt: Date(), taskRunID: taskRun?.id, taskResultKey: taskRun?.resultDeliveryKey, routineIDs: routineIDs))
         session.updatedAt = Date()
         if isVisible { currentChat = session }
         if isBackground { backgroundRoutineSession = session }
@@ -320,6 +331,18 @@ extension CompanionManager: MateRoutineRunning {
             return "Took the first \(MateFileDrop.maximumItems) items."
         }
         return names.count < min(urls.count, MateFileDrop.maximumItems) ? "Some files could not be copied." : nil
+    }
+
+    var notchShelfMate: Mate? {
+        let id = activeMateID ?? mateDirectory.defaultMateID
+        return mates.first { $0.id == id && !$0.archived }
+    }
+
+    func attachNotchShelfFiles(_ urls: [URL], to id: UUID) {
+        guard notchShelfMate?.id == id else { return }
+        if notchFileShelf.attach(urls, using: { handFiles([$0], toMate: id) }) {
+            openDesktopWindow(section: .chat)
+        }
     }
 
     func forgetMateFolder(id: UUID) {
@@ -511,15 +534,17 @@ extension CompanionManager: MateRoutineRunning {
         }
     }
 
-    func addRoutine(_ routine: MateRoutine) {
-        mateDirectory.addRoutine(routine)
+    @discardableResult
+    func addRoutine(_ routine: MateRoutine) -> Bool {
+        guard mateDirectory.addRoutine(routine) else { return false }
         syncMatePublications()
+        return true
     }
 
     /// create_mate from a Talk or Pi turn: the same roster write as the
     /// bridge's /mate/create, plus an optional first routine. The routine is
     /// parsed first so a schedule it cannot read creates nothing.
-    func createMateFromTalkTool(arguments: [String: Any]) -> (text: String, isError: Bool) {
+    func createMateFromTalkTool(arguments: [String: Any], completion: HeyMateRequestCompletionState) -> (text: String, isError: Bool) {
         func text(_ key: String) -> String {
             ((arguments[key] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         }
@@ -543,22 +568,29 @@ extension CompanionManager: MateRoutineRunning {
         guard var routine else { return ("Created agent \(mate.name) (\(mate.job)).", false) }
         routine.mateID = mate.id
         addRoutine(routine)
+        guard routines.contains(where: { $0.id == routine.id }) else {
+            return ("Created agent \(mate.name), but couldn’t save the routine.", true)
+        }
+        completion.savedRoutineIDs.append(routine.id)
         return ("Created agent \(mate.name) (\(mate.job)). Routine saved: \(routine.task). \(routine.schedule.summary).", false)
     }
 
-    func pauseRoutine(id: UUID) {
-        mateDirectory.pauseRoutine(id: id)
+    func pauseRoutine(id: UUID) -> Bool {
+        guard mateDirectory.pauseRoutine(id: id) else { return false }
         syncMatePublications()
+        return true
     }
 
-    func resumeRoutine(id: UUID) {
-        mateDirectory.resumeRoutine(id: id, now: Date(), calendar: .current)
+    func resumeRoutine(id: UUID) -> Bool {
+        guard mateDirectory.resumeRoutine(id: id, now: Date(), calendar: .current) else { return false }
         syncMatePublications()
+        return true
     }
 
-    func deleteRoutine(id: UUID) {
-        mateDirectory.deleteRoutine(id: id)
+    func deleteRoutine(id: UUID) -> Bool {
+        guard mateDirectory.deleteRoutine(id: id) else { return false }
         syncMatePublications()
+        return true
     }
 
     func runRoutineNow(id: UUID) {
@@ -896,18 +928,32 @@ extension CompanionManager: MateRoutineRunning {
     }
 
     private func acceptRoutinePhrase(_ text: String) -> Bool {
+        let session = isHeyMateTalkTurn ? heyMateTalkSession : currentChat
         let mateID = activeMateID ?? mateDirectory.defaultMateID
-        guard let routine = RoutinePhraseParser.parse(
+        guard var routine = RoutinePhraseParser.parse(
             text,
             mateID: mateID,
             now: Date(),
             calendar: .current
         ) else { return false }
-        mateDirectory.addRoutine(routine)
-        syncMatePublications()
         appendUserMessage(text)
+        if RoutinePhraseParser.refersToPreviousTask(routine.task) {
+            guard session.messages.last?.role == .assistant,
+                  let previous = session.messages.last(where: { $0.role == .user }),
+                  !previous.visibleText.isEmpty,
+                  RoutinePhraseParser.parse(previous.visibleText, mateID: mateID, now: Date(), calendar: .current) == nil else {
+                appendAssistantMessage("What task should I repeat?")
+                return true
+            }
+            routine.task = previous.visibleText
+        }
+        addRoutine(routine)
+        guard routines.contains(where: { $0.id == routine.id }) else {
+            appendAssistantMessage("Couldn’t save the routine.")
+            return true
+        }
         let mateName = mates.first(where: { $0.id == mateID })?.name ?? Mate.defaultName
-        appendAssistantMessage("Saved a routine for \(mateName): \(routine.task). \(routine.schedule.summary).")
+        appendAssistantMessage("Routine saved for \(mateName).", routineIDs: [routine.id])
         return true
     }
 

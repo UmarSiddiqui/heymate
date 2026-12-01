@@ -19,6 +19,7 @@ struct NotchUsageRing: View {
     let provider: NotchUsageProvider
     let window: NotchUsageWindow?
     var stale = false
+    var weeklyStale = false
     var size: CGFloat = 28
     var working = false
     var activity: CNActivitySummary? = nil
@@ -27,16 +28,30 @@ struct NotchUsageRing: View {
     var remaining = false
     var reducesMotion = false
     var blocked = false
+    var emphasizesBrand = false
     private var summary: CNActivitySummary? {
         activity ?? (working ? CNActivitySummary(sessions: [.init(id: "managed", name: provider.name, detail: "HeyMate", state: .busy, waitingFor: nil, since: .distantPast)]) : nil)
     }
+    private var accessibilitySummary: String {
+        var parts = [provider.name, window?.detail(remaining: remaining) ?? SetupLocalization.text("Usage unavailable")]
+        if stale { parts.append(SetupLocalization.text("Stale reading")) }
+        if let weeklyWindow {
+            let detail = SetupLocalization.format("%@ · %@", bundle: .main, weeklyWindow.displayTitle(), weeklyWindow.detail(remaining: remaining))
+            parts.append(detail)
+            if weeklyStale { parts.append(SetupLocalization.text("Stale reading")) }
+        }
+        if let summary { parts.append(SetupLocalization.text(summary.label.capitalized)) }
+        return parts.formatted(.list(type: .and).locale(SetupLocalization.locale()))
+    }
+
     var body: some View {
         CNProviderRing(provider: provider, usedFraction: window?.fraction,
                        weeklyFraction: weeklyWindow?.fraction, showsRemaining: remaining,
-                       isStale: stale, activity: summary, isRefreshing: refreshing, reduceMotion: reducesMotion, isBlocked: blocked)
+                       isStale: stale, isWeeklyStale: weeklyStale, activity: summary, isRefreshing: refreshing,
+                       reduceMotion: reducesMotion, isBlocked: blocked, emphasizesBrand: emphasizesBrand)
             .scaleEffect(size / 44).frame(width: size, height: size)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(provider.name), \(window?.detail(remaining: remaining) ?? "usage unavailable")\(stale ? ", stale reading" : "")\(summary.map { ", \($0.label)" } ?? "")")
+            .accessibilityLabel(accessibilitySummary)
     }
 }
 
@@ -44,25 +59,28 @@ struct NotchUsageRing: View {
 struct NotchCompactUsage: View {
     @ObservedObject private var store: NotchUsageStore
     init(store: NotchUsageStore? = nil) { self.store = store ?? .shared }
-    private var providers: [NotchUsageProvider] { store.idleProviders }
     var body: some View {
         TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            let providers = store.idleProviders(at: timeline.date)
             HStack(spacing: NotchLayoutMath.compactUsageSpacing) {
                 ForEach(providers.prefix(NotchLayoutMath.compactUsageLimit)) { provider in
-                    NotchUsageRing(provider: provider, window: store.headline(provider),
-                                   stale: store.status[provider] != nil || store.readings[provider]?.isStale(at: timeline.date) == true,
+                    let window = store.headline(provider)
+                    let weekly = store.weeklyWindow(provider)
+                    NotchUsageRing(provider: provider, window: window,
+                                   stale: store.quotaIsStale(window, for: provider, at: timeline.date),
+                                   weeklyStale: store.quotaIsStale(weekly, for: provider, at: timeline.date),
                                    size: NotchLayoutMath.compactUsageRingSize,
                                    activity: CNActivitySummary(sessions: store.sessions[provider] ?? []),
                                    refreshing: store.refreshing.contains(provider),
-                                   weeklyWindow: store.weeklyWindow(provider), remaining: store.showsRemaining,
-                                   reducesMotion: store.reducesMotion, blocked: store.isBlocked(provider))
+                                   weeklyWindow: weekly, remaining: store.showsRemaining,
+                                   reducesMotion: store.reducesMotion, blocked: store.isBlocked(provider, at: timeline.date))
                 }
                 if providers.count > NotchLayoutMath.compactUsageLimit {
                     Text("+\(providers.count - NotchLayoutMath.compactUsageLimit)")
                         .font(DS.Fonts.micro).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.7)
                         .frame(width: NotchLayoutMath.compactUsageOverflowWidth)
-                        .accessibilityLabel("\(providers.count - NotchLayoutMath.compactUsageLimit) more providers in Usage")
+                        .accessibilityLabel(SetupLocalization.format("%lld more providers in Usage", bundle: .main, Int64(providers.count - NotchLayoutMath.compactUsageLimit)))
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -75,12 +93,34 @@ struct NotchUsageView: View {
     @ObservedObject private var store: NotchUsageStore
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @State private var selectedProvider: NotchUsageProvider?
+    @State private var resetCreditsRequest = UUID()
+    @State private var resetCredits: NotchUsageResetCredits.Observation?
+    @State private var isReadingResetCredits = false
+    let onDetailChanged: (Bool) -> Void
+    let floating: Bool
+    let isVisible: Bool
+
+    private struct QuotaResetSchedule: Equatable {
+        let provider: NotchUsageProvider
+        let dates: [Date]
+    }
+
+    private var quotaResetSchedule: QuotaResetSchedule? {
+        guard isVisible, let provider = selectedProvider,
+              store.enabled.contains(provider),
+              let dates = store.readings[provider]?.quotaResetDates, !dates.isEmpty else { return nil }
+        return QuotaResetSchedule(provider: provider, dates: dates)
+    }
 
     init(companionManager: CompanionManager, store: NotchUsageStore? = nil,
-         initialProvider: NotchUsageProvider? = nil) {
+         initialProvider: NotchUsageProvider? = nil, floating: Bool = false, isVisible: Bool = true,
+         onDetailChanged: @escaping (Bool) -> Void = { _ in }) {
         self.companionManager = companionManager
         self.store = store ?? .shared
         _selectedProvider = State(initialValue: initialProvider)
+        self.onDetailChanged = onDetailChanged
+        self.floating = floating
+        self.isVisible = isVisible
     }
 
     private var liveRuns: [AgentRun] { companionManager.agentRuns.filter { !$0.status.isTerminal } }
@@ -93,14 +133,11 @@ struct NotchUsageView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // The overview is one line: readings, then refresh and add at
-            // its end. A provider's details get the header row above them.
+        let schedule = quotaResetSchedule
+        return VStack(alignment: .leading, spacing: 8) {
             if selectedProvider == nil {
-                HStack(spacing: 8) {
-                    TimelineView(.periodic(from: .now, by: 30)) { timeline in chips(date: timeline.date) }
-                    header.fixedSize()
-                }
+                header
+                TimelineView(.periodic(from: .now, by: 30)) { timeline in chips(date: timeline.date) }
             } else {
                 header
                 TimelineView(.periodic(from: .now, by: 30)) { timeline in
@@ -110,120 +147,209 @@ struct NotchUsageView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20).padding(.vertical, 8)
+        .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
         .onChange(of: store.providers) { _, providers in
             if let selectedProvider, !providers.contains(selectedProvider) { self.selectedProvider = nil }
+        }
+        .task(id: "\(selectedProvider?.rawValue ?? "")-\(resetCreditsRequest)-\(store.enabled.contains(.codex))-\(isVisible)") { await readResetCredits() }
+        .task(id: schedule) {
+            guard let schedule else { return }
+            for reset in schedule.dates {
+                while reset > .now {
+                    do { try await Task.sleep(for: .seconds(min(86_400, reset.timeIntervalSinceNow))) }
+                    catch { return }
+                }
+                guard !Task.isCancelled, quotaResetSchedule == schedule else { return }
+                store.refreshAfterQuotaReset(schedule.provider)
+            }
+        }
+        .onChange(of: selectedProvider != nil, initial: true) { _, showing in onDetailChanged(showing) }
+        .onDisappear { onDetailChanged(false) }
+    }
+
+    private func readResetCredits() async {
+        guard selectedProvider == .codex, store.enabled.contains(.codex) else {
+            resetCredits = nil
+            isReadingResetCredits = false
+            return
+        }
+        guard isVisible else {
+            isReadingResetCredits = false
+            return
+        }
+        while !Task.isCancelled, selectedProvider == .codex, store.enabled.contains(.codex) {
+            isReadingResetCredits = true
+            let requestedAt = Date()
+            let credits = await store.codexResetCredits()
+            guard !Task.isCancelled, selectedProvider == .codex else { return }
+            if let credits { resetCredits = .init(credits: credits, date: requestedAt) }
+            isReadingResetCredits = false
+            let interval: TimeInterval
+            if let credits {
+                interval = credits.nextExpiration.map { min(120, max(10, $0.timeIntervalSinceNow)) } ?? 120
+            } else {
+                interval = 300
+            }
+            do { try await Task.sleep(for: .seconds(interval)) } catch { return }
         }
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            if let selectedProvider {
-                Button {
-                    withAnimation(CNNotchMotion.respectingReduceMotion(CNNotchMotion.contents, systemReduceMotion || store.reducesMotion)) { self.selectedProvider = nil }
-                } label: {
-                    Label("All providers", systemImage: "chevron.left")
+        let external = (selectedProvider.map { store.sessions[$0] ?? [] } ?? store.sessions.values.flatMap { $0 })
+            .filter { $0.state != .idle }
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                if let selectedProvider {
+                    Button {
+                        withAnimation(CNNotchMotion.respectingReduceMotion(CNNotchMotion.contents, systemReduceMotion || store.reducesMotion)) { self.selectedProvider = nil }
+                    } label: {
+                        Group {
+                            if floating {
+                                Image(systemName: "chevron.backward").dsIconHitArea(22)
+                            } else {
+                                Label(SetupLocalization.text("All providers"), systemImage: "chevron.backward")
+                            }
+                        }
                         .font(DS.Fonts.caption.weight(.medium))
+                    }
+                    .buttonStyle(.plain).fixedSize()
+                    .help(SetupLocalization.text("All providers"))
+                    .accessibilityLabel(SetupLocalization.text("All providers"))
+                    .accessibilityIdentifier("usage-back")
+                    NotchProviderGlyph(provider: selectedProvider, size: 18, emphasizesBrand: floating)
+                        .accessibilityHidden(true)
+                    Text(selectedProvider.name).font(DS.Fonts.control).lineLimit(1)
+                        .layoutPriority(1)
+                } else if !floating {
+                    Text(SetupLocalization.text("AI usage")).font(DS.Fonts.control)
                 }
-                .buttonStyle(.plain).fixedSize()
-                .accessibilityIdentifier("usage-back")
-                Text(selectedProvider.name).font(DS.Fonts.control).lineLimit(1)
+                if !floating { headerActivity(external) }
+                Spacer(minLength: 0)
+                Button {
+                    if let selectedProvider {
+                        store.refresh(selectedProvider)
+                        if selectedProvider == .codex { resetCreditsRequest = UUID() }
+                    } else { store.refresh() }
+                } label: { Image(systemName: "arrow.clockwise").dsIconHitArea(22) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+                    .help(selectedProvider.map { SetupLocalization.format("Refresh %@ usage", bundle: .main, $0.name) } ?? SetupLocalization.text("Refresh usage"))
+                    .accessibilityLabel(SetupLocalization.text("Refresh usage"))
+                Button { companionManager.openDesktopWindow(section: .notch) } label: { Image(systemName: "plus").dsIconHitArea(22) }
+                    .buttonStyle(.plain).help(SetupLocalization.text("Add or manage usage sources")).foregroundStyle(.secondary)
+                    .accessibilityLabel(SetupLocalization.text("Manage usage sources"))
             }
-            // The tab already says Usage; the overview needs no title.
-            if !visibleRuns.isEmpty {
-                Button { companionManager.openDesktopWindow(section: .chat) } label: {
-                    Text(visibleRuns.contains { $0.status.needsUser } ? "Needs you" : "\(visibleRuns.count) active")
-                        .font(DS.Fonts.micro)
-                        .foregroundStyle(visibleRuns.contains { $0.status.needsUser } ? DS.Colors.warningText : .secondary)
-                }.buttonStyle(.plain).help("Open HeyMate agent work")
+            if floating, !visibleRuns.isEmpty || !external.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { headerActivity(external) }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 3) { headerActivity(external) }
+                }
             }
-            let external = (selectedProvider.map { store.sessions[$0] ?? [] } ?? store.sessions.values.flatMap { $0 }).filter { $0.state != .idle }
-            if !external.isEmpty {
-                Text(external.contains { $0.state == .waiting } ? "External · needs you" : external.contains { $0.state == .busy } ? "External · \(external.filter { $0.state == .busy }.count) active" : "External · complete")
-                    .font(DS.Fonts.micro).foregroundStyle(.secondary).lineLimit(1)
-                    .help("Observed in coding tools. Select a provider ring for session details.")
-            }
-            Spacer(minLength: 0)
-            Button {
-                if let selectedProvider { store.refresh(selectedProvider) } else { store.refresh() }
-            } label: { Image(systemName: "arrow.clockwise").dsIconHitArea(22) }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help(selectedProvider.map { "Refresh \($0.name) usage" } ?? "Refresh usage")
-                .accessibilityLabel("Refresh usage")
-            Button { companionManager.openDesktopWindow(section: .notch) } label: { Image(systemName: "plus").dsIconHitArea(22) }
-                .buttonStyle(.plain).help("Add or manage usage sources").foregroundStyle(.secondary)
-                .accessibilityLabel("Manage usage sources")
         }
     }
 
-    private func ring(_ provider: NotchUsageProvider, window: NotchUsageWindow?, stale: Bool, size: CGFloat, working: Bool) -> some View {
+    @ViewBuilder
+    private func headerActivity(_ external: [CNAgentSession]) -> some View {
+        if !visibleRuns.isEmpty {
+            let needsUser = visibleRuns.contains { $0.status.needsUser }
+            Button { companionManager.openDesktopWindow(section: .chat) } label: {
+                Text(needsUser ? SetupLocalization.text("Needs you") :
+                    SetupLocalization.format("%lld active", bundle: .main, Int64(visibleRuns.count)))
+                    .font(DS.Fonts.micro)
+                    .foregroundStyle(needsUser ? DS.Colors.warningText : .secondary)
+            }.buttonStyle(.plain).help(SetupLocalization.text("Open HeyMate agent work"))
+        }
+        if !external.isEmpty {
+            Text(externalActivityLabel(external))
+                .font(DS.Fonts.micro).foregroundStyle(.secondary).lineLimit(1)
+                .help(SetupLocalization.text("Observed in coding tools. Select a provider ring for session details."))
+        }
+    }
+
+    private func externalActivityLabel(_ sessions: [CNAgentSession]) -> String {
+        if sessions.contains(where: { $0.state == .waiting }) { return SetupLocalization.text("External · needs you") }
+        let active = sessions.filter { $0.state == .busy }.count
+        return active > 0 ? SetupLocalization.format("External · %lld active", bundle: .main, Int64(active))
+            : SetupLocalization.text("External · complete")
+    }
+
+    private func ring(_ provider: NotchUsageProvider, window: NotchUsageWindow?, stale: Bool, date: Date, size: CGFloat, working: Bool) -> some View {
+        let weekly = store.weeklyWindow(provider)
         let managed = liveRuns.filter { (provider == .codex && $0.executor == .codex) || (provider == .claude && $0.executor == .claudeCode) }.map { run in
             CNAgentSession(id: "heymate.\(run.id)", name: "HeyMate", detail: "Managed agent work",
                            state: run.status.needsUser ? .waiting : .busy, waitingFor: run.status.needsUser ? "Needs you in HeyMate" : nil, since: .distantPast)
         }
-        return NotchUsageRing(provider: provider, window: window, stale: stale, size: size, working: working,
+        return NotchUsageRing(provider: provider, window: window, stale: stale,
+                       weeklyStale: store.quotaIsStale(weekly, for: provider, at: date), size: size, working: working,
                        activity: CNActivitySummary(sessions: (store.sessions[provider] ?? []) + managed),
-                       refreshing: store.refreshing.contains(provider), weeklyWindow: store.weeklyWindow(provider),
-                       remaining: store.showsRemaining, reducesMotion: store.reducesMotion, blocked: store.isBlocked(provider))
+                       refreshing: store.refreshing.contains(provider), weeklyWindow: weekly,
+                       remaining: store.showsRemaining, reducesMotion: store.reducesMotion,
+                       blocked: store.isBlocked(provider, at: date), emphasizesBrand: floating)
     }
 
-    private func state(_ provider: NotchUsageProvider, _ date: Date) -> (stale: Bool, working: Bool, needsAttention: Bool) {
-        let reading = store.readings[provider]
+    private func managedActivity(_ provider: NotchUsageProvider) -> (working: Bool, needsAttention: Bool) {
         let runs = liveRuns.filter { (provider == .codex && $0.executor == .codex) || (provider == .claude && $0.executor == .claudeCode) }
-        return (store.status[provider] != nil || reading?.isStale(at: date) == true,
-                runs.contains { $0.status == .running || $0.status == .planning },
+        return (runs.contains { $0.status == .running || $0.status == .planning },
                 runs.contains { $0.status.needsUser })
     }
 
-    /// Glanceable: only connected providers, each with its reading and when
-    /// it resets. Connecting more lives behind "+".
+    /// Enabled providers with their latest readings and reset times.
     private func chips(date: Date) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                if store.displayedProviders.isEmpty {
+        let providers = store.displayedProviders(at: date)
+        let layout = floating ? AnyLayout(VStackLayout(alignment: .leading, spacing: 7))
+            : AnyLayout(HStackLayout(spacing: 8))
+        return ScrollView(floating ? .vertical : .horizontal, showsIndicators: floating) {
+            layout {
+                if providers.isEmpty {
                     Button { companionManager.openDesktopWindow(section: .notch) } label: {
-                        Label(store.brainFocus == nil ? "Connect a coding tool to see its usage" : "\(companionManager.selectedBrain.displayName) has no usage limits to show",
-                              systemImage: "plus.circle")
+                        Label(SetupLocalization.text("Enable a coding tool to see its usage"), systemImage: "plus.circle")
                             .font(DS.Fonts.caption)
                             .foregroundStyle(DS.Colors.textSecondary)
                     }
                     .buttonStyle(.plain)
                     .pointerCursor()
                 }
-                ForEach(store.displayedProviders) { provider in
-                    let s = state(provider, date)
+                ForEach(providers) { provider in
+                    let activity = managedActivity(provider)
                     let window = store.headline(provider)
+                    let stale = store.quotaIsStale(window, for: provider, at: date)
                     Button {
                         withAnimation(CNNotchMotion.respectingReduceMotion(CNNotchMotion.contents, systemReduceMotion || store.reducesMotion)) { selectedProvider = provider }
                     } label: {
                         HStack(spacing: 7) {
-                            ring(provider, window: window, stale: s.stale, size: 28, working: s.working)
+                            ring(provider, window: window, stale: stale, date: date, size: floating ? 36 : 28, working: activity.working)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(provider.name).font(DS.Fonts.caption.weight(.medium)).lineLimit(1)
-                                Text(chipSubtitle(provider, window: window, date: date))
+                                Text(chipSubtitle(provider, window: window))
                                     .font(DS.Fonts.caption).monospacedDigit()
-                                    .foregroundStyle(s.needsAttention ? DS.Colors.warningText : .secondary)
+                                    .foregroundStyle(activity.needsAttention ? DS.Colors.warningText : .secondary)
                                 if let window, window.usedPercent != nil {
-                                    Text(NotchUsageResetText.label(window.resetsAt, now: date))
+                                    Text(NotchUsageResetText.label(window.reportedReset, now: date))
                                         .font(DS.Fonts.micro).monospacedDigit()
-                                        .foregroundStyle(s.stale ? DS.Colors.warningText : .secondary)
-                                        .help(window.resetsAt?.formatted(date: .abbreviated, time: .shortened) ?? "Provider did not report a reset time")
+                                        .foregroundStyle(stale ? DS.Colors.warningText : .secondary)
+                                        .help(window.reportedReset.map { NotchUsageResetText.timestamp($0) } ?? SetupLocalization.text("Provider did not report a reset time"))
                                 }
+                            }
+                            if floating {
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.forward").font(DS.Glyph.small)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                         .padding(.vertical, 5).padding(.horizontal, 9)
-                        .background(Capsule().fill(DS.Colors.notchWellFill))
+                        .frame(maxWidth: floating ? .infinity : nil, alignment: .leading)
+                        .background(DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: 12))
                     }
                     .buttonStyle(.plain)
-                    .help("Show \(provider.name) usage and reset times")
+                    .help(SetupLocalization.format("Show %@ usage and reset times", bundle: .main, provider.name))
                     .accessibilityIdentifier("usage-provider-\(provider.rawValue)")
                 }
             }
         }
     }
 
-    private func chipSubtitle(_ provider: NotchUsageProvider, window: NotchUsageWindow?, date: Date) -> String {
-        guard let window else { return store.refreshing.contains(provider) ? "Reading…" : "Unavailable" }
-        return "\(window.title) · \(window.detail(remaining: store.showsRemaining))"
+    private func chipSubtitle(_ provider: NotchUsageProvider, window: NotchUsageWindow?) -> String {
+        guard let window else { return store.refreshing.contains(provider) ? SetupLocalization.text("Reading…") : SetupLocalization.text("Unavailable") }
+        return SetupLocalization.format("%@ · %@", bundle: .main, window.displayTitle(), window.detail(remaining: store.showsRemaining))
     }
 
     /// "45m", "3h", "2d": short enough to sit beside a percentage.
@@ -234,60 +360,101 @@ struct NotchUsageView: View {
         return hours < 48 ? "\(hours)h" : "\(hours / 24)d"
     }
 
-    /// A single provider's windows share one horizontal strip. Additional
-    /// windows scroll sideways; the notch never grows a second provider list.
     private func providerDetails(_ provider: NotchUsageProvider, date: Date) -> some View {
         let reading = store.readings[provider]
-        let s = state(provider, date)
-        return ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .center, spacing: 16) {
-                ring(provider, window: store.headline(provider), stale: s.stale, size: 30, working: s.working)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 8) {
                 if !store.enabled.contains(provider) {
-                    Button("Connect \(provider.name)") { store.setEnabled(true, provider: provider) }
+                    Button(SetupLocalization.format("Connect %@", bundle: .main, provider.name)) { store.setEnabled(true, provider: provider) }
                         .buttonStyle(.plain).font(DS.Fonts.control)
                 } else {
                     if let status = store.status[provider] {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(status).font(DS.Fonts.micro).foregroundStyle(DS.Colors.warningText)
                                 .fixedSize(horizontal: false, vertical: true)
-                            if provider == .claude && status.contains("Keychain") {
-                                Button("Allow access…") { store.refresh(provider, interactive: true) }
+                            if provider == .claude && status == SetupLocalization.text("Allow Keychain access to read usage") {
+                                Button(SetupLocalization.text("Allow access…")) { store.refresh(provider, interactive: true) }
                                     .buttonStyle(.plain).font(DS.Fonts.caption)
                             }
-                        }.frame(width: 140, alignment: .leading)
+                        }.frame(width: floating ? nil : 140, alignment: .leading)
                     } else if reading == nil {
-                        Text(store.refreshing.contains(provider) ? "Reading usage…" : "Usage unavailable")
+                        Text(store.refreshing.contains(provider) ? SetupLocalization.text("Reading usage…") : SetupLocalization.text("Usage unavailable"))
                             .font(DS.Fonts.caption).foregroundStyle(.secondary)
-                    } else if s.stale {
-                        Text("Stale reading").font(DS.Fonts.caption).foregroundStyle(DS.Colors.warningText)
+                    } else if reading?.isStale(at: date) == true {
+                        Text(SetupLocalization.text("Stale reading")).font(DS.Fonts.caption).foregroundStyle(DS.Colors.warningText)
                     }
-                    ForEach(reading?.windows ?? []) { window in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(window.title).font(DS.Fonts.micro).foregroundStyle(.secondary)
-                            Text(window.detail(remaining: store.showsRemaining))
-                                .font(DS.Fonts.title).monospacedDigit()
-                            if window.usedPercent != nil {
-                                Text(NotchUsageResetText.label(window.resetsAt, now: date))
-                                    .font(DS.Fonts.micro)
-                                    .foregroundStyle(window.hasReset(at: date) ? DS.Colors.warningText : .secondary)
-                                    .help(window.resetsAt?.formatted(date: .abbreviated, time: .shortened) ?? "Provider did not report a reset time")
-                            }
-                        }.fixedSize(horizontal: true, vertical: false)
+                    if let reading, !reading.windows.isEmpty {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 8)], alignment: .leading, spacing: 8) {
+                            ForEach(reading.windows) { window in quotaCard(window, provider: provider, date: date) }
+                        }
                     }
+                    if provider == .codex || provider == .claude { resetCreditsRow(provider) }
                     ForEach(store.sessions[provider] ?? []) { session in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(session.name).font(DS.Fonts.caption.weight(.medium))
                             Text(session.waitingFor ?? session.detail).font(DS.Fonts.micro).foregroundStyle(.secondary)
-                            Text("Observed · \(session.state.label)").font(DS.Fonts.micro).foregroundStyle(session.state == .waiting ? DS.Colors.warningText : .secondary)
-                        }.lineLimit(1).frame(maxWidth: 160)
+                            Text(SetupLocalization.format("Observed · %@", bundle: .main, SetupLocalization.text(session.state.label))).font(DS.Fonts.micro).foregroundStyle(session.state == .waiting ? DS.Colors.warningText : .secondary)
+                        }.lineLimit(2)
                     }
                     ForEach(reading?.runtimeDetails ?? [], id: \.self) { detail in
-                        Text(detail).font(DS.Fonts.micro).foregroundStyle(.secondary).frame(width: 180)
+                        Text(detail).font(DS.Fonts.micro).foregroundStyle(.secondary)
                     }
                 }
             }
             .padding(.vertical, 2)
         }
         .accessibilityIdentifier("usage-details-\(provider.rawValue)")
+    }
+
+    private func quotaCard(_ window: NotchUsageWindow, provider: NotchUsageProvider, date: Date) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(window.displayTitle())
+                .font(DS.Fonts.caption.weight(.semibold))
+            Text(window.detail(remaining: store.showsRemaining))
+                .font(DS.Fonts.headline).monospacedDigit()
+            if let fraction = window.fraction {
+                ProgressView(value: store.showsRemaining ? 1 - fraction : fraction)
+                    .tint(provider.tint)
+                    .accessibilityHidden(true)
+            }
+            if let reset = window.reportedReset {
+                Text(NotchUsageResetText.label(reset, now: date))
+                    .font(DS.Fonts.caption)
+                    .foregroundStyle(window.hasReset(at: date) ? DS.Colors.warningText : .secondary)
+                Text(NotchUsageResetText.timestamp(reset))
+                    .font(DS.Fonts.micro).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if window.usedPercent != nil {
+                Text(SetupLocalization.text("Reset time unavailable")).font(DS.Fonts.micro).foregroundStyle(.secondary)
+            }
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func resetCreditsRow(_ provider: NotchUsageProvider) -> some View {
+        let summary = store.readings[provider].flatMap { reading in
+            reading.resetCreditsSummary.map { NotchUsageResetCredits.Observation(credits: $0, date: reading.fetchedAt) }
+        }
+        let observedCredits = NotchUsageResetCredits.current(detail: provider == .codex ? resetCredits : nil, summary: summary, now: .now)
+        return VStack(alignment: .leading, spacing: 4) {
+            Label(SetupLocalization.text("Available resets"), systemImage: "arrow.counterclockwise")
+                .font(DS.Fonts.caption.weight(.semibold))
+            if let observedCredits {
+                Text(observedCredits.available.formatted(.number.locale(SetupLocalization.locale()))).font(DS.Fonts.headline).monospacedDigit()
+                if let expires = observedCredits.nextExpiration {
+                    Text(SetupLocalization.format("Next expires %@", bundle: .main, NotchUsageResetText.timestamp(expires)))
+                        .font(DS.Fonts.caption).foregroundStyle(.secondary)
+                }
+            } else if provider == .claude {
+                Link(SetupLocalization.text("Check Claude’s Usage settings"), destination: URL(string: "https://claude.ai/settings/usage")!)
+                    .font(DS.Fonts.caption)
+            } else {
+                Text(isReadingResetCredits ? SetupLocalization.text("Checking availability…") : SetupLocalization.text("Availability unavailable"))
+                    .font(DS.Fonts.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
