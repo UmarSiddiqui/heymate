@@ -277,7 +277,7 @@ final class WorkspaceMateWakeSource: MateWakeSource {
         tokens = [NSWorkspace.willSleepNotification, NSWorkspace.didWakeNotification,
                   NSWorkspace.screensDidWakeNotification].map { name in
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
+                MainThread.run {
                     guard let self, self.generation == currentGeneration else { return }
                     switch name {
                     case NSWorkspace.willSleepNotification:
@@ -321,7 +321,7 @@ final class RoutinePowerAssertion: MateRoutinePowerManaging {
             source = IOPSNotificationCreateRunLoopSource({ context in
                 guard let context else { return }
                 let owner = Unmanaged<RoutinePowerAssertion>.fromOpaque(context).takeUnretainedValue()
-                MainActor.assumeIsolated { owner.refresh() }
+                MainThread.run { owner.refresh() }
             }, context)?.takeRetainedValue()
             if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
         }

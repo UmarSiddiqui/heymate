@@ -90,12 +90,13 @@ nonisolated enum NotchHomeLayout {
         return CGRect(x: left, y: top - height, width: width, height: height)
     }
 
-    /// Where the home starts and ends its open and close: notch-sized,
-    /// hanging from the same top edge.
+    /// Where the home starts and ends its open and close: a notch-high strip
+    /// at the home's own width, hanging from the same top edge. Only the
+    /// height animates, so the content (pinned top-left in the window) drops
+    /// straight down out of the notch instead of sliding in sideways.
     static func launchFrame(for home: CGRect, from notch: CGRect) -> CGRect {
-        let width = min(home.width, max(notch.width, 1))
         let height = min(home.height, max(notch.height, 1))
-        return CGRect(x: notch.midX - width / 2, y: home.maxY - height, width: width, height: height)
+        return CGRect(x: home.minX, y: home.maxY - height, width: home.width, height: height)
     }
 }
 
@@ -183,9 +184,6 @@ struct NotchUnifiedHome: View {
         .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
         .animation(motion(.easeOut(duration: 0.2)), value: spread)
         .animation(motion(.easeOut(duration: 0.2)), value: section)
-        .onReceive(companionManager.notchFileShelf.$pending) { files in
-            if !files.isEmpty, !spread { section = .mates }
-        }
         .onChange(of: section) { _, current in
             if current != .today, spread { setSpread(false) }
         }
@@ -363,6 +361,8 @@ struct NotchUnifiedHome: View {
     private var bottomBand: some View {
         HStack(spacing: 8) {
             Button {
+                // Straight into main HeyMate's chat, not whichever mate was open last.
+                companionManager.focusMainHeyMateForShortcut()
                 companionManager.openDesktopWindow(section: .chat)
             } label: {
                 Label(SetupLocalization.text("Chat"), systemImage: "bubble.left.and.bubble.right")
@@ -383,6 +383,9 @@ struct NotchUnifiedHome: View {
                     .onAppear { companionManager.setNotchAboutPopoverPresented(true) }
                     .onDisappear { companionManager.setNotchAboutPopoverPresented(false) }
             }
+            // The buddy cursor's dock: launch it beside the pointer or park it here.
+            NotchCursorDock(companionManager: companionManager, homePill: true)
+                .accessibilityIdentifier("notch-home-cursor-dock")
             Spacer()
             Text(SetupLocalization.format("%@ to talk", companionManager.talkShortcutOption.keyCapsuleLabels
                 .map { KeyCapSymbols.symbol(for: $0) }.joined()))

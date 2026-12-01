@@ -10,6 +10,30 @@ const image = (src, alt, width, height, caption) => ({ type: 'image', src, alt, 
 
 export const posts = [
 {
+ slug: 'connect-gmail-slack-notion-composio', category: 'Workflows', topic: 'Setup guide',
+ date: '2026-12-01',
+ title: 'Connect Gmail, Slack, and Notion to HeyMate with a free Composio key',
+ description: 'Create a free Composio account, copy an API key, and paste it into HeyMate Integrations. Then sign in to each web app you want your mates to use.',
+ answer: 'Sign up at Composio, open your project’s Settings > API Keys, and copy a key. In HeyMate, open Settings > Integrations, paste the key under More integrations, and click Save. Then click Connect on Gmail, Slack, or Notion and approve the sign-in in your browser.',
+ related: ['ai-meeting-prep-mac', 'draft-email-with-ai-on-mac', 'mac-ai-screen-sharing-privacy'],
+ sections: [
+ section('What the key is for',
+ p('Mac apps such as Calendar, Reminders, Notes, and Mail work in HeyMate without any key. Web apps like Gmail, Slack, Notion, and GitHub need a sign-in service. HeyMate uses [Composio](https://composio.dev) for that: you bring your own free key, and your app logins stay with Composio.'),
+ p('The free plan costs nothing and needs no card. It includes 10,000 tool calls a month, where reading or sending one email counts as one call. [Composio pricing](https://composio.dev/pricing)')),
+ section('Get a free Composio key',
+ steps('Open the [Composio dashboard](https://dashboard.composio.dev) and sign up with email, Google, or GitHub.', 'Open your project, then Settings, then the API Keys tab. [Composio quickstart](https://docs.composio.dev/docs/quickstart)', 'Click Create API Key, give it a name such as HeyMate, and copy it. Treat it like a password and keep it out of chats and screenshots.')),
+ section('Add the key to HeyMate',
+ steps('Click the gear in the notch to open Settings, then choose Integrations in the sidebar.', 'Under More integrations, paste the key into the Composio API key field and click Save.', 'Wait for the line that says the web apps can now connect. HeyMate keeps the key on this Mac and never shows it again.')),
+ section('Connect your first web app',
+ steps('Find Gmail, Slack, or Notion in the Integrations list and click Connect.', 'Your browser opens a Composio sign-in page for that app. Check the account and the permissions, then approve.', 'Come back to HeyMate. The app shows as connected, and any mate can now use it.'),
+ p('Try one read-only request first so you can see what HeyMate fetched before you let it act.'),
+ prompt('List my five most recent unread emails with the sender and one line each. Don’t open or change anything.'),
+ p('Reads run quietly. Anything that sends, deletes, or changes data asks you first, so you can review a reply before it goes out.')),
+ section('Fix a key that does not work',
+ p('If HeyMate says the key was rejected, copy it again from the API Keys tab and check you did not include a space. A key can be revoked from the dashboard, so make a new one if the old key was deleted. To start over, click Remove next to the saved key in Integrations; apps connected through Composio stop working until you add a key again.'))
+ ]
+},
+{
  slug: 'remove-background-photopea-transparent-png', category: 'Workflows', topic: 'Photopea tutorial',
  date: '2026-11-27',
  title: 'Remove a logo background in Photopea and export a transparent PNG',

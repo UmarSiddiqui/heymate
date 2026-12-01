@@ -63,7 +63,7 @@ final class DrawingSoundPlayer {
     }
 
     private func schedule(after seconds: TimeInterval, _ action: @escaping @MainActor () -> Void) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainActor.assumeIsolated(action) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { MainThread.run(action) }
     }
 
     private func hold(_ asset: String, for duration: TimeInterval) {
@@ -82,7 +82,7 @@ final class DrawingSoundPlayer {
         }
         if ticker == nil {
             ticker = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.releaseFinishedTextures() }
+                MainThread.run { self?.releaseFinishedTextures() }
             }
         }
     }

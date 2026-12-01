@@ -20,6 +20,8 @@ struct DesktopConnectorsView: View {
     @ObservedObject var composioConnections: ComposioConnectionsRuntime
     @ObservedObject var composioToolkitDirectory: ComposioToolkitDirectory
 
+    static let composioGuideURL = URL(string: "https://sayheymate.com/blog/connect-gmail-slack-notion-composio")!
+
     @State private var searchText = ""
     @State private var isShowingWebSetup = false
     @State private var webSetupSuggestion: ContextualConnectorSuggestion?
@@ -69,26 +71,23 @@ struct DesktopConnectorsView: View {
             webSetupSuggestion = companionManager.consumeContextualConnectorSetup()
             isShowingWebSetup = true
         }
-        .sheet(isPresented: $isShowingWebSetup, onDismiss: { webSetupSuggestion = nil }) {
-            VStack(alignment: .trailing, spacing: 12) {
-                Button("Done") { isShowingWebSetup = false }.buttonStyle(.plain)
-                composioSetupCard(toolkitName: webSetupSuggestion?.toolkitName)
-                if let webSetupSuggestion { contextualSignIn(for: webSetupSuggestion) }
-            }
-            .padding(24).frame(width: 520)
-            .background(DS.Colors.background)
+        // Drawn in the page, not as an AppKit sheet: a sheet on this
+        // borderless panel washed the page in light grey and greyed out Done.
+        .overlay {
+            if isShowingWebSetup { webSetupOverlay }
         }
+        .animation(.easeOut(duration: DS.Animation.fast), value: isShowingWebSetup)
         .sheet(item: $connectorAwaitingKeyEntry) { connector in
-            apiKeySheet(for: connector)
+            apiKeySheet(for: connector).preferredColorScheme(.dark)
         }
         .sheet(item: $connectorAwaitingCommandEntry) { connector in
-            launchCommandSheet(for: connector)
+            launchCommandSheet(for: connector).preferredColorScheme(.dark)
         }
         .disclosureSound(isShowingAPIContractHelp, .sheet)
         .disclosureSound(connectorAwaitingKeyEntry != nil, .sheet)
         .disclosureSound(connectorAwaitingCommandEntry != nil, .sheet)
         .sheet(isPresented: $isShowingAPIContractHelp) {
-            apiContractHelpSheet
+            apiContractHelpSheet.preferredColorScheme(.dark)
         }
         .confirmationDialog(
             disconnectPrompt.map { "Disconnect \($0.name)?" } ?? "Disconnect?",
@@ -253,6 +252,48 @@ struct DesktopConnectorsView: View {
         )
     }
 
+    private var webSetupOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.55)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { closeWebSetup() }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text(webSetupSuggestion.map { "Connect \($0.toolkitName)" } ?? "Connect web apps")
+                        .font(DS.Fonts.title)
+                        .foregroundStyle(DS.Colors.textPrimary)
+                    Spacer()
+                    Button("Done") { closeWebSetup() }
+                        .dsCapsuleButtonStyle(.secondary)
+                        .keyboardShortcut(.cancelAction)
+                }
+                composioSetupCard(toolkitName: webSetupSuggestion?.toolkitName)
+                if let webSetupSuggestion { contextualSignIn(for: webSetupSuggestion) }
+            }
+            .padding(22)
+            .frame(width: 520)
+            .background(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.extraLarge, style: .continuous)
+                    .fill(DS.Colors.surface1)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DS.CornerRadius.extraLarge, style: .continuous)
+                    .strokeBorder(DS.Colors.borderSubtle)
+            )
+            .shadow(color: .black.opacity(0.45), radius: 30, y: 16)
+            .accessibilityAddTraits(.isModal)
+        }
+        .transition(.opacity)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func closeWebSetup() {
+        isShowingWebSetup = false
+        webSetupSuggestion = nil
+    }
+
     private func composioSetupCard(toolkitName: String? = nil) -> some View {
         DesktopCard(
             title: toolkitName.map { "Set up \($0)" } ?? "More integrations (optional)",
@@ -268,8 +309,18 @@ struct DesktopConnectorsView: View {
                         .font(DS.Fonts.headline)
                     Text("Paste a free Composio key below. Your app logins stay with Composio.")
                         .font(DS.Fonts.caption)
-                        .foregroundColor(DS.Colors.textTertiary)
+                        .foregroundColor(DS.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    Link(destination: Self.composioGuideURL) {
+                        HStack(spacing: 4) {
+                            Text("See how to set it up")
+                            Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .bold))
+                        }
+                    }
+                    .font(DS.Fonts.caption.weight(.semibold))
+                    .foregroundStyle(DS.Colors.accentText)
+                    .pointerCursor()
+                    .padding(.top, 2)
                 }
                 Spacer(minLength: 0)
             }

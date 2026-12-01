@@ -117,7 +117,7 @@ final class DrivePointerEventSource {
             let raw = event.location
             let isSynthesized = event.getIntegerValueField(.eventSourceUserData) == ComputerUseExecutor.synthesizedEventTag
             DispatchQueue.main.async {
-                MainActor.assumeIsolated {
+                MainThread.run {
                     let primaryHeight = NSScreen.screens.first?.frame.maxY ?? 0
                     subscription.handler(DrivePointerInput(
                         kind: kind,
@@ -191,13 +191,13 @@ final class DrivePointerEvaluationDriver {
         }
         isRunning = true
         let slow = Timer(timeInterval: slowCheckIntervalSeconds, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleEvaluation() }
+            MainThread.run { self?.scheduleEvaluation() }
         }
         RunLoop.main.add(slow, forMode: .common)
         slowCheckTimer = slow
         scheduledDeadline = clock() + deadlineSeconds
         let deadline = Timer(timeInterval: deadlineSeconds, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 guard let self, self.isRunning else { return }
                 self.onDeadline?()
             }
@@ -227,7 +227,7 @@ final class DrivePointerEvaluationDriver {
         guard wait > 0 else { return runEvaluation() }
         isEvaluationScheduled = true
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 guard let self else { return }
                 self.isEvaluationScheduled = false
                 self.runEvaluation()

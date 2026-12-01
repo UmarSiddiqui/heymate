@@ -135,9 +135,11 @@ struct NotchUsageTests {
         #expect(spread.minX >= visible.minX + NotchHomeLayout.gap)
         #expect(spread.maxX <= visible.maxX - NotchHomeLayout.gap)
         let launch = NotchHomeLayout.launchFrame(for: resting, from: notch)
-        #expect(launch.midX == notch.midX)
+        // Opening only grows downward: no sideways travel.
+        #expect(launch.minX == resting.minX)
+        #expect(launch.width == resting.width)
         #expect(launch.maxY == resting.maxY)
-        #expect(launch.size == notch.size)
+        #expect(launch.height == notch.height)
     }
 
     @Test func homeFloatsBelowTheMenuBarAndShrinksOnSmallScreens() {

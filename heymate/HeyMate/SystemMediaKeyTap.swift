@@ -81,7 +81,7 @@ final class SystemMediaKeyTap {
             callback: { _, eventType, event, userInfo in
                 guard let userInfo else { return Unmanaged.passUnretained(event) }
                 let keyTap = Unmanaged<SystemMediaKeyTap>.fromOpaque(userInfo).takeUnretainedValue()
-                return MainActor.assumeIsolated {
+                return MainThread.run {
                     keyTap.handle(eventType: eventType, event: event)
                 }
             },
