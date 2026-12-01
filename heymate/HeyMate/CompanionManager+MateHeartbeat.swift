@@ -469,6 +469,7 @@ extension CompanionManager: MateHeartbeatTicking {
             }
         }
         Self.heartbeatNotifier.notifyProposals(mateID: mate.id, mateName: mate.name, firstTitle: kept[0].title, count: kept.count)
+        todayOffer.offer(companionManager: self)
         return kept.count
     }
 
@@ -493,7 +494,11 @@ extension CompanionManager: MateHeartbeatTicking {
         decideMateProposal(id: id, action: action) != nil
     }
 
-    func decideMateProposal(id: UUID, action: MateHeartbeatAction) -> ProposalActionResult? {
+    /// `adjustment` is what the person typed or said under Adjust on the card:
+    /// the suggestion starts with that change instead of opening the chat.
+    func decideMateProposal(id: UUID, action: MateHeartbeatAction, adjustment: String? = nil) -> ProposalActionResult? {
+        let trimmed = adjustment?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let change = trimmed?.isEmpty == false ? trimmed : nil
         guard let item = mateInbox.items.first(where: { $0.id == id && $0.resolvedAt == nil }),
               let proposal = item.proposal,
               item.isPendingAttention || (item.isQueuedProposal && action == .skip),
@@ -503,13 +508,14 @@ extension CompanionManager: MateHeartbeatTicking {
         switch action {
         case .approve:
             guard proposal.recurrence == nil else { return nil }
+            let prompt = change.map { proposal.prompt + "\n\nThe person adjusted this before approving it: " + $0 } ?? proposal.prompt
             if mateInbox.queuedProposals.contains(where: { $0.mateID == item.mateID })
-                || !startMateProposal(item, prompt: proposal.prompt) {
-                guard mateInbox.queueProposal(id: id) else { return nil }
+                || !startMateProposal(item, prompt: prompt) {
+                guard mateInbox.queueProposal(id: id, prompt: change == nil ? nil : prompt) else { return nil }
                 mateRoutineScheduler.schedulesChanged()
                 return .queued
             }
-            outcome = .approved
+            outcome = change == nil ? .approved : .adjusted
             result = .started
         case .adjust:
             guard proposal.recurrence == nil else { return nil }
