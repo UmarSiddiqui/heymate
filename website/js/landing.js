@@ -194,6 +194,138 @@
     c.classList.remove("press"); void c.offsetWidth; c.classList.add("press");
   }
 
+  // Marks the crew leaves while working: guides, selections, snap lines, stamps.
+  var layer = $(".crew-layer") || document.body;
+  function mark(cls, x, y, w, h, m) {
+    var el = document.createElement("div");
+    el.className = "crew-mark " + cls;
+    if (m) el.style.setProperty("--c", "var(--" + m + ")");
+    el.style.left = x + "px"; el.style.top = y + "px";
+    if (w != null) el.style.width = w + "px";
+    if (h != null) el.style.height = h + "px";
+    layer.appendChild(el);
+    return el;
+  }
+  function fadeMark(el, after) {
+    setTimeout(function () {
+      el.classList.add("bye");
+      setTimeout(function () { el.parentNode && el.parentNode.removeChild(el); }, 420);
+    }, after || 0);
+  }
+  function clearMarks() { $$(".crew-mark").forEach(function (el) { el.parentNode.removeChild(el); }); }
+  var easeOut = function (t) { return 1 - Math.pow(1 - t, 3); };
+  var easeIO = function (t) { return t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; };
+  function tween(ms, fn, ease, myRun) {
+    if (still.matches) { fn(1); return Promise.resolve(); }
+    return new Promise(function (resolve) {
+      var start = performance.now();
+      (function step(now) {
+        var t = Math.min(1, (now - start) / ms);
+        fn((ease || easeIO)(t));
+        if (t >= 1 || myRun !== run) return resolve();
+        requestAnimationFrame(step);
+      })(start);
+    });
+  }
+
+  // How a piece gets made: typed, dragged into its slot, or boxed out then filled.
+  var DRAGGED = /^(buttons?|link|card|guide|fact)\b/;
+  function kind(el) {
+    var act = el.getAttribute("data-act");
+    if (act === "type") return "type";
+    if (act === "drop" && DRAGGED.test(el.getAttribute("data-b"))) return "drag";
+    return "block";
+  }
+
+  // The mate draws a selection box corner to corner, reading out its size.
+  async function marquee(m, el, myRun) {
+    var r = docRect(el), pad = 4;
+    var x = r.x - pad, y = r.y - pad, w = r.w + pad * 2, h = r.h + pad * 2;
+    await travel(m, x, y);
+    if (myRun !== run) return;
+    press(m);
+    var sel = mark("crew-sel", x, y, 0, 0, m);
+    sel.innerHTML = "<i></i><i></i><i></i><i></i><b></b>";
+    var label = sel.lastChild;
+    await tween(Math.min(820, 260 + (w + h) * 0.3) * PACE, function (p) {
+      sel.style.width = w * p + "px"; sel.style.height = h * p + "px";
+      label.textContent = Math.round(r.w * p) + " × " + Math.round(r.h * p);
+      place(m, x + w * p, y + h * p, 0);
+    }, easeOut, myRun);
+    el.classList.add("is-drawn");
+    fadeMark(sel, 260 * PACE);
+  }
+
+  // Dashed column guides down the section, at the edges its pieces line up on.
+  async function guides(m, sec, pieces, myRun) {
+    var sr = docRect(sec), xs = [];
+    pieces.forEach(function (el) {
+      var r = docRect(el);
+      [r.x, r.x + r.w].forEach(function (x) {
+        if (!xs.some(function (v) { return Math.abs(v - x) < 24; })) xs.push(x);
+      });
+    });
+    xs.sort(function (a, b) { return a - b; });
+    xs = xs.slice(0, 4);
+    say(m, "laying out the grid");
+    for (var i = 0; i < xs.length; i++) {
+      if (myRun !== run) return;
+      await travel(m, xs[i], sr.y + 18);
+      var g = mark("crew-guide", xs[i], sr.y, null, 0, m);
+      (function (g) {
+        tween(700 * PACE, function (p) { g.style.height = sr.h * p + "px"; }, easeOut, myRun)
+          .then(function () { fadeMark(g, 1600 * PACE); });
+      })(g);
+    }
+  }
+
+  // Before anything is filled in: guides, then every block boxed out.
+  async function layout(sec, myRun) {
+    var pieces = $$("[data-b]", sec);
+    if (!pieces.length) return;
+    await guides(pieces[0].getAttribute("data-who"), sec, pieces, myRun);
+    var jobs = {};
+    pieces.forEach(function (el) {
+      if (kind(el) !== "block") return;
+      var m = el.getAttribute("data-who");
+      (jobs[m] = jobs[m] || []).push(el);
+    });
+    await Promise.all(Object.keys(jobs).map(async function (m, k) {
+      await sleep(k * 90 * PACE);
+      say(m, "boxing out the layout");
+      for (var j = 0; j < jobs[m].length; j++) {
+        if (myRun !== run) return;
+        await marquee(m, jobs[m][j], myRun);
+      }
+    }));
+    if (myRun !== run) return;
+    // Text lines and button slots sketch in once the boxes are down.
+    pieces.forEach(function (el) { el.classList.add("is-drawn"); });
+    await sleep(still.matches ? 0 : 260 * PACE);
+  }
+
+  // Grab the piece from beside its slot and drop it in, with a snap line.
+  async function dragIn(m, el, myRun) {
+    var r = docRect(el);
+    var right = r.x + r.w / 2 > innerWidth / 2;
+    var ox = right ? 170 : -170, oy = 64;
+    el.style.translate = ox + "px " + oy + "px";
+    el.classList.add("is-built", "lifted");
+    var gx = r.x + Math.min(r.w * 0.55, 140), gy = r.y + r.h * 0.6;
+    await travel(m, gx + ox, gy + oy);
+    if (myRun !== run) return;
+    cursors[m].classList.add("grab");
+    await sleep(still.matches ? 0 : 160 * PACE);
+    await tween(760 * PACE, function (p) {
+      el.style.translate = (ox * (1 - p)).toFixed(1) + "px " + (oy * (1 - p)).toFixed(1) + "px";
+      place(m, gx + ox * (1 - p), gy + oy * (1 - p), 0);
+    }, easeIO, myRun);
+    el.style.translate = "";
+    el.classList.remove("lifted");
+    cursors[m].classList.remove("grab");
+    fadeMark(mark("crew-snap", r.x, r.y - 26, null, r.h + 52, "nova"), 520);
+  }
+
   // Typing: walk the element's text nodes so inline markup like <kbd> survives.
   function typeIn(el, m, myRun) {
     var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -233,6 +365,7 @@
 
   async function buildOne(m, el, myRun) {
     if (myRun !== run) return;
+    if (kind(el) === "drag") { say(m, el.getAttribute("data-say")); return dragIn(m, el, myRun); }
     var r = docRect(el);
     var act = el.getAttribute("data-act");
     var tx = act === "type" ? r.x + 6 : r.x + Math.min(r.w * 0.5, 160);
@@ -263,12 +396,15 @@
     await travel("nova", r.x + Math.min(r.w, 520) + 14, r.y + 12);
     if (myRun !== run) return;
     press("nova");
-    var mark = document.createElement("span");
-    mark.className = "check-mark";
-    mark.style.left = (r.x + Math.min(r.w, 520) - 4) + "px";
-    mark.style.top = (r.y - 14) + "px";
-    document.body.appendChild(mark);
-    setTimeout(function () { mark.remove(); }, 1200);
+    var check = document.createElement("span");
+    check.className = "check-mark";
+    check.style.left = (r.x + Math.min(r.w, 520) - 4) + "px";
+    check.style.top = (r.y - 14) + "px";
+    document.body.appendChild(check);
+    setTimeout(function () { check.remove(); }, 1200);
+    var stamp = mark("crew-stamp", r.x + Math.min(r.w, 520) + 30, r.y - 4);
+    stamp.textContent = "✓ reviewed · Nova";
+    fadeMark(stamp, 1500 * PACE);
     await sleep(still.matches ? 0 : 320 * PACE);
   }
 
@@ -320,13 +456,21 @@
 
   function setStatus(text) { status.textContent = text; }
 
+  function resetPieces() {
+    $$("[data-b]").forEach(function (el) {
+      el.classList.remove("is-built", "is-drawn", "lifted", "arrive", "wipe");
+      el.style.translate = "";
+    });
+    clearMarks();
+  }
+
   async function play() {
     var myRun = ++run;
     playing = true;
     var started = performance.now();
     var sections = $$("[data-build]");
-    // Back to a wireframe.
-    $$("[data-b]").forEach(function (el) { el.classList.remove("is-built", "arrive", "wipe"); });
+    // Back to a blank page.
+    resetPieces();
     root.classList.add("building");
     document.dispatchEvent(new Event("heymate:unbuild"));
     desk.classList.remove("done");
@@ -347,6 +491,9 @@
       }
       setStatus("Building " + sec.getAttribute("data-build") + " · " + (s + 1) + " of " + sections.length);
       bar.style.width = ((s + 0.5) / sections.length * 100) + "%";
+      // First the layout is drawn, then the mates fill it in.
+      await layout(sec, myRun);
+      if (myRun !== run) return;
       var jobs = {};
       $$("[data-b]", sec).forEach(function (el) {
         var m = el.getAttribute("data-who");
@@ -372,7 +519,8 @@
   function finish(seconds) {
     playing = false;
     root.classList.remove("building");
-    $$("[data-b]").forEach(function (el) { el.classList.remove("is-built", "arrive", "wipe"); });
+    resetPieces();
+    MATES.forEach(function (m) { cursors[m].classList.remove("grab"); });
     desk.classList.add("done");
     document.dispatchEvent(new Event("heymate:built"));
     label.textContent = "Watch again";
