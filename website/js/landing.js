@@ -161,7 +161,7 @@
 
   var run = 0;          // increments on every play or skip, so old runs stop
   var playing = false;
-  var PACE = 1.17;      // stretches every build motion; raise to slow the build down
+  var PACE = 0.95;      // stretches every build motion; raise to slow the build down
 
   function docRect(el) {
     var r = el.getBoundingClientRect();
