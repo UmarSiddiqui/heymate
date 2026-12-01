@@ -585,15 +585,20 @@ struct NotchTodayProposals: View {
                     .lineLimit(6)
             }
             notepadLabel(SetupLocalization.text("You’ll get"), icon: nil)
-            notepadText(proposal.deliverable ?? proposal.title, color: DS.Colors.paperInk, weight: .semibold)
+            let gets = proposal.deliverable ?? proposal.title
+            notepadText(gets, color: DS.Colors.paperInk, weight: .semibold)
+                .lineLimit(2)
                 .padding(.horizontal, 10)
-                .background(alignment: .top) {
-                    // A loose pen circle around what you get, drawn outside the line grid.
-                    Capsule(style: .continuous)
-                        .stroke(companionManager.themeColor, lineWidth: 1.6)
-                        .padding(.top, -5)
-                        .padding(.bottom, Notepad.lineSpacing - 4)
-                        .rotationEffect(.degrees(-1.5))
+                .background {
+                    // A quick pen loop around what you get, drawn outside the line grid.
+                    PenLoop(seed: gets.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF })
+                        .stroke(companionManager.themeColor.opacity(0.9),
+                                style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+                        // notepadText pads its last line's spacing; circle the words only.
+                        .padding(.bottom, Notepad.lineSpacing)
+                        .padding(.vertical, -7)
+                        .padding(.horizontal, -4)
+                        .rotationEffect(.degrees(-2))
                         .accessibilityHidden(true)
                 }
             notepadText(proposal.recurrence == nil
@@ -1583,5 +1588,36 @@ private struct MateRecurringProposalControls: View {
             return
         }
         feedback = confirm(review) ? nil : SetupLocalization.text("Couldn’t finish this decision. Check your routines before retrying.")
+    }
+}
+
+/// A loop drawn in one quick pen stroke: it wobbles, starts a little inside
+/// the line and runs past where it began, the way a hand circles a word.
+/// The seed keeps the same wobble for the same text, so it never jitters.
+struct PenLoop: Shape {
+    var seed: Int
+
+    func path(in rect: CGRect) -> Path {
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let rx = rect.width / 2, ry = rect.height / 2
+        let phase = Double(seed % 360) * .pi / 180
+        let start = -0.62 * .pi                 // begin up and to the left
+        let sweep = 2.16 * .pi                  // a bit more than once round
+        let steps = 120
+        // A squarer loop than an ellipse (exponent below 1), so it holds a
+        // block of text without the words poking out at the ends.
+        func bend(_ value: Double) -> Double { (value < 0 ? -1 : 1) * pow(abs(value), 0.62) }
+        var path = Path()
+        for step in 0...steps {
+            let progress = Double(step) / Double(steps)
+            let angle = start + sweep * progress
+            // Small, slow wobble plus a gentle spiral so the ends don't meet.
+            let wobble = 1 + 0.025 * sin(3 * angle + phase) + 0.015 * sin(5 * angle + 2 * phase)
+            let spiral = 0.97 + 0.07 * progress
+            let point = CGPoint(x: center.x + rx * wobble * spiral * bend(cos(angle)),
+                                y: center.y + ry * (wobble + 0.04 * cos(angle + phase)) * spiral * bend(sin(angle)))
+            if step == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        return path
     }
 }

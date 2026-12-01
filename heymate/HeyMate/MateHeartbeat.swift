@@ -587,7 +587,7 @@ nonisolated enum MateHeartbeatPrompt {
     Reply with only this JSON, no other text\(refresh ? "," : ":\n{\"proposals\": []}\nor") with one to \(maxItems) items:
     {"proposals": [{"title": "Short imperative title, at most 80 characters", \
     "why_now": "One line citing the evidence you saw, at most 240 characters", \
-    "deliverable": "One line naming what the person will receive, at most 140 characters", \
+    "deliverable": "A few words naming what the person gets, at most 60 characters, e.g. Trip budget table in chat", \
     "source": "Evidence label with account when visible, at most 120 characters", \
     "plan": ["One to four separate steps, each at most 140 characters on one line"], \
     "recurrence": "A cadence such as every Monday at 9am or daily at 8am, or null for one-time work", \
