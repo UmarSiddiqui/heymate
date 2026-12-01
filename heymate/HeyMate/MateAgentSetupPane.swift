@@ -11,7 +11,7 @@ struct MateAgentSetupPane: View {
     @Binding var isWorking: Bool
     var onReady: (Bool) -> Void = { _ in }
     @ObservedObject private var setup = MateAgentSetupController.shared
-    @StateObject private var subscription = MateAgentSubscriptionLoginController()
+    @ObservedObject private var subscription = MateAgentSubscriptionLoginController.shared
     @State private var provider = "openai-codex"
     @State private var model = ""
     @State private var effort = "medium"
@@ -164,7 +164,9 @@ struct MateAgentSetupPane: View {
                 Task { await setup.check(configuration); chooseModel(); apply() }
             }
         }
-        .onDisappear { apiKey = ""; authorizationCode = ""; isWorking = false; Task { await subscription.cancel() } }
+        // Sign-in keeps running when the panel closes: the person is usually
+        // in the browser approving it. It expires on its own if abandoned.
+        .onDisappear { apiKey = ""; authorizationCode = ""; isWorking = false }
     }
 
     // MARK: Subscription
@@ -257,7 +259,7 @@ struct MateAgentSetupPane: View {
                 .dsSurface(.inset, cornerRadius: DS.CornerRadius.medium)
             }
             if provider == "anthropic", subscription.verificationURL != nil {
-                Text("Approve in your browser, then paste the code Claude shows you.")
+                Text("Approve in your browser, then copy the code Claude shows you. HeyMate picks it up from your clipboard, or paste it here.")
                     .font(DS.Fonts.caption).foregroundColor(DS.Colors.textSecondary)
                 HStack(spacing: DS.Spacing.sm) {
                     SecureField("Authorization code", text: $authorizationCode).settingsFieldChrome(isMonospaced: true)
