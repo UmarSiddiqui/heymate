@@ -68,7 +68,7 @@ final class NowPlayingMonitor: ObservableObject {
                 object: nil,
                 queue: .main
             ) { [weak self] notification in
-                MainActor.assumeIsolated {
+                MainThread.run {
                     self?.handlePlayerNotification(notification)
                 }
             }

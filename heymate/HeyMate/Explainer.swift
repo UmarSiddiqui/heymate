@@ -270,7 +270,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         let result = AXObserverCreate(app.processIdentifier, { _, _, _, context in
             guard let context else { return }
             let owner = Unmanaged<ExplainerWindowController>.fromOpaque(context).takeUnretainedValue()
-            MainActor.assumeIsolated { owner.sourceWindowMovedOrResized() }
+            MainThread.run { owner.sourceWindowMovedOrResized() }
         }, &observer)
         guard result == .success, let observer else { return }
         let window = unsafeBitCast(focused, to: AXUIElement.self)
@@ -316,7 +316,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         screenChangeObservers.append(NotificationCenter.default.addObserver(
             forName: ScreenCapture.pageScrollKeyPressed, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 guard let self, self.screenMarkSource != nil else { return }
                 self.screenScrolled(at: nil)
             }
@@ -732,7 +732,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         watchScreenChanges()
         hitRects = []
         mouseTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.followMouse() }
+            MainThread.run { self?.followMouse() }
         }
         isLoaded = false
         lineStarts = [:]
