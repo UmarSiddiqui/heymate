@@ -10,6 +10,7 @@ Published by the HeyMate project. Comparisons use the linked official documentat
 
 ## Workflows
 
+- [Connect Gmail, Slack, and Notion to HeyMate with a free Composio key](https://sayheymate.com/blog/connect-gmail-slack-notion-composio.md): Create a free Composio account, copy an API key, and paste it into HeyMate Integrations. Then sign in to each web app you want your mates to use.
 - [Remove a logo background in Photopea and export a transparent PNG](https://sayheymate.com/blog/remove-background-photopea-transparent-png.md): Use Photopea’s Magic Wand to remove a solid logo background, clear enclosed white areas, and export a transparent PNG. Includes a free sample.
 - [How to animate text in Keynote on Mac](https://sayheymate.com/blog/animate-text-keynote-mac.md): Make a Keynote title fly in. Find Animate, add a Build In effect, and check timing in Build Order. Includes a HeyMate screen-guidance prompt.
 - [How to ask AI about your Mac screen by voice](https://sayheymate.com/blog/ask-ai-about-your-screen-by-voice-mac.md): Try a spoken walkthrough in TextEdit. Ask HeyMate to point out the next step, then check the PDF yourself in Preview.

@@ -869,8 +869,11 @@ private struct DSCapsuleButtonBody: View {
             .padding(.horizontal, height >= DS.ControlSize.regular ? 12 : 9)
             .frame(minHeight: height)
             .background {
-                if role == .primary {
+                if role == .primary && isEnabled {
                     DSGlassSurface(cornerRadius: height / 2, isPressed: configuration.isPressed, isHovered: isHovered)
+                } else if role == .primary {
+                    // Disabled: a plain neutral pill, not washed-out blue glass.
+                    Capsule(style: .continuous).fill(DS.Colors.surface3)
                 } else {
                     Capsule(style: .continuous).fill(background)
                         .overlay {
@@ -881,7 +884,7 @@ private struct DSCapsuleButtonBody: View {
                 }
             }
             .contentShape(Capsule())
-            .opacity(isEnabled ? 1 : 0.45)
+            .opacity(isEnabled || role == .primary ? 1 : 0.45)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
             .animation(reduceMotion ? nil : .easeOut(duration: DS.Animation.fast), value: configuration.isPressed)
             .animation(reduceMotion ? nil : .easeOut(duration: DS.Animation.fast), value: isHovered)
@@ -891,7 +894,7 @@ private struct DSCapsuleButtonBody: View {
 
     private var foreground: Color {
         switch role {
-        case .primary: return DS.Colors.glassInk
+        case .primary: return isEnabled ? DS.Colors.glassInk : DS.Colors.textTertiary
         case .secondary: return DS.Colors.textPrimary.opacity(0.9)
         case .quiet: return isHovered ? DS.Colors.textPrimary : DS.Colors.textSecondary
         case .destructive: return DS.Colors.destructiveText
