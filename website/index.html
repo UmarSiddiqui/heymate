@@ -28,13 +28,12 @@
   <link rel="alternate" type="text/plain" title="LLM summary" href="/llms.txt">
   <link rel="describedby" href="/llms.txt">
   <link rel="alternate" type="text/markdown" href="/index.md" title="HeyMate product facts">
-  <meta name="theme-color" content="#f7f8fa">
+  <meta name="theme-color" content="#f4f4f2">
   <link rel="icon" href="assets/img/icon/favicon-mischief-32.png?v=blue-1" type="image/png">
   <link rel="apple-touch-icon" href="assets/img/icon/apple-touch-mischief.png?v=blue-1">
   <link rel="preload" as="font" type="font/woff2" href="assets/fonts/figtree-1.woff2" crossorigin>
   <link rel="stylesheet" href="css/fonts.css?v=1">
-  <link rel="stylesheet" href="css/site.css?v=14">
-  <link rel="stylesheet" href="css/home.css?v=40">
+    <link rel="stylesheet" href="css/landing.css?v=3">
   <link rel="stylesheet" href="css/vendor/blobatar.css">
   <script>document.documentElement.classList.add("js")</script>
   <script type="application/ld+json">
@@ -79,182 +78,260 @@
   <link rel="stylesheet" href="/css/consent.css?v=1">
   <script defer src="/js/consent.js?v=1"></script>
 </head>
-<body class="home">
+<body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="home-nav" data-context="back to the top, features, code, or the mac app. no treasure map required.">
-    <a class="brand" href="#main" data-guide="back to the top. i’ll spare you the scenic route."><img src="assets/img/icon/apple-touch-mischief.png?v=blue-1" alt="" width="24" height="24">HeyMate</a>
-    <nav aria-label="Primary"><a href="#possibilities" data-guide="screen help, approved computer control, mates, and notes. here’s what each one is for.">What it does</a><a data-github href="https://github.com/UmarSiddiqui/heymate" target="_blank" rel="noopener" data-guide="the source code lives here. read it, contribute, or leave a star. i’ll try not to let it go to my head.">GitHub <span aria-hidden="true">↗</span></a><a class="nav-download" data-download href="https://github.com/UmarSiddiqui/heymate/releases/latest/download/HeyMate.dmg" data-guide="this downloads the mac app. open the dmg, drag heymate into applications, then connect your ai. one small task first.">Get HeyMate <span aria-hidden="true">↓</span></a></nav>
-  </header>
-  <aside class="mini-notch" id="mini-notch" aria-label="HeyMate notch preview" data-context="home for your mates, a glance at ai usage, and somewhere to park me. small space, decent work ethic.">
-    <svg class="mini-notch-surface" aria-hidden="true" viewBox="0 0 185 32"><path/></svg>
-    <button type="button" class="mini-notch-trigger" id="notch-toggle" aria-label="Open HeyMate notch preview" aria-expanded="false" aria-controls="mini-notch-panel" data-guide="here’s my little home base. click for home, example ai usage, or a parking spot for me."><span>HeyMate</span><svg class="notch-docked-cursor" viewBox="0 0 128 128" aria-hidden="true"><g fill="none" stroke="#A8CBFA" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 40 L42 24 L56 41"/><path d="M86 48 L114 53"/><path d="M70 58 L65 72 L74 75"/><path d="M65 99 C78 99 94 97 102 88"/></g></svg></button>
-    <div class="mini-notch-panel" id="mini-notch-panel" hidden>
-      <div class="mini-notch-header">
-        <div role="tablist" aria-label="Notch views"><span class="mini-tab-indicator" aria-hidden="true"></span><button type="button" role="tab" id="notch-home-tab" aria-controls="notch-home-panel" aria-selected="true" data-notch-tab="home">⌂ Home</button><button type="button" role="tab" id="notch-usage-tab" aria-controls="notch-usage-panel" aria-selected="false" tabindex="-1" data-notch-tab="usage">◷ Usage</button></div>
-        <span class="notch-preview-status" aria-label="Example ready status"></span>
-        <button type="button" class="mini-notch-collapse" aria-label="Collapse notch">⌃</button>
-      </div>
-      <div id="notch-home-panel" role="tabpanel" aria-labelledby="notch-home-tab" class="mini-notch-home">
-        <div><button type="button" class="mini-notch-ask" data-open-setup aria-label="Learn how to ask HeyMate" data-guide="learn how to ask your mate about your screen in the mac app."><span>Ask HeyMate… <span class="mini-notch-inline-shortcut">or hold ctrl + option</span></span><span class="mini-notch-send" aria-hidden="true">↑</span></button></div>
-        <div class="mini-notch-roster"><p>Mates <a href="#mates" data-notch-link>All</a></p><button type="button" data-select-mate="Emily"><span class="portrait" data-portrait="nova"><img src="assets/img/mate/nova-head.webp" alt="" width="36" height="39"></span><span><b>Emily</b><small>Ready to help</small></span></button><button type="button" data-select-mate="HeyMate"><span class="blob" data-blob="Tide" data-size="36"><img src="assets/img/faces/blobatar/tide.webp" alt="" width="36" height="36"></span><span><b>HeyMate</b><small>Ask about your screen</small></span></button></div>
-      </div>
-      <div id="notch-usage-panel" role="tabpanel" aria-labelledby="notch-usage-tab" hidden><div class="mini-usage"><div><span class="mini-usage-ring" style="--usage:68%"><img src="assets/img/logos/openai.svg" alt="" width="17" height="17"></span><span>Codex<small>68% left</small></span></div><div><span class="mini-usage-ring" style="--usage:42%"><img src="assets/img/logos/claude.svg" alt="" width="17" height="17"></span><span>Claude Code<small>42% left</small></span></div></div><p class="mini-usage-note">Example readings · not your account</p></div>
-      <div class="mini-notch-bottom">
-        <div class="mini-notch-footer-links"><button type="button" class="mini-notch-chat" data-open-setup data-guide="learn how to use your mate’s chat in the mac app."><span class="notch-chat-symbol" aria-hidden="true"></span>Chat</button><a href="how-to-use-heymate.html" aria-label="HeyMate setup and settings" title="Setup and settings">⚙</a></div>
-        <div class="mini-notch-footer-actions"><button type="button" class="mini-notch-park" id="buddy-toggle" aria-pressed="false" data-guide="park me here when you need the space. recall brings me back. even helpful siblings need a chair."><span class="park-orbit" aria-hidden="true"><svg class="park-cursor" viewBox="0 0 128 128" aria-hidden="true"><g fill="none" stroke="#A8CBFA" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 40 L42 24 L56 41"/><path d="M86 48 L114 53"/><path d="M70 58 L65 72 L74 75"/><path d="M65 99 C78 99 94 97 102 88"/></g></svg></span><span data-park-label>Park buddy</span></button><a href="permissions.html" class="mini-notch-info" aria-label="About HeyMate permissions" title="About permissions">ⓘ</a></div>
-      </div>
-      <p class="visually-hidden">Interactive browser preview. Example mates and usage readings.</p>
+
+  <header class="nav">
+    <div class="wrap nav-row">
+      <a class="brand" href="#main"><img src="assets/img/icon/apple-touch-mischief.png" alt="" width="26" height="26">HeyMate</a>
+      <nav aria-label="Primary">
+        <a href="#ask">What it does</a>
+        <a href="#mates">Mates</a>
+        <a href="#changelog">Changelog</a>
+        <a href="/blog">Guides</a>
+        <a href="https://github.com/UmarSiddiqui/heymate" target="_blank" rel="noopener">GitHub <span aria-hidden="true">↗</span></a>
+      </nav>
+      <a class="btn btn-ink btn-sm" data-download href="https://github.com/UmarSiddiqui/heymate/releases/latest/download/HeyMate.dmg">Download</a>
     </div>
-  </aside>
+  </header>
+
   <main id="main">
-    <section class="home-hero" id="overview" aria-labelledby="hero-title" data-context="you bring the ideas. i’ll handle the “where do i click?” part. explore what heymate can help with below.">
-      <div class="hero-intro">
-
-        <h1 id="hero-title">A little company.<br>A lot of <span>help.</span></h1>
-        <div class="hero-support">
-        <p class="hero-description">Your open-source AI assistant for Mac. Ask about your screen, get help with the next click, and give your mates the busywork.</p>
-        <div class="download-row"><a class="download-button" data-download href="https://github.com/UmarSiddiqui/heymate/releases/latest/download/HeyMate.dmg" data-guide="this downloads the mac app. open the dmg, drag heymate into applications, then connect your ai. one small task first."><svg viewBox="0 0 16 19" aria-hidden="true"><path fill="currentColor" d="M13.3 10.1c0-2.3 1.9-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.9-1.4-.1-2.8.9-3.6.9-.7 0-1.9-.8-3.2-.8C3.5 4.7 2 5.6 1.2 7.1c-1.7 3-.4 7.3 1.1 9.6.8 1.1 1.7 2.5 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3.1.8c1.2 0 2-1.1 2.8-2.3.9-1.4 1.3-2.6 1.3-2.7-.1 0-2.1-.9-2.1-4zM11.2 3.1c.7-.8 1.1-1.9 1-3-.9.1-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.5 2.8-1.4z"/></svg>Download for Mac<span aria-hidden="true">↓</span></a><a class="try-link" href="connect-claude-codex.html" data-guide="start with installation, connect your ai, and ask about your screen.">Get started <span aria-hidden="true">↗</span></a></div>
-        <p class="download-detail">Free &amp; open source · macOS 14.2+ · Apple silicon &amp; Intel · <a href="/ios-beta">iPhone beta</a></p>
+    <!-- Hero -->
+    <section class="hero wrap" id="overview" data-build="Hero">
+      <div class="hero-copy">
+        <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="peach" data-say="labelling the page">Free for Mac · Open source</p>
+        <h1 data-b="h1 · headline" data-act="type" data-who="peach" data-say="setting the headline">Ask about anything on your screen.</h1>
+        <p class="lede" data-b="p · intro" data-act="type" data-who="tide" data-say="writing the intro">HeyMate lives in your Mac’s notch. Hold <span class="keys"><kbd>⌃</kbd><kbd>⌥</kbd></span> and ask out loud. It answers, points at the next click, or draws the explanation right over your work.</p>
+        <div class="cta-row" data-b="buttons" data-act="drop" data-who="nova" data-say="placing Download">
+          <a class="btn btn-ink" data-download href="https://github.com/UmarSiddiqui/heymate/releases/latest/download/HeyMate.dmg"><svg viewBox="0 0 16 19" width="15" height="18" aria-hidden="true"><path fill="currentColor" d="M13.3 10.1c0-2.3 1.9-3.5 2-3.6-1.1-1.6-2.8-1.8-3.4-1.9-1.4-.1-2.8.9-3.6.9-.7 0-1.9-.8-3.2-.8C3.5 4.7 2 5.6 1.2 7.1c-1.7 3-.4 7.3 1.1 9.6.8 1.1 1.7 2.5 2.9 2.4 1.2-.1 1.6-.8 3-.8s1.8.8 3.1.8c1.2 0 2-1.1 2.8-2.3.9-1.4 1.3-2.6 1.3-2.7-.1 0-2.1-.9-2.1-4zM11.2 3.1c.7-.8 1.1-1.9 1-3-.9.1-2.1.7-2.8 1.5-.6.7-1.2 1.8-1 2.9 1 .1 2.1-.5 2.8-1.4z"/></svg>Download for Mac</a>
+          <button type="button" class="btn btn-ghost" data-play><span class="play-dot" aria-hidden="true"></span>Watch the mates build this page</button>
         </div>
-
+        <p class="meta" data-b="small print" data-act="type" data-who="tide" data-say="adding the small print">macOS 14.2 or later · Apple silicon and Intel · Bring your own AI</p>
       </div>
-      <div class="bento" aria-label="HeyMate features">
-        <article class="bt t-drive dark">
-          <img class="drive-screenshot" fetchpriority="high" src="assets/img/product/capcut-drive-720.webp" srcset="assets/img/product/capcut-drive-720.webp 720w, assets/img/product/capcut-drive-1440.webp 1440w" sizes="(max-width: 900px) 88vw, 48vw" alt="CapCut video editor with a portrait video preview and editing timeline." width="3024" height="1964" decoding="async">
-          <div class="bt-copy"><h2>Let HeyMate drive.</h2><p>Ask for help in apps like CapCut. HeyMate asks before it clicks or types.</p></div>
-          <div class="v-drive"><div class="drive-scene"><div class="consent" role="img" aria-label="Example in CapCut: You ask, Can you edit this video? HeyMate replies, Yes. Let me drive? Choices: Yes or No."><small>CapCut · You</small><p>“Can you edit this video?”</p><b>HeyMate: Yes. Let me drive?</b><span aria-hidden="true"><u>Yes</u><u class="stop">No</u></span></div><svg class="drive-cursor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .64 L1.28 14.72 L8 10.56 L14.72 14.72 Z" fill="#3380ff"/></svg></div><p class="drive-takeback">Shake your mouse to take back control.</p></div>
-        </article>
-        <article class="bt t-mates dark" id="mates">
-          <div class="bt-copy"><h2>Mates with jobs.</h2><p>Give each one a role and a personality. Delegate, then check back.</p></div>
-          <div class="v-mates" aria-hidden="true"><span><span class="portrait" data-portrait="milo" style="--cast:76px"></span><em>Researcher</em></span><span><span class="blob" data-blob="Tide" data-size="70"></span><em>Editor</em></span><span><span class="blob" data-blob="Peach" data-size="70"></span><em>Scheduler</em></span><span><span class="portrait" data-portrait="nova" style="--cast:76px"></span><em>Reviewer</em></span></div>
-          <p class="mate-task"><span>Example routine · Every Friday</span>“Research competitors. Send me a brief every Friday.”</p>
-        </article>
-        <article class="bt t-voice dark">
-          <div class="bt-copy"><h2>Talk, don’t type.</h2><p>Hold ctrl + option. Speech runs on your Mac, with a tiny local voice back. Or bring ElevenLabs.</p></div>
-          <div class="v-wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-          <p class="chips" aria-hidden="true"><span>On-device</span><span>ElevenLabs</span></p>
-        </article>
-        <article class="bt t-ai dark">
-          <img class="brain-backdrop" src="assets/img/product/brain-v2-640.webp" srcset="assets/img/product/brain-v2-640.webp 640w, assets/img/product/brain-v2-1280.webp 1280w" sizes="(max-width: 900px) 88vw, 48vw" alt="" width="1536" height="1024" loading="lazy" decoding="async" aria-hidden="true">
-          <div class="bt-copy"><h2>Bring your AI.</h2><p>Sign in with ChatGPT or Claude. Or point HeyMate at any API or local model. No HeyMate subscription; your provider’s usage limits apply.</p></div>
-          <p class="logos" aria-hidden="true"><span><img src="assets/img/logos/claude.svg" alt="" width="24" height="24">Claude</span><span><img src="assets/img/logos/openai.svg" alt="" width="24" height="24">ChatGPT</span><span><img src="assets/img/logos/opencode.svg" alt="" width="24" height="24">OpenCode</span><span><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-15-2 18"/></svg>Your own API</span></p>
-        </article>
 
-        <article class="bt t-apps dark">
-          <div class="bt-copy"><h2>Integrate with your apps.</h2><p>Connect the tools you use. Give your mates access to your calendar, files, and everyday work.</p><a class="apps-explore" href="#integrations">Explore integrations ↗</a></div>
-          <div class="apps-marquee" aria-hidden="true"><div class="app-track"><div class="app-group"><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg></span>Calendar</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z"/><path d="M3 7l9 6 9-6"/></svg></span>Mail</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4-8 4-8-4zM4 12l8 4 8-4M4 17l8 4 8-4"/></svg></span>Shortcuts</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></span>Maps</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/googledrive.svg" alt="" width="20" height="20" loading="lazy"></span>Google Drive</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/slack.svg" alt="" width="20" height="20" loading="lazy"></span>Slack</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/jira.svg" alt="" width="20" height="20" loading="lazy"></span>Jira</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/discord.svg" alt="" width="20" height="20" loading="lazy"></span>Discord</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/git.svg" alt="" width="20" height="20" loading="lazy"></span>git</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/supabase.svg" alt="" width="20" height="20" loading="lazy"></span>Supabase</span></div><div class="app-group"><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg></span>Calendar</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z"/><path d="M3 7l9 6 9-6"/></svg></span>Mail</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4-8 4-8-4zM4 12l8 4 8-4M4 17l8 4 8-4"/></svg></span>Shortcuts</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></span>Maps</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/googledrive.svg" alt="" width="20" height="20" loading="lazy"></span>Google Drive</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/slack.svg" alt="" width="20" height="20" loading="lazy"></span>Slack</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/jira.svg" alt="" width="20" height="20" loading="lazy"></span>Jira</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/discord.svg" alt="" width="20" height="20" loading="lazy"></span>Discord</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/git.svg" alt="" width="20" height="20" loading="lazy"></span>git</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/supabase.svg" alt="" width="20" height="20" loading="lazy"></span>Supabase</span></div></div><div class="app-track"><div class="app-group"><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7h11M9 12h11M9 17h11"/><circle cx="5" cy="7" r="1.2"/><circle cx="5" cy="12" r="1.2"/><circle cx="5" cy="17" r="1.2"/></svg></span>Reminders</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></span>Messages</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg></span>Files</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/gmail.svg" alt="" width="20" height="20" loading="lazy"></span>Gmail</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/googledocs.svg" alt="" width="20" height="20" loading="lazy"></span>Google Docs</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/notion.svg" alt="" width="20" height="20" loading="lazy"></span>Notion</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/hubspot.svg" alt="" width="20" height="20" loading="lazy"></span>HubSpot</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/youtube.svg" alt="" width="20" height="20" loading="lazy"></span>YouTube</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/docker.svg" alt="" width="20" height="20" loading="lazy"></span>Docker</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/stripe.svg" alt="" width="20" height="20" loading="lazy"></span>Stripe</span></div><div class="app-group"><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7h11M9 12h11M9 17h11"/><circle cx="5" cy="7" r="1.2"/><circle cx="5" cy="12" r="1.2"/><circle cx="5" cy="17" r="1.2"/></svg></span>Reminders</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></span>Messages</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg></span>Files</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/gmail.svg" alt="" width="20" height="20" loading="lazy"></span>Gmail</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/googledocs.svg" alt="" width="20" height="20" loading="lazy"></span>Google Docs</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/notion.svg" alt="" width="20" height="20" loading="lazy"></span>Notion</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/hubspot.svg" alt="" width="20" height="20" loading="lazy"></span>HubSpot</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/youtube.svg" alt="" width="20" height="20" loading="lazy"></span>YouTube</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/docker.svg" alt="" width="20" height="20" loading="lazy"></span>Docker</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/stripe.svg" alt="" width="20" height="20" loading="lazy"></span>Stripe</span></div></div><div class="app-track"><div class="app-group"><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"/></svg></span>Notes</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="3.5"/><path d="M5 20c1.2-3.5 4-5 7-5s5.8 1.5 7 5"/></svg></span>Contacts</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></span>Music</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/googlecalendar.svg" alt="" width="20" height="20" loading="lazy"></span>Google Calendar</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/googlesheets.svg" alt="" width="20" height="20" loading="lazy"></span>Google Sheets</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/linear.svg" alt="" width="20" height="20" loading="lazy"></span>Linear</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/figma.svg" alt="" width="20" height="20" loading="lazy"></span>Figma</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/github.svg" alt="" width="20" height="20" loading="lazy"></span>GitHub CLI</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/vercel.svg" alt="" width="20" height="20" loading="lazy"></span>Vercel</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></span>MCP servers</span></div><div class="app-group"><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"/></svg></span>Notes</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="3.5"/><path d="M5 20c1.2-3.5 4-5 7-5s5.8 1.5 7 5"/></svg></span>Contacts</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></span>Music</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/googlecalendar.svg" alt="" width="20" height="20" loading="lazy"></span>Google Calendar</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/googlesheets.svg" alt="" width="20" height="20" loading="lazy"></span>Google Sheets</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/linear.svg" alt="" width="20" height="20" loading="lazy"></span>Linear</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/figma.svg" alt="" width="20" height="20" loading="lazy"></span>Figma</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/github.svg" alt="" width="20" height="20" loading="lazy"></span>GitHub CLI</span><span class="app-chip"><span class="tile"><img src="assets/img/logos/vercel.svg" alt="" width="20" height="20" loading="lazy"></span>Vercel</span><span class="app-chip"><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></span>MCP servers</span></div></div></div>
-          <button class="apps-motion" type="button" aria-label="Pause scrolling app logos" aria-pressed="false">Pause</button>
-        </article>
-        <article class="bt t-motion t-visuals dark">
-          <div class="bt-copy"><h2>Answers you can see.</h2><p>Ask about your screen, or anything on your mind. HeyMate draws 2D explanations and 3D graphics right over your desktop.</p></div>
-          <a class="visual-card-previews" href="#visual-answers" aria-label="2D explanations, 3D graphics: see HeyMate draw"><span><img src="assets/video/visual-answers/camera-440.webp" alt="A drawn Raspberry Pi camera connection diagram over the desktop." width="1182" height="876" loading="lazy"><b>2D explanations</b></span><span><img src="assets/video/visual-answers/board-440.webp" alt="A labelled 3D circuit board over the desktop." width="1923" height="1030" loading="lazy"><b>3D graphics</b></span></a>
-          <a class="visual-card-link" href="#visual-answers">See an answer take shape <span aria-hidden="true">↗</span></a>
-        </article>
+      <figure class="mac" data-b="figure · MacBook" data-act="paint" data-who="milo" data-say="framing the MacBook" aria-label="HeyMate answering a question about a Raspberry Pi drawing on a MacBook screen">
+        <div class="mac-lid">
+          <div class="mac-screen">
+            <img src="assets/video/visual-answers/camera.png" alt="" width="1182" height="876" fetchpriority="high">
+            <div class="notch-ask" data-b="notch" data-act="drop" data-who="milo" data-say="opening the notch">
+              <span class="blob" data-blob="Tide" data-size="22"><img src="assets/img/faces/blobatar/tide.webp" alt="" width="22" height="22"></span>
+              <span class="notch-q">“Where does the camera connect?”</span>
+              <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+            </div>
+            <div class="answer" data-b="answer" data-act="drop" data-who="milo" data-say="pointing at the port">
+              <svg class="hm-cursor" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .64 L1.28 14.72 L8 10.56 L14.72 14.72 Z"/></svg>
+              <p>This one, CAM/DISP. Power off first, then seat the ribbon cable.</p>
+            </div>
+          </div>
+          <span class="mac-notch" aria-hidden="true"></span>
+        </div>
+        <div class="mac-base" aria-hidden="true"></div>
+        <figcaption class="visually-hidden">A drawing from a real HeyMate answer, shown on an illustrated MacBook.</figcaption>
+      </figure>
+      <div class="proof" aria-label="HeyMate community" data-b="stats" data-act="drop" data-who="nova" data-say="counting downloads">
+        <div><strong data-stat="downloads">…</strong><span>DMG downloads</span></div>
+        <a data-github href="https://github.com/UmarSiddiqui/heymate" target="_blank" rel="noopener"><strong><span class="star" aria-hidden="true">☆</span> <span data-stat="stars">…</span></strong><span>GitHub stars <span aria-hidden="true">↗</span></span></a>
+        <div><strong>MIT</strong><span>Open-source license</span></div>
+        <p class="proof-status" data-stats-status hidden></p>
       </div>
     </section>
-        <div class="community-counts content-width" aria-label="HeyMate community">
-          <div><strong data-stat="downloads">…</strong><span>DMG downloads</span></div>
-          <a data-github href="https://github.com/UmarSiddiqui/heymate" target="_blank" rel="noopener" data-guide="the source code lives here. read it, contribute, or leave a star. i’ll try not to let it go to my head."><strong><span class="stat-star" aria-hidden="true">☆</span> <span data-stat="stars">…</span></strong><span>GitHub stars <span aria-hidden="true">↗</span></span></a>
-        </div>
-    <section class="visual-answers content-width" id="visual-answers" aria-labelledby="visual-answers-title" data-context="some answers need more than words. these real recordings show heymate drawing explanations directly over the desktop.">
-      <header class="visual-heading"><p class="visual-eyebrow">Drawn for the question.</p><h2 id="visual-answers-title">Some answers<br>need a picture.</h2><p>A recipe becomes a sketch. A connection becomes a diagram. A board becomes a 3D model. HeyMate creates the explanation as you ask, directly over your screen.</p></header>
-      <div class="visual-showcase">
-        <div class="visual-choices" role="group" aria-label="Choose a recorded visual answer">
-          <button type="button" data-visual-example="biryani" aria-pressed="true" aria-controls="visual-answer-player"><span class="visual-kind">01 / 2D explainer</span><strong>“How do I cook<br> chicken biryani?”</strong><span>From ingredients to layers, drawn step by step.</span></button>
-          <button type="button" data-visual-example="camera" aria-pressed="false" aria-controls="visual-answer-player"><span class="visual-kind">02 / Connection diagram</span><strong>“Where does the camera<br> connect to a Raspberry Pi?”</strong><span>A sketch makes the board, connector, and cable visible.</span></button>
-          <button type="button" data-visual-example="board" aria-pressed="false" aria-controls="visual-answer-player"><span class="visual-kind">03 / 3D explanation</span><strong>“Show me the board<br> in 3D.”</strong><span>See the shape, ports, and parts from different angles.</span></button>
-        </div>
-        <figure class="visual-recording"><div class="visual-player-bar"><span class="visual-status-dot" aria-hidden="true"></span><span id="visual-example-name">Chicken biryani · 2D explainer</span><span>Actual app recording</span></div><video id="visual-answer-player" controls muted playsinline preload="none" poster="assets/video/visual-answers/biryani-960.webp" src="assets/video/visual-answers/biryani.mp4?v=short-1" aria-label="HeyMate drawing a chicken biryani explanation over the desktop" aria-describedby="visual-recording-note"></video><figcaption id="visual-recording-note">Recorded in HeyMate · Condensed &amp; sped up · Silent preview · Graphics generated for these example questions.</figcaption></figure>
-      </div>
-      <div class="visual-how"><p><span>01</span><strong>Ask naturally.</strong> About what’s on screen, or something you want to understand.</p><p><span>02</span><strong>Watch it take shape.</strong> Drawings, labels, and 3D graphics appear over your desktop.</p><p><span>03</span><strong>Keep asking.</strong> Follow up when you want another detail explained.</p></div>
-    </section>
-    <span id="walkthrough" class="anchor-alias"></span><section class="possibilities content-width" id="possibilities" data-context="ask me to explain, approve the clicking, or give a mate the busywork. three perfectly respectable ways to avoid a tutorial rabbit hole.">
-      <div class="section-intro"><h2>Less switching.<br>More doing.</h2><p>From “where do I click?” to “take it from here.”</p></div>
-      <div class="capability-list">
-        <article data-context="i can explain what’s on screen and point out the next click. fewer mystery buttons, more getting on with it."><div><h3>Ask about what you see.</h3><p>Hold Control + Option and ask. HeyMate explains what you’re looking at and points out the next step.</p><a href="screen-guidance.html">Explore screen guidance <span aria-hidden="true">↗</span></a></div></article>
-        <article data-context="i can do the clicking after you enable computer control and approve. click, type, or press escape to take back control."><div><h3>Give it the wheel.</h3><p>Turn on computer control and approve the actions. HeyMate can click and type; click, type, or press Escape to take over.</p><a href="permissions.html">How computer control works <span aria-hidden="true">↗</span></a></div></article>
-        <article data-context="inbox, research, code. give a mate a job or a recurring routine, and follow the work in chat. delegation looks good on you."><div><h3 id="agents">A mate for the busywork.</h3><p>Give a mate your inbox, research, or code. Set a task or a routine, then follow its work in chat.</p><a href="#mates">Meet your team <span aria-hidden="true">↗</span></a></div></article>
-        <article data-context="that useful idea doesn’t have to disappear into a chat. keep it in notes and come back to it later."><div><h3>Keep the useful bits.</h3><p>Keep ideas and results in Notes. Return to past chats, check task updates, and see your AI usage at a glance.</p><a href="how-to-use-heymate.html">Explore Notes and chats <span aria-hidden="true">↗</span></a></div></article>
-      </div>
-    </section>
-    <section class="integrations-section content-width" id="integrations">
-      <div>
-        <div class="integrations-heading">
-          <h2 >Connect an app once. Every agent can use it.</h2>
-          <p class="lede">Integrations are shared across HeyMate and all your agents. Turn one off and it's off everywhere.</p>
-        </div>
-        <figure class="product-image integrations-product">
-          <button class="product-expand" type="button" data-image-src="assets/img/product/connected-apps-v1.png" aria-haspopup="dialog" aria-label="View the HeyMate integrations image at full size">
-            <img src="assets/img/product/connected-apps-v1-800.webp" srcset="assets/img/product/connected-apps-v1-800.webp 800w, assets/img/product/connected-apps-v1-1280.webp 1280w" sizes="(max-width: 900px) 88vw, 82vw" alt="HeyMate’s real Integrations settings, showing connected Google Calendar and LinkedIn accounts and account controls." width="1536" height="1024" loading="lazy" decoding="async">
-          </button>
+
+    <!-- Ask + draw -->
+    <span id="possibilities" class="anchor-alias"></span><span id="visual-answers" class="anchor-alias"></span>
+    <section class="band" id="ask" data-build="Answers">
+      <div class="wrap split">
+        <header class="section-head">
+          <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="peach" data-say="labelling">Ask, then see</p>
+          <h2 data-b="h2" data-act="type" data-who="peach" data-say="writing the heading">Some answers need a picture.</h2>
+          <p data-b="p" data-act="type" data-who="tide" data-say="explaining it">Ask about what’s on screen, or anything on your mind. HeyMate sketches diagrams, labels parts, and builds 3D models directly over your desktop, then keeps going when you follow up.</p>
+          <div class="choices" role="group" aria-label="Choose a recorded answer" data-b="examples" data-act="drop" data-who="nova" data-say="adding examples">
+            <button type="button" aria-pressed="true" data-clip="biryani"><span>2D explainer</span>“How do I cook chicken biryani?”</button>
+            <button type="button" aria-pressed="false" data-clip="camera"><span>Connection diagram</span>“Where does the camera connect to a Raspberry Pi?”</button>
+            <button type="button" aria-pressed="false" data-clip="board"><span>3D model</span>“Show me the board in 3D.”</button>
+          </div>
+        </header>
+        <figure class="recording" data-b="video · real recording" data-act="paint" data-who="milo" data-say="dropping in the recording">
+          <div class="rec-bar"><span class="dot" aria-hidden="true"></span><span data-clip-name>Chicken biryani · 2D explainer</span><span class="rec-note">Recorded in HeyMate</span></div>
+          <video id="clip" controls muted playsinline preload="none" poster="assets/video/visual-answers/biryani-960.webp" src="assets/video/visual-answers/biryani.mp4?v=short-1" aria-label="HeyMate drawing a chicken biryani explanation over the desktop"></video>
+          <figcaption>Condensed and sped up. Silent preview.</figcaption>
         </figure>
-        <label class="finder"><span class="visually-hidden">Search integrations</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-          <input type="search" placeholder="Does it work with…? Try Gmail, Notion, Docker" data-finder autocomplete="off">
-        </label>
-        <p class="finder-miss" data-finder-miss role="status" hidden>Not in this list? Composio covers hundreds more web apps, and any MCP server works too.</p>
-        <div class="directory">
-          <section >
-            <h3>On your Mac</h3>
-            <p>Built-in tools for everyday Mac apps. Grant the permissions you need.</p>
-            <ul class="tiles"><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4"/></svg></span>Calendar</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7h11M9 12h11M9 17h11"/><circle cx="5" cy="7" r="1.2"/><circle cx="5" cy="12" r="1.2"/><circle cx="5" cy="17" r="1.2"/></svg></span>Reminders</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18H6zM9 8h6M9 12h6M9 16h4"/></svg></span>Notes</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3z"/><path d="M3 7l9 6 9-6"/></svg></span>Mail</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></span>Messages</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="3.5"/><path d="M5 20c1.2-3.5 4-5 7-5s5.8 1.5 7 5"/></svg></span>Contacts</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4-8 4-8-4zM4 12l8 4 8-4M4 17l8 4 8-4"/></svg></span>Shortcuts</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7l2 2h9v11H3z"/></svg></span>Files</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></span>Music</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg></span>Maps</li></ul>
-          </section>
-          <section >
-            <h3>On the web</h3>
-            <p>Connect through Composio with your own free key, then sign in to the apps you need. Hundreds more than shown.</p>
-            <ul class="tiles"><li><span class="tile"><img src="assets/img/logos/gmail.svg" alt="" width="20" height="20" loading="lazy"></span>Gmail</li><li><span class="tile"><img src="assets/img/logos/googlecalendar.svg" alt="" width="20" height="20" loading="lazy"></span>Google Calendar</li><li><span class="tile"><img src="assets/img/logos/googledrive.svg" alt="" width="20" height="20" loading="lazy"></span>Google Drive</li><li><span class="tile"><img src="assets/img/logos/googledocs.svg" alt="" width="20" height="20" loading="lazy"></span>Google Docs</li><li><span class="tile"><img src="assets/img/logos/googlesheets.svg" alt="" width="20" height="20" loading="lazy"></span>Google Sheets</li><li><span class="tile"><img src="assets/img/logos/slack.svg" alt="" width="20" height="20" loading="lazy"></span>Slack</li><li><span class="tile"><img src="assets/img/logos/notion.svg" alt="" width="20" height="20" loading="lazy"></span>Notion</li><li><span class="tile"><img src="assets/img/logos/linear.svg" alt="" width="20" height="20" loading="lazy"></span>Linear</li><li><span class="tile"><img src="assets/img/logos/jira.svg" alt="" width="20" height="20" loading="lazy"></span>Jira</li><li><span class="tile"><img src="assets/img/logos/hubspot.svg" alt="" width="20" height="20" loading="lazy"></span>HubSpot</li><li><span class="tile"><img src="assets/img/logos/figma.svg" alt="" width="20" height="20" loading="lazy"></span>Figma</li><li><span class="tile"><img src="assets/img/logos/discord.svg" alt="" width="20" height="20" loading="lazy"></span>Discord</li><li><span class="tile"><img src="assets/img/logos/youtube.svg" alt="" width="20" height="20" loading="lazy"></span>YouTube</li></ul>
-          </section>
-          <section >
-            <h3>Your own tools</h3>
-            <p>Command-line tools already signed in on this Mac, plus any MCP server.</p>
-            <ul class="tiles"><li><span class="tile"><img src="assets/img/logos/github.svg" alt="" width="20" height="20" loading="lazy"></span>GitHub CLI</li><li><span class="tile"><img src="assets/img/logos/git.svg" alt="" width="20" height="20" loading="lazy"></span>git</li><li><span class="tile"><img src="assets/img/logos/docker.svg" alt="" width="20" height="20" loading="lazy"></span>Docker</li><li><span class="tile"><img src="assets/img/logos/vercel.svg" alt="" width="20" height="20" loading="lazy"></span>Vercel</li><li><span class="tile"><img src="assets/img/logos/supabase.svg" alt="" width="20" height="20" loading="lazy"></span>Supabase</li><li><span class="tile"><img src="assets/img/logos/stripe.svg" alt="" width="20" height="20" loading="lazy"></span>Stripe</li><li><span class="tile glyph"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></span>MCP servers</li></ul>
-          </section>
+      </div>
+    </section>
+
+    <!-- Drive -->
+    <section class="band" id="drive" data-build="Control">
+      <div class="wrap split split-flip">
+        <figure class="window" data-b="screenshot · CapCut" data-act="paint" data-who="milo" data-say="placing the screenshot">
+          <img src="assets/img/product/capcut-drive-1440.webp" srcset="assets/img/product/capcut-drive-720.webp 720w, assets/img/product/capcut-drive-1440.webp 1440w" sizes="(max-width: 900px) 92vw, 56vw" alt="CapCut video editor with a portrait video and an editing timeline." width="3024" height="1964" loading="lazy" decoding="async">
+          <div class="consent" data-b="consent card" data-act="drop" data-who="nova" data-say="adding the safety check">
+            <small>CapCut · You asked</small>
+            <p>“Can you tighten the intro of this video?”</p>
+            <b>Sure. Can I take the wheel for this?</b>
+            <span class="consent-actions"><span class="pill pill-blue">Yes</span><span class="pill">Not now</span></span>
+          </div>
+        </figure>
+        <header class="section-head">
+          <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="peach" data-say="labelling">Computer control</p>
+          <h2 data-b="h2" data-act="type" data-who="peach" data-say="writing the heading">It asks before it clicks.</h2>
+          <p data-b="p" data-act="type" data-who="tide" data-say="explaining control">Turn on computer control and HeyMate can click and type for you in apps like CapCut. It asks first, every time. Click, type, or press Escape to take the wheel back.</p>
+          <ul class="facts" data-b="list" data-act="drop" data-who="tide" data-say="listing the rules">
+            <li>Off until you turn it on</li>
+            <li>Approve as you go, or give it full access</li>
+            <li>Anything that sends, deletes, or pays always asks</li>
+          </ul>
+        </header>
+      </div>
+    </section>
+
+    <!-- Mates -->
+    <section class="band" id="mates" data-build="Mates">
+      <div class="wrap">
+        <header class="section-head section-head-wide">
+          <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="peach" data-say="labelling">Mates</p>
+          <h2 data-b="h2" data-act="type" data-who="peach" data-say="writing the heading">Hand the busywork to a mate.</h2>
+          <p data-b="p" data-act="type" data-who="tide" data-say="introducing the team">Give a mate a job, a personality, and a routine. They work in the background, post progress in chat, and wait for your OK when it matters.</p>
+        </header>
+        <div class="today" data-b="notch · Today" data-act="paint" data-who="nova" data-say="opening the notch">
+          <div class="today-screen" data-today>
+            <span class="today-notch" aria-hidden="true"></span>
+            <div class="today-source" data-today-source>
+              <p class="today-strip"><span aria-hidden="true">☼</span><b>Today</b> · 4 waiting</p>
+              <p class="today-title">4 things your mates can do today</p>
+              <p class="today-sub">Hover one to see its plan.</p>
+            </div>
+            <div class="today-cluster" data-today-cluster role="list" aria-label="Example proposals from your mates">
+              <div class="tile" role="listitem" tabindex="0" data-tile="0" style="--tilt:-2.2deg">
+                <p class="tile-strip"><span class="tile-face"><span class="portrait" data-portrait="milo" style="--cast:16px"><img src="assets/img/mate/milo-head.webp" alt="" width="16" height="17"></span></span>↻ Every Friday</p>
+                <p class="tile-title">Brief me on three competitors’ launches</p>
+                <p class="tile-get">One-page competitor brief <span aria-hidden="true">↗</span></p>
+                <p class="tile-actions" aria-hidden="true"><span class="cap cap-paper">Review schedule</span><span class="cap cap-quiet">Dismiss</span></p>
+                <template data-plan><p class="pad-label"><span aria-hidden="true">✦</span> The plan</p><ol class="pad-steps"><li><span class="step-n">1</span><span>Check their changelogs and blogs since last Friday.</span></li><li><span class="step-n">2</span><span>Note pricing and feature changes.</span></li><li><span class="step-n">3</span><span>Write a one-page brief with links.</span></li></ol><p class="pad-label">You’ll get</p><p class="pad-get"><mark>One-page competitor brief</mark></p><p class="pad-result">Every Friday at 9:00</p></template>
+              </div>
+              <div class="tile" role="listitem" tabindex="0" data-tile="1" style="--tilt:1.6deg">
+                <p class="tile-strip"><span class="tile-face"><span class="blob" data-blob="Tide" data-size="16"><img src="assets/img/faces/blobatar/tide.webp" alt="" width="16" height="16"></span></span>Tide</p>
+                <p class="tile-title">Tighten the launch email before you send it</p>
+                <p class="tile-get">Edited draft, changes marked <span aria-hidden="true">↗</span></p>
+                <p class="tile-actions" aria-hidden="true"><span class="cap cap-primary">Approve</span><span class="cap cap-paper">Adjust</span><span class="cap cap-quiet">Dismiss</span></p>
+                <template data-plan><p class="pad-label"><span aria-hidden="true">✦</span> The plan</p><ol class="pad-steps"><li><span class="step-n">1</span><span>Read the draft open in Mail.</span></li><li><span class="step-n">2</span><span>Cut it to 150 words in your voice.</span></li><li><span class="step-n">3</span><span>Mark every change for you to check.</span></li></ol><p class="pad-label">You’ll get</p><p class="pad-get"><mark>Edited draft, changes marked</mark></p><p class="pad-result">Results in Tide’s chat</p></template>
+              </div>
+              <div class="tile" role="listitem" tabindex="0" data-tile="2" style="--tilt:-1.1deg">
+                <p class="tile-strip"><span class="tile-face"><span class="blob" data-blob="Peach" data-size="16"><img src="assets/img/faces/blobatar/peach.webp" alt="" width="16" height="16"></span></span>Peach</p>
+                <p class="tile-title">Fix Thursday’s 2 pm clash and keep your focus block</p>
+                <p class="tile-get">Two new times, ready to send <span aria-hidden="true">↗</span></p>
+                <p class="tile-actions" aria-hidden="true"><span class="cap cap-primary">Approve</span><span class="cap cap-paper">Adjust</span><span class="cap cap-quiet">Dismiss</span></p>
+                <template data-plan><p class="pad-label"><span aria-hidden="true">✦</span> The plan</p><ol class="pad-steps"><li><span class="step-n">1</span><span>Find the overlap on Thursday.</span></li><li><span class="step-n">2</span><span>Pick two free slots that keep 9 to 11 clear.</span></li><li><span class="step-n">3</span><span>Draft a reply to the organiser. You send it.</span></li></ol><p class="pad-label">You’ll get</p><p class="pad-get"><mark>Two new times, ready to send</mark></p><p class="pad-result">Results in Peach’s chat</p></template>
+              </div>
+              <div class="tile" role="listitem" tabindex="0" data-tile="3" style="--tilt:2.4deg">
+                <p class="tile-strip"><span class="tile-face"><span class="portrait" data-portrait="nova" style="--cast:16px"><img src="assets/img/mate/nova-head.webp" alt="" width="16" height="17"></span></span>Nova</p>
+                <p class="tile-title">Review the open pull request before you merge</p>
+                <p class="tile-get">Review notes on the PR <span aria-hidden="true">↗</span></p>
+                <p class="tile-actions" aria-hidden="true"><span class="cap cap-primary">Approve</span><span class="cap cap-paper">Adjust</span><span class="cap cap-quiet">Dismiss</span></p>
+                <template data-plan><p class="pad-label"><span aria-hidden="true">✦</span> The plan</p><ol class="pad-steps"><li><span class="step-n">1</span><span>Read the diff and the failing check.</span></li><li><span class="step-n">2</span><span>Flag anything risky or untested.</span></li><li><span class="step-n">3</span><span>Leave notes. No commits.</span></li></ol><p class="pad-label">You’ll get</p><p class="pad-get"><mark>Review notes on the PR</mark></p><p class="pad-result">Results in Nova’s chat</p></template>
+              </div>
+              <aside class="pad" data-today-plan aria-live="polite"></aside>
+            </div>
+          </div>
+          <p class="today-note">Drawn from HeyMate’s notch. Example proposals. Nothing runs until you approve it.</p>
         </div>
-        <p class="integration-note">Connect more web apps with Composio, use any MCP server, or work in signed-in Chrome with the HeyMate extension. Service limits and fees may apply.</p>
-        <p class="integration-permissions"><span>Reading runs quietly. Anything that sends, deletes, or pays asks you first, every time.</span></p>
+        <div class="crew">
+          <article class="mate-card" style="--c:var(--milo)" data-b="card · Milo" data-act="drop" data-who="milo" data-say="pinning my card">
+            <div class="mate-id"><span class="portrait" data-portrait="milo" style="--cast:52px"><img src="assets/img/mate/milo-head.webp" alt="" width="52" height="57"></span><div><h3>Milo</h3><p>Researcher</p></div></div>
+            <p class="mate-bio">Endlessly curious. Follows the rabbit hole and comes back with receipts.</p>
+          </article>
+          <article class="mate-card" style="--c:var(--tide)" data-b="card · Tide" data-act="drop" data-who="tide" data-say="pinning my card">
+            <div class="mate-id"><span class="blob" data-blob="Tide" data-size="52"><img src="assets/img/faces/blobatar/tide.webp" alt="" width="52" height="52"></span><div><h3>Tide</h3><p>Editor</p></div></div>
+            <p class="mate-bio">Unhurried and dry-witted. Turns a tangled thought into one clear sentence.</p>
+          </article>
+          <article class="mate-card" style="--c:var(--peach)" data-b="card · Peach" data-act="drop" data-who="peach" data-say="pinning my card">
+            <div class="mate-id"><span class="blob" data-blob="Peach" data-size="52"><img src="assets/img/faces/blobatar/peach.webp" alt="" width="52" height="52"></span><div><h3>Peach</h3><p>Scheduler</p></div></div>
+            <p class="mate-bio">Warm, practical, quietly stubborn. Remembers the little things and loves a finished checklist.</p>
+          </article>
+          <article class="mate-card" style="--c:var(--nova)" data-b="card · Nova" data-act="drop" data-who="nova" data-say="pinning my card">
+            <div class="mate-id"><span class="portrait" data-portrait="nova" style="--cast:52px"><img src="assets/img/mate/nova-head.webp" alt="" width="52" height="57"></span><div><h3>Nova</h3><p>Reviewer</p></div></div>
+            <p class="mate-bio">Sharp-eyed and candid. Spots the detail everyone skimmed past and tells you straight.</p>
+          </article>
+        </div>
+        <p class="footnote">Make as many mates as you like, each with its own name, role, and personality.</p>
       </div>
     </section>
 
+    <!-- AI + apps -->
+    <section class="band" id="connect" data-build="Your AI">
+      <div class="wrap duo">
+        <div class="duo-col">
+          <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="peach" data-say="labelling">Your AI</p>
+          <h2 data-b="h2" data-act="type" data-who="peach" data-say="writing the heading">Bring the AI you already pay for.</h2>
+          <p data-b="p" data-act="type" data-who="tide" data-say="explaining pricing">Sign in with ChatGPT or Claude, or point HeyMate at any API or local model. There’s no HeyMate subscription. Your provider’s limits apply.</p>
+          <ul class="providers" data-b="providers" data-act="drop" data-who="milo" data-say="adding providers">
+            <li><img src="assets/img/logos/claude.svg" alt="" width="22" height="22">Claude</li>
+            <li><img src="assets/img/logos/openai.svg" alt="" width="22" height="22">ChatGPT</li>
+            <li><img src="assets/img/logos/opencode.svg" alt="" width="22" height="22">OpenCode</li>
+            <li><img src="assets/img/logos/ollama.svg" alt="" width="22" height="22">Local models</li>
+          </ul>
+        </div>
+        <div class="duo-col">
+          <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="tide" data-say="labelling">Your apps</p>
+          <h3 class="h2-sm" data-b="h3" data-act="type" data-who="nova" data-say="writing the heading">Connect an app once. Every mate can use it.</h3>
+          <ul class="apps" data-b="app grid" data-act="paint" data-who="nova" data-say="laying out the apps">
+            <li><img src="assets/img/logos/gmail.svg" alt="" width="20" height="20" loading="lazy">Gmail</li>
+            <li><img src="assets/img/logos/googlecalendar.svg" alt="" width="20" height="20" loading="lazy">Calendar</li>
+            <li><img src="assets/img/logos/slack.svg" alt="" width="20" height="20" loading="lazy">Slack</li>
+            <li><img src="assets/img/logos/notion.svg" alt="" width="20" height="20" loading="lazy">Notion</li>
+            <li><img src="assets/img/logos/linear.svg" alt="" width="20" height="20" loading="lazy">Linear</li>
+            <li><img src="assets/img/logos/github.svg" alt="" width="20" height="20" loading="lazy">GitHub</li>
+            <li><img src="assets/img/logos/googledrive.svg" alt="" width="20" height="20" loading="lazy">Drive</li>
+            <li><img src="assets/img/logos/figma.svg" alt="" width="20" height="20" loading="lazy">Figma</li>
+            <li><img src="assets/img/logos/jira.svg" alt="" width="20" height="20" loading="lazy">Jira</li>
+            <li><img src="assets/img/logos/stripe.svg" alt="" width="20" height="20" loading="lazy">Stripe</li>
+            <li><img src="assets/img/logos/supabase.svg" alt="" width="20" height="20" loading="lazy">Supabase</li>
+            <li class="apps-more">+ Mac apps, MCP servers, and hundreds more</li>
+          </ul>
+        </div>
+      </div>
+    </section>
 
-    <section class="setup-showcase content-width" id="your-setup" aria-labelledby="setup-title">
-      <h2 id="setup-title">Your AI. Your voice.</h2>
-      <p class="setup-description">Choose the AI that answers and the voice you hear. Make your mate feel like yours.</p>
-      <div class="setup-grid">
-        <article>
-          <h3>Bring your own AI.</h3>
-          <p>Connect ChatGPT, Claude, or your own API in Brain. Your provider’s limits apply.</p>
-          <figure class="product-image">
-            <button class="product-expand" type="button" data-image-src="assets/img/product/brain-v2.png" aria-haspopup="dialog" aria-label="View the HeyMate Brain settings image at full size">
-              <img src="assets/img/product/brain-v2-640.webp" srcset="assets/img/product/brain-v2-640.webp 640w, assets/img/product/brain-v2-1280.webp 1280w" sizes="(max-width: 900px) 88vw, 48vw" alt="HeyMate’s Brain settings with ChatGPT, Claude, and Custom API subscription choices." width="1536" height="1024" loading="lazy" decoding="async">
-            </button>
-          </figure>
-        </article>
-        <article>
-          <h3>Find your mate’s voice.</h3>
-          <p>Choose a voice for local replies. On-device listening and speech stay on your Mac; AI answers use your chosen provider.</p>
-          <figure class="product-image">
-            <button class="product-expand" type="button" data-image-src="assets/img/product/voice-v1.png" aria-haspopup="dialog" aria-label="View the HeyMate Voice settings image at full size">
-              <img src="assets/img/product/voice-v1.webp" alt="HeyMate’s Voice settings with ten voice choices, including the selected Heart voice and the on-device voice readiness message." width="1536" height="1024" loading="lazy" decoding="async">
-            </button>
-          </figure>
-        </article>
-      </div>
-      <p class="image-disclosure">Settings images use screenshot-based artwork with cleaned backgrounds and example content.</p>
-    </section>
-    <section class="privacy-strip content-width" id="privacy" data-context="your mac, your call. you choose the ai and access. relevant screen context goes to that provider when needed."><div><h2>Helpful. With boundaries.</h2></div><div><p>You choose the AI and connected apps. Relevant screen context goes to that provider. Chat history stays on your Mac; computer control needs your consent.</p><a href="permissions.html" data-guide="here’s what each mac permission does. read it before you decide what access to grant.">Understand permissions ↗</a><a href="privacy.html" data-guide="here’s where screen context goes and what stays on your mac. the details matter.">Privacy details ↗</a></div></section>
-    <section class="possibilities content-width" id="guides" aria-labelledby="guides-title">
-      <div class="section-intro"><h2 id="guides-title">A few places<br>to start.</h2><p>Practical workflows, example prompts, and honest tool comparisons. Pick a task you already do. <a href="/blog/meet-heymate">New: meet HeyMate in 60 seconds <span aria-hidden="true">↗</span></a></p></div>
-      <div class="capability-list">
-        <article><h3>Learn a tool as you go.</h3><p>Ask for one step, try it yourself, then check what you learned.</p><a href="/blog/learn-mac-apps-with-ai">Learn a Mac app with AI guidance ↗</a></article>
-        <article><h3>Give your mate a job.</h3><p>Turn a research question into a sourced brief you can review.</p><a href="/blog/ai-weekly-research-brief">Build a weekly research brief ↗</a></article>
-        <article><h3>Choose the right workflow.</h3><p>See where HeyMate, Raycast, Alfred, Cowork, and Shortcuts fit.</p><a href="/blog#comparisons">Compare Mac AI and automation tools ↗</a></article>
-        <article><h3>Find your next small task.</h3><p>Design reviews, debugging, writing, meeting prep, and more.</p><a href="/blog">Browse all workflows and guides ↗</a></article>
+    <!-- Privacy -->
+    <section class="band" id="privacy" data-build="Privacy">
+      <div class="wrap">
+        <header class="section-head section-head-wide">
+          <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="peach" data-say="labelling">Privacy</p>
+          <h2 data-b="h2" data-act="type" data-who="peach" data-say="writing the heading">Helpful, with boundaries.</h2>
+        </header>
+        <div class="trio">
+          <div data-b="fact" data-act="drop" data-who="tide" data-say="writing the facts"><h3>Stays on your Mac</h3><p>Chat history, notes, and credentials live on your Mac.</p><a href="/privacy">Privacy details <span aria-hidden="true">↗</span></a></div>
+          <div data-b="fact" data-act="drop" data-who="milo" data-say="writing the facts"><h3>Goes to your AI</h3><p>Only the screen context a question needs, sent to the provider you chose.</p><a href="/permissions">How permissions work <span aria-hidden="true">↗</span></a></div>
+          <div data-b="fact" data-act="drop" data-who="nova" data-say="writing the facts"><h3>Open to read</h3><p>Every line is on GitHub. Read it, build it yourself, or send a fix.</p><a href="https://github.com/UmarSiddiqui/heymate" target="_blank" rel="noopener">Source code <span aria-hidden="true">↗</span></a></div>
+        </div>
       </div>
     </section>
-    <section class="updates-section content-width" id="changelog" aria-labelledby="updates-title">
-      <div class="updates-heading"><h2 id="updates-title">What’s new.</h2><p>The latest improvements to your little desktop crew.</p></div>
-      <!-- Latest three releases mirror changelog.html, newest first. -->
-      <ol class="home-releases">
+
+    <!-- Guides -->
+    <section class="band" id="guides" data-build="Guides" aria-labelledby="guides-title">
+      <div class="wrap">
+        <header class="section-head section-head-wide">
+          <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="peach" data-say="labelling">Guides</p>
+          <h2 id="guides-title" data-b="h2" data-act="type" data-who="peach" data-say="writing the heading">A few places to start.</h2>
+          <p data-b="p" data-act="type" data-who="tide" data-say="pointing to the guides">Practical workflows, example prompts, and honest tool comparisons. Pick a task you already do. <a href="/blog/meet-heymate">New: meet HeyMate in 60 seconds <span aria-hidden="true">↗</span></a></p>
+        </header>
+        <div class="guides">
+          <a class="guide" href="/blog/learn-mac-apps-with-ai" data-b="guide" data-act="drop" data-who="milo" data-say="linking a guide"><h3>Learn a tool as you go.</h3><p>Ask for one step, try it yourself, then check what you learned.</p><span>Learn a Mac app with AI guidance <span aria-hidden="true">↗</span></span></a>
+          <a class="guide" href="/blog/ai-weekly-research-brief" data-b="guide" data-act="drop" data-who="tide" data-say="linking a guide"><h3>Give your mate a job.</h3><p>Turn a research question into a sourced brief you can review.</p><span>Build a weekly research brief <span aria-hidden="true">↗</span></span></a>
+          <a class="guide" href="/blog#comparisons" data-b="guide" data-act="drop" data-who="nova" data-say="linking a guide"><h3>Choose the right workflow.</h3><p>See where HeyMate, Raycast, Alfred, Cowork, and Shortcuts fit.</p><span>Compare Mac AI and automation tools <span aria-hidden="true">↗</span></span></a>
+          <a class="guide" href="/blog" data-b="guide" data-act="drop" data-who="milo" data-say="linking the blog"><h3>Find your next small task.</h3><p>Design reviews, debugging, writing, meeting prep, and more.</p><span>Browse all workflows and guides <span aria-hidden="true">↗</span></span></a>
+        </div>
+      </div>
+    </section>
+
+    <!-- What's new -->
+    <section class="band" id="changelog" data-build="What’s new">
+      <div class="wrap split split-narrow">
+        <header class="section-head">
+          <p class="eyebrow" data-b="eyebrow" data-act="type" data-who="peach" data-say="labelling">What’s new</p>
+          <h2 data-b="h2" data-act="type" data-who="peach" data-say="writing the heading">Recently shipped.</h2>
+          <a class="text-link" href="/changelog" data-b="link" data-act="drop" data-who="tide" data-say="linking the changelog">Read the full changelog <span aria-hidden="true">↗</span></a>
+        </header>
+        <!-- Latest three releases mirror changelog.html, newest first. -->
+        <ol class="releases home-releases" data-b="list · releases" data-act="paint" data-who="milo" data-say="adding the releases">
           <li class="release" id="v1-0-99">
             <div class="release-meta"><span class="release-version">1.0.99</span><time class="release-date" datetime="2026-11-26">Nov 26, 2026</time></div>
             <ul>
@@ -278,19 +355,62 @@
             </ul>
           </li>
       </ol>
-      <a class="changelog-button" href="changelog.html">Read the full changelog <span aria-hidden="true">↗</span></a>
+      </div>
     </section>
-    <section class="home-finale content-width" id="download" data-context="download the mac app, connect your ai, and start with one small task. we can save world domination for later."><h2>Your next good idea<br>could use a mate.</h2><a class="download-button" data-download href="https://github.com/UmarSiddiqui/heymate/releases/latest/download/HeyMate.dmg" data-guide="this downloads the mac app. open the dmg, drag heymate into applications, then connect your ai. one small task first.">Get HeyMate for Mac <span aria-hidden="true">↓</span></a><p>Free &amp; open source. Connect your AI and start with one small task.</p><a class="install-alternative" href="how-to-use-heymate.html" data-guide="start here for installation, permissions, and connecting your ai. you don’t need to guess your way through setup.">Need a hand getting started? ↗</a></section>
-  </main>
-  <footer class="home-footer content-width" data-context="setup, updates, permissions, and the source code. all the useful fine print lives down here."><a class="brand" href="#main" data-guide="back to the top. i’ll spare you the scenic route."><img src="assets/img/icon/favicon-mischief-32.png?v=blue-1" alt="" width="22" height="22">HeyMate</a><nav aria-label="Footer"><a href="/ios-beta">iPhone beta</a><a href="/blog">Blog &amp; guides</a><a href="connect-claude-codex.html">Connect your AI</a><a href="screen-guidance.html">Screen guidance</a><a href="changelog.html" data-guide="what changed, what was fixed, and what’s in each release. actual updates, no drumroll.">Changelog</a><a href="privacy.html" data-guide="here’s where screen context goes and what stays on your mac. the details matter.">Privacy</a><a href="permissions.html" data-guide="here’s what each mac permission does. read it before you decide what access to grant.">Permissions</a><a href="https://github.com/UmarSiddiqui/heymate" data-guide="the full source is on github. have a look around; there’s no curtain to peek behind.">Source ↗</a></nav><p>© 2026 HeyMate</p></footer>
-  <div class="buddy-guide" id="buddy-guide" aria-hidden="true"><span class="buddy-glyph"><svg class="buddy-arrow" viewBox="0 0 100 100"><path d="M50 4L8 92L50 66L92 92Z"/></svg></span><span class="buddy-caption">hey, i’m heymate. a second pair of eyes, minus the chair. have a look around.</span></div>
-  <div class="desktop-mates" aria-label="Your desktop companions" data-context="four little faces, four very different temperaments. curious, calm, practical, or pleasantly hard to impress."><button type="button" data-select-mate="Milo" aria-label="Meet Milo" data-guide="milo. endlessly curious. asks one more question, follows the rabbit hole, comes back with receipts."><span class="portrait" data-portrait="milo"><img src="assets/img/mate/milo-head.webp" alt="" width="70" height="77"></span><span class="tiny-laptop" aria-hidden="true"></span></button><button type="button" data-select-mate="Tide" aria-label="Meet Tide" data-guide="tide. unhurried, dry-witted, hard to rattle. turns a tangled thought into one clear sentence."><span class="blob" data-blob="Tide" data-size="60"><img src="assets/img/faces/blobatar/tide.webp" alt="" width="60" height="60"></span><span class="tiny-laptop" aria-hidden="true"></span></button><button type="button" data-select-mate="Peach" aria-label="Meet Peach" data-guide="peach. warm, practical, quietly stubborn. remembers the little things and loves a finished checklist."><span class="blob" data-blob="Peach" data-size="60"><img src="assets/img/faces/blobatar/peach.webp" alt="" width="60" height="60"></span><span class="tiny-laptop" aria-hidden="true"></span></button><button type="button" data-select-mate="Nova" aria-label="Meet Nova" data-guide="nova. sharp-eyed, candid, a little skeptical. spots the detail everyone skimmed past and tells you straight."><span class="portrait" data-portrait="nova"><img src="assets/img/mate/nova-head.webp" alt="" width="70" height="77"></span><span class="tiny-laptop" aria-hidden="true"></span></button></div>
 
-  <script src="js/visual-answers.js?v=4"></script>
-  <script src="js/app-marquee.js?v=1"></script>
-  <script src="js/image-preview.js?v=1"></script>
-  <script src="js/config.js"></script>
-  <script src="js/experience.js?v=15"></script>
+    <!-- Finale -->
+    <section class="finale" id="download" data-build="Download">
+      <div class="wrap finale-inner">
+        <h2 data-b="h2" data-act="type" data-who="peach" data-say="writing the last line">Your Mac, with a crew.</h2>
+        <p data-b="p" data-act="type" data-who="tide" data-say="writing the close">Free and open source. Download, connect your AI, and ask about the first thing on your screen.</p>
+        <div class="cta-row cta-center" data-b="button" data-act="drop" data-who="milo" data-say="placing the button">
+          <a class="btn btn-light" data-download href="https://github.com/UmarSiddiqui/heymate/releases/latest/download/HeyMate.dmg">Download for Mac</a>
+          <a class="btn btn-ghost-dark" href="/how-to-use-heymate">Setup guide <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap footer-row">
+      <a class="brand" href="#main"><img src="assets/img/icon/favicon-mischief-32.png" alt="" width="20" height="20">HeyMate</a>
+      <nav aria-label="Footer">
+        <a href="/blog">Blog and guides</a>
+        <a href="/connect-claude-codex">Connect your AI</a>
+        <a href="/screen-guidance">Screen guidance</a>
+        <a href="/changelog">Changelog</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/permissions">Permissions</a>
+        <a href="https://github.com/UmarSiddiqui/heymate">Source <span aria-hidden="true">↗</span></a>
+      </nav>
+      <p>© 2026 HeyMate</p>
+    </div>
+  </footer>
+
+  <!-- The crew's desks. Their cursors leave from here and come back here. -->
+  <aside class="desk" aria-label="The mates who built this page">
+    <div class="seats" aria-hidden="true">
+      <span class="seat" data-seat="milo" style="--c:var(--milo)"><span class="seat-face"><span class="portrait" data-portrait="milo" style="--cast:30px"><img src="assets/img/mate/milo-head.webp" alt="" width="30" height="33"></span></span><span class="lid"></span><span class="base"></span></span>
+      <span class="seat" data-seat="tide" style="--c:var(--tide)"><span class="seat-face"><span class="blob" data-blob="Tide" data-size="30"><img src="assets/img/faces/blobatar/tide.webp" alt="" width="30" height="30"></span></span><span class="lid"></span><span class="base"></span></span>
+      <span class="seat" data-seat="peach" style="--c:var(--peach)"><span class="seat-face"><span class="blob" data-blob="Peach" data-size="30"><img src="assets/img/faces/blobatar/peach.webp" alt="" width="30" height="30"></span></span><span class="lid"></span><span class="base"></span></span>
+      <span class="seat" data-seat="nova" style="--c:var(--nova)"><span class="seat-face"><span class="portrait" data-portrait="nova" style="--cast:30px"><img src="assets/img/mate/nova-head.webp" alt="" width="30" height="33"></span></span><span class="lid"></span><span class="base"></span></span>
+    </div>
+    <div class="desk-copy">
+      <p class="desk-status" data-desk-status aria-live="polite">Milo, Tide, Peach and Nova built this page.</p>
+      <div class="desk-progress" aria-hidden="true"><i data-desk-bar></i></div>
+    </div>
+    <button type="button" class="desk-btn" data-play data-desk-btn><span class="play-dot" aria-hidden="true"></span><span data-desk-label>Watch them build</span></button>
+  </aside>
+
+  <!-- Their cursors while they build. -->
+  <div class="crew-layer" aria-hidden="true">
+    <div class="crew-cursor" data-cursor="milo" style="--c:var(--milo)"><svg viewBox="0 0 16 16"><path d="M8 .64 L1.28 14.72 L8 10.56 L14.72 14.72 Z"/></svg><span class="tag"><span class="tag-face"><span class="portrait" data-portrait="milo" style="--cast:18px"><img src="assets/img/mate/milo-head.webp" alt="" width="18" height="20"></span></span><b>Milo</b><i data-say></i></span></div>
+    <div class="crew-cursor" data-cursor="tide" style="--c:var(--tide)"><svg viewBox="0 0 16 16"><path d="M8 .64 L1.28 14.72 L8 10.56 L14.72 14.72 Z"/></svg><span class="tag"><span class="tag-face"><span class="blob" data-blob="Tide" data-size="18"><img src="assets/img/faces/blobatar/tide.webp" alt="" width="18" height="18"></span></span><b>Tide</b><i data-say></i></span></div>
+    <div class="crew-cursor" data-cursor="peach" style="--c:var(--peach)"><svg viewBox="0 0 16 16"><path d="M8 .64 L1.28 14.72 L8 10.56 L14.72 14.72 Z"/></svg><span class="tag"><span class="tag-face"><span class="blob" data-blob="Peach" data-size="18"><img src="assets/img/faces/blobatar/peach.webp" alt="" width="18" height="18"></span></span><b>Peach</b><i data-say></i></span></div>
+    <div class="crew-cursor" data-cursor="nova" style="--c:var(--nova)"><svg viewBox="0 0 16 16"><path d="M8 .64 L1.28 14.72 L8 10.56 L14.72 14.72 Z"/></svg><span class="tag"><span class="tag-face"><span class="portrait" data-portrait="nova" style="--cast:18px"><img src="assets/img/mate/nova-head.webp" alt="" width="18" height="20"></span></span><b>Nova</b><i data-say></i></span></div>
+  </div>
+
+  <script src="js/landing.js?v=1"></script>
   <script src="js/downloads.js?v=5"></script>
   <script type="module" src="js/cast.js?v=1"></script>
 </body>
