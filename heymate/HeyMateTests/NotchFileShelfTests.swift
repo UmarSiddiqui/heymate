@@ -105,6 +105,13 @@ struct NotchFileShelfTests {
 }
 
 struct FileDropMouthTests {
+    @MainActor @Test func mainThreadRunsAppKitCallbacksInPlace() {
+        var ran = false
+        let value = MainThread.run { ran = true; return 7 }
+        #expect(ran)
+        #expect(value == 7)
+    }
+
     @Test func panelOpensBesideThePointerAndStaysOnScreen() {
         let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
         let right = FileDropMouthController.frame(near: CGPoint(x: 400, y: 450), visible: screen)

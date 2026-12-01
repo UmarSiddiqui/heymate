@@ -67,7 +67,7 @@ enum ScreenCapture {
     private static func watchInput() {
         guard inputObservers.isEmpty else { return }
         inputMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .scrollWheel]) { event in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 switch event.type {
                 case .leftMouseDown:
                     let now = Date()
@@ -89,7 +89,7 @@ enum ScreenCapture {
             }
         }
         keyInputMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 if ScreenAnnotationAnchor.isPageScrollKey(event.keyCode, modifiers: event.modifierFlags) {
                     mostRecentInput = Date()
                     NotificationCenter.default.post(name: pageScrollKeyPressed, object: nil)
@@ -100,15 +100,15 @@ enum ScreenCapture {
         }
         inputObservers = [
             NotificationCenter.default.addObserver(forName: BrowserBridge.pageChanged, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { mostRecentContextChange = Date() }
+                MainThread.run { mostRecentContextChange = Date() }
             },
             NotificationCenter.default.addObserver(forName: BrowserBridge.pageScrolled, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated {
+                MainThread.run {
                     if BrowserBridge.isBridgeBrowserFrontmost { mostRecentInput = Date() }
                 }
             },
             NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { mostRecentContextChange = Date() }
+                MainThread.run { mostRecentContextChange = Date() }
             }
         ]
     }

@@ -61,7 +61,7 @@ final class ReminderPeekMonitor: ObservableObject {
             object: eventStore,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainThread.run { self?.refresh() }
         }
 
         refreshCancellable = Timer.publish(every: 60, tolerance: 30, on: .main, in: .common)

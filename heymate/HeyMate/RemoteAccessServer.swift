@@ -46,10 +46,10 @@ final class RemoteAccessServer {
         guard let nwPort = NWEndpoint.Port(rawValue: port) else { throw NWError.posix(.EINVAL) }
         let listener = try NWListener(using: parameters, on: nwPort)
         listener.newConnectionHandler = { [weak self] connection in
-            MainActor.assumeIsolated { self?.accept(connection) ?? connection.cancel() }
+            MainThread.run { self?.accept(connection) ?? connection.cancel() }
         }
         listener.stateUpdateHandler = { [weak self] state in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 guard let self else { return }
                 switch state {
                 case .ready:
@@ -111,7 +111,7 @@ final class RemoteAccessServer {
         let id = ObjectIdentifier(connection)
         connections[id] = connection
         connection.stateUpdateHandler = { [weak self] state in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 switch state {
                 case .failed, .cancelled:
                     self?.connections.removeValue(forKey: id)
@@ -130,7 +130,7 @@ final class RemoteAccessServer {
     private func receive(on connection: NWConnection, buffer: Data, peer: Peer) {
         let limit = RemoteAccessPolicy.maxHeaderBytes + RemoteAccessPolicy.maxBodyBytes + 4
         connection.receive(minimumIncompleteLength: 1, maximumLength: 4_096) { [weak self] content, _, isComplete, error in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 guard let self, self.connections[ObjectIdentifier(connection)] != nil else { return }
                 var data = buffer
                 if let content { data.append(content) }

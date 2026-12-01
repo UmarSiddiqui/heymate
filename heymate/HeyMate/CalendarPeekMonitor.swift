@@ -74,7 +74,7 @@ final class CalendarPeekMonitor: ObservableObject {
             object: eventStore,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainThread.run { self?.refresh() }
         }
 
         // 60 s tolerance lets the OS coalesce this with other wakeups; a

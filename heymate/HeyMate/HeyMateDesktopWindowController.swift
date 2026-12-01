@@ -346,7 +346,7 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated {
+            MainThread.run {
                 guard let window = self?.window as? AttachedDesktopPanel, window.isVisible else { return }
                 window.close()
             }

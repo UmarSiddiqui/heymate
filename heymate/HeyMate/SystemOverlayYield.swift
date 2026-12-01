@@ -65,7 +65,7 @@ final class SystemOverlayYield: SharedKeyboardTapListener {
 
     nonisolated func keyboardTapReceived(_ type: CGEventType, keyCode: UInt16, flags: CGEventFlags) {
         guard type == .keyDown, Self.isScreenshotShortcut(keyCode: keyCode, flags: flags) else { return }
-        MainActor.assumeIsolated { beginWatch() }
+        MainThread.run { beginWatch() }
     }
 
     nonisolated func keyboardTapResumed() {}

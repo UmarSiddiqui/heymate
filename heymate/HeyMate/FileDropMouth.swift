@@ -34,7 +34,7 @@ final class FileDragShakeMonitor {
             let type = event.type
             let time = event.timestamp
             let delta = type == .leftMouseDragged ? CGVector(dx: event.deltaX, dy: event.deltaY) : .zero
-            MainActor.assumeIsolated { self?.handle(type, delta: delta, at: time) }
+            MainThread.run { self?.handle(type, delta: delta, at: time) }
         }
     }
 
