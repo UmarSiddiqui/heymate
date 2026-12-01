@@ -162,4 +162,12 @@ struct MateAgentSubscriptionLoginTests {
         #expect(unknown.hasPrefix("Claude could not complete sign-in") && !unknown.contains("private-fixture-token"))
     }
     private enum TestFailure: Error { case timedOut }
+
+    @Test func recognisesOnlyClaudeAuthorizationCodes() {
+        #expect(MateAgentSubscriptionLoginController.claudeAuthorizationCode(" abcDEF123_-abcDEF123#state_12345 \n")
+                == "abcDEF123_-abcDEF123#state_12345")
+        #expect(MateAgentSubscriptionLoginController.claudeAuthorizationCode("hello world") == nil)
+        #expect(MateAgentSubscriptionLoginController.claudeAuthorizationCode("https://claude.ai/x#y") == nil)
+        #expect(MateAgentSubscriptionLoginController.claudeAuthorizationCode("shortcode#state12345") == nil)
+    }
 }
