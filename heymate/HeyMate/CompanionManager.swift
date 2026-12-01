@@ -1960,6 +1960,8 @@ final class CompanionManager: ObservableObject {
     /// Live chat shown in the notch Chat tab. Past sessions live in `savedChats`.
     @Published var currentChat: ChatSession = .empty()
     let notchFileShelf = NotchFileShelf()
+    /// Shake while dragging a file, or drop one on the notch: HeyMate eats it.
+    let fileDropMouth = FileDropMouthController()
     @Published private var activeDocumentSources: [UUID: (coverageID: UUID, next: ActiveDocumentContext.Continuation)] = [:]
 
     func canContinueActiveDocument(_ coverage: ActiveDocumentContext.Coverage, asTalk: Bool) -> Bool {
@@ -3470,6 +3472,7 @@ final class CompanionManager: ObservableObject {
             }
         }
         floatingAgentWindowController.start(manager: self)
+        fileDropMouth.start(manager: self)
         model3DWindowController.onAskAboutPart = { [weak self] title, part in
             self?.askAboutModelPart(part, inModel: title)
         }

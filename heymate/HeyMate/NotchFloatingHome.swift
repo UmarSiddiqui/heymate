@@ -184,9 +184,6 @@ struct NotchUnifiedHome: View {
         .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
         .animation(motion(.easeOut(duration: 0.2)), value: spread)
         .animation(motion(.easeOut(duration: 0.2)), value: section)
-        .onReceive(companionManager.notchFileShelf.$pending) { files in
-            if !files.isEmpty, !spread { section = .mates }
-        }
         .onChange(of: section) { _, current in
             if current != .today, spread { setSpread(false) }
         }

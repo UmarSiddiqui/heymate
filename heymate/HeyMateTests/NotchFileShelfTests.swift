@@ -103,3 +103,14 @@ struct NotchFileShelfTests {
         try run(root)
     }
 }
+
+struct FileDropMouthTests {
+    @Test func panelOpensBesideThePointerAndStaysOnScreen() {
+        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let right = FileDropMouthController.frame(near: CGPoint(x: 400, y: 450), visible: screen)
+        #expect(right.minX > 400)
+        let left = FileDropMouthController.frame(near: CGPoint(x: 1420, y: 20), visible: screen)
+        #expect(left.maxX < 1420)
+        #expect(screen.contains(left))
+    }
+}

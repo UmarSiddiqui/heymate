@@ -241,7 +241,6 @@ struct NotchExpandedView: View {
     var onClose: () -> Void
 
     private let permissionGuide: PermissionGuide
-    @ObservedObject private var fileShelf: NotchFileShelf
     @State private var selectedTab: NotchExpandedTab
     let showsTabs: Bool
     @State private var isShowingAboutPopover = false
@@ -264,7 +263,6 @@ struct NotchExpandedView: View {
         self.transitionModel = transitionModel
         self.onClose = onClose
         self.permissionGuide = permissionGuide
-        self.fileShelf = companionManager.notchFileShelf
         self.showsTabs = showsTabs
         _selectedTab = State(initialValue: initialTab)
     }
@@ -318,9 +316,7 @@ struct NotchExpandedView: View {
                     companionManager.shouldRevealAgentsTab = false
                 }
             }
-            .onChange(of: fileShelf.lastDrop) { _, _ in selectedTab = .home }
             .onAppear {
-                if !fileShelf.pending.isEmpty { selectedTab = .home }
                 if companionManager.shouldRevealAgentsTab {
                     selectedTab = .home
                     companionManager.shouldRevealAgentsTab = false
@@ -583,8 +579,6 @@ struct NotchTabSwitcher: View {
 // MARK: - Home Tab
 
 struct NotchHomeTab: View {
-    static let fileShelfID = "file-shelf"
-
     @ObservedObject var companionManager: CompanionManager
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
@@ -592,8 +586,6 @@ struct NotchHomeTab: View {
     @FocusState private var isComposerFocused: Bool
     @ObservedObject var permissionGuide: PermissionGuide
     var floats = false
-    var shelfIsVisible = true
-    @State private var showsFileShelf = false
 
     private var needsSetup: Bool {
         !companionManager.hasCompletedOnboarding
@@ -606,15 +598,7 @@ struct NotchHomeTab: View {
                     NotchMatesPeek(companionManager: companionManager)
                     Divider()
                     typedMessageInputRow
-                    DisclosureGroup("File shelf", isExpanded: $showsFileShelf) {
-                        NotchHomeFiles(companionManager: companionManager, isVisible: shelfIsVisible).padding(.top, 6)
-                    }
-                    .disclosureGroupStyle(.ds)
-                    .id(Self.fileShelfID)
                     activityRows
-                }
-                .onReceive(companionManager.notchFileShelf.$pending) { files in
-                    if !files.isEmpty { showsFileShelf = true }
                 }
             } else {
                 attachedBody
@@ -668,7 +652,6 @@ struct NotchHomeTab: View {
                 HStack(alignment: .top, spacing: DS.Spacing.lg) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: DS.Spacing.sm) {
-                            NotchHomeFiles(companionManager: companionManager)
                             typedMessageInputRow
                             NotchTodayProposals(companionManager: companionManager)
                             activityRows
