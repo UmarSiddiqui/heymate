@@ -11,6 +11,7 @@
 //
 
 import AppKit
+import ApplicationServices
 import Combine
 import EventKit
 import Foundation
@@ -160,8 +161,39 @@ extension CompanionManager: MateHeartbeatTicking {
         guard let mate = mates.first(where: { $0.id == mateID && !$0.archived }) else { return "This agent is archived." }
         if heartbeatStore.runningMateID != nil { return "Another check-in is running. Try again in a minute." }
         if isMateBusyForHeartbeat(mateID) { return "\(mate.name) is busy. Try again when it finishes." }
-        startHeartbeat(for: mate, now: Date(), manualCheck: true)
+        // Read now, while the person's app is still in front of the notch.
+        startHeartbeat(for: mate, now: Date(), manualCheck: true, onScreen: heartbeatScreenLines())
         return nil
+    }
+
+    /// The front app, its window title and, for a browser, the page address
+    /// without query or fragment. Nothing for HeyMate itself or excluded apps.
+    private func heartbeatScreenLines() -> [String]? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              let bundleID = app.bundleIdentifier,
+              MateHeartbeatContext.allowsSource(bundleID: bundleID, excluded: excludedAppBundleIds) else { return nil }
+        var lines = ["App: " + (app.localizedName ?? bundleID)]
+        let element = AXUIElementCreateApplication(app.processIdentifier)
+        var window: CFTypeRef?
+        if AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &window) == .success,
+           let window, CFGetTypeID(window) == AXUIElementGetTypeID() {
+            var title: CFTypeRef?
+            if AXUIElementCopyAttributeValue(window as! AXUIElement, kAXTitleAttribute as CFString, &title) == .success,
+               let text = title as? String, !text.trimmingCharacters(in: .whitespaces).isEmpty {
+                lines.append("Window: " + text)
+            }
+        }
+        if let url = AccessibilityBrowserPageURLProvider().currentFrontmostBrowserURL(),
+           var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           parts.scheme == "https" || parts.scheme == "http" {
+            parts.query = nil
+            parts.fragment = nil
+            parts.user = nil
+            parts.password = nil
+            if let page = parts.string { lines.append("Page: " + page) }
+        }
+        return lines
     }
 
     /// Never while that mate has a turn, job or approval in flight.
@@ -176,7 +208,7 @@ extension CompanionManager: MateHeartbeatTicking {
 
     // MARK: The turn
 
-    private func startHeartbeat(for mate: Mate, now: Date, manualCheck: Bool = false) {
+    private func startHeartbeat(for mate: Mate, now: Date, manualCheck: Bool = false, onScreen: [String]? = nil) {
         let mustPropose = MateHeartbeatContext.mustPropose(manualCheck: manualCheck,
                                                            previousRunAt: heartbeatStore.mate(mate.id).lastRunAt,
                                                            now: now, calendar: .current)
@@ -197,8 +229,10 @@ extension CompanionManager: MateHeartbeatTicking {
                 self.heartbeatStore.update(mate.id) { $0.lastStatus = "Check-in stopped" }
                 return
             }
-            var inputs = self.heartbeatInputs(for: sourceMate, now: now)
+            var inputs = self.heartbeatInputs(for: sourceMate, now: now, refresh: manualCheck)
             inputs.mustPropose = mustPropose
+            inputs.refreshRequested = manualCheck
+            inputs.onScreen = manualCheck ? onScreen : nil
             let readsCalendar = self.canReadHeartbeatApp("apple-calendar", bundleID: Self.calendarBundleID, for: sourceMate)
             // Mail is asked only while it is already open: a question would launch it.
             let readsMail = self.canReadHeartbeatApp("apple-mail", bundleID: Self.mailBundleID, for: sourceMate)
@@ -255,7 +289,8 @@ extension CompanionManager: MateHeartbeatTicking {
             }
             let status: String
             do {
-                let reply = try await self.runHeartbeatTurn(for: currentMate, context: MateHeartbeatContext.render(inputs))
+                let reply = try await self.runHeartbeatTurn(for: currentMate, context: MateHeartbeatContext.render(inputs),
+                    maxItems: manualCheck ? MateHeartbeatParser.refreshProposals : MateHeartbeatParser.scheduledProposals)
                 if let drafts = MateHeartbeatParser.parse(reply) {
                     let filed = self.fileProposals(drafts, for: mate, now: Date())
                     status = filed == 0 ? "Nothing worth proposing" : (filed == 1 ? "Proposed 1 thing" : "Proposed \(filed) things")
@@ -272,7 +307,7 @@ extension CompanionManager: MateHeartbeatTicking {
         }
     }
 
-    private func runHeartbeatTurn(for mate: Mate, context: String) async throws -> String {
+    private func runHeartbeatTurn(for mate: Mate, context: String, maxItems: Int) async throws -> String {
         let chatID = heartbeatStore.mate(mate.id).sessionChatID
         let client = Self.heartbeatClients[chatID] ?? MateAgentServeConversationClient(chatID: chatID)
         Self.heartbeatClients[chatID] = client
@@ -290,8 +325,9 @@ extension CompanionManager: MateHeartbeatTicking {
         client.seedMessages = []
         // Nothing in a heartbeat may ask the person anything; any request is declined.
         client.onTurnRequest = { _ in nil }
-        let system = MateHeartbeatPrompt.system(mateName: mate.name, job: mate.job, soul: mate.soul)
-        let prompt = MateHeartbeatPrompt.turn(context: context)
+        let system = MateHeartbeatPrompt.system(mateName: mate.name, job: mate.job, soul: mate.soul,
+                                                refresh: maxItems > MateHeartbeatParser.scheduledProposals)
+        let prompt = MateHeartbeatPrompt.turn(context: context, maxItems: maxItems)
         let turn = Task { @MainActor in
             try await client.analyzeImageStreaming(images: [], systemPrompt: system, conversationHistory: [],
                                                    userPrompt: prompt, onTextChunk: { _ in })
@@ -311,7 +347,11 @@ extension CompanionManager: MateHeartbeatTicking {
 
     // MARK: Context
 
-    private func heartbeatInputs(for mate: Mate, now: Date) -> MateHeartbeatContext.Inputs {
+    private func heartbeatInputs(for mate: Mate, now: Date, refresh: Bool = false) -> MateHeartbeatContext.Inputs {
+        // Refresh on the default mate reads every mate's asks from the last
+        // month: it hands work to the others, and the Today deck is all of theirs.
+        let widens = refresh && mate.id == mateDirectory.defaultMateID
+        let mateNames = widens ? Dictionary(mates.filter { !$0.archived }.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) : nil
         let entry = heartbeatStore.mate(mate.id)
         let memory = mate.folderPath.flatMap {
             try? String(contentsOf: URL(fileURLWithPath: $0).appendingPathComponent("AGENTS.md"), encoding: .utf8)
@@ -351,7 +391,10 @@ extension CompanionManager: MateHeartbeatTicking {
             recentAsks: MateHeartbeatContext.recentAsks(
                 in: rememberConversationsEnabled ? chatHistoryStore.loadAll() : [],
                 mateID: mate.id, defaultMateID: mateDirectory.defaultMateID,
-                excludingChats: Set(heartbeatStore.state.mates.values.map(\.sessionChatID)), now: now),
+                excludingChats: Set(heartbeatStore.state.mates.values.map(\.sessionChatID)),
+                automatedTexts: routines.map(\.task), allMates: mateNames,
+                window: widens ? 30 * 24 * 3600 : MateHeartbeatContext.askWindow, now: now,
+                limit: widens ? 20 : MateHeartbeatContext.askLimit),
             now: now
         )
     }
