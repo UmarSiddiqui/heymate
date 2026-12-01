@@ -236,6 +236,7 @@ struct ChatMarkdownText: View {
     /// While a reply reveals word by word, how many words show; nil shows
     /// everything.
     var visibleWordCount: Int? = nil
+    @Environment(\.dsInk) private var ink
 
     var body: some View {
         let blocks = ChatWordReveal.blocks(from: text)
@@ -247,34 +248,34 @@ struct ChatMarkdownText: View {
                 case .body(let body):
                     Text(revealed(ChatMarkdownParser.inlineAttributedString(from: body), budget: budget))
                         .font(DS.Fonts.reading)
-                        .foregroundColor(DS.Colors.textPrimary)
+                        .foregroundColor(ink.primary)
                         .fixedSize(horizontal: false, vertical: true)
                 case .heading(let title):
                     Text(revealed(ChatMarkdownParser.inlineAttributedString(from: title), budget: budget))
                         .font(DS.Fonts.reading.weight(.semibold))
-                        .foregroundColor(DS.Colors.textPrimary)
+                        .foregroundColor(ink.primary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
                         .accessibilityAddTraits(.isHeader)
                 case .listItem(let marker, let body):
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(marker)
-                            .foregroundColor(DS.Colors.textSecondary)
+                            .foregroundColor(ink.secondary)
                             .frame(minWidth: 14, alignment: .trailing)
                             .opacity(budget == 0 ? 0 : 1)
                         Text(revealed(ChatMarkdownParser.inlineAttributedString(from: body), budget: budget))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .font(DS.Fonts.reading)
-                    .foregroundColor(DS.Colors.textPrimary)
+                    .foregroundColor(ink.primary)
                 case .quote(let quote):
                     Text(revealed(ChatMarkdownParser.inlineAttributedString(from: quote), budget: budget))
                         .font(DS.Fonts.reading)
-                        .foregroundColor(DS.Colors.textSecondary)
+                        .foregroundColor(ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 12)
                         .overlay(alignment: .leading) {
-                            Rectangle().fill(DS.Colors.borderSubtle).frame(width: 2)
+                            Rectangle().fill(ink.rule).frame(width: 2)
                         }
                         .opacity(budget == 0 ? 0 : 1)
                 case .code(let code):

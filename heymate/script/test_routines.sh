@@ -18,8 +18,14 @@ let package = Package(name: "HeyMateRoutines", platforms: [.macOS(.v14)],
               .testTarget(name: "HeyMateTests", dependencies: ["HeyMate"])],
     swiftLanguageModes: [.v5])
 ''')
-for name in ['MateRoutine', 'MateRoutineScheduler', 'RoutinePhraseParser', 'SpokenFailure', 'MateHeartbeat']:
+for name in ['MateRoutine', 'MateRoutineScheduler', 'RoutinePhraseParser', 'SpokenFailure', 'MateHeartbeat', 'MateHeartbeatGoogleCalendar', 'MateHeartbeatGoogleTasks', 'MateHeartbeatGmail', 'MateRoutineStore', 'HeyMateDataDirectory']:
     shutil.copy2(root/f'HeyMate/{name}.swift', source/f'{name}.swift')
+shutil.copy2(root/'HeyMateTests/RoutineScheduleKindsTests.swift', tests/'RoutineScheduleKindsTests.swift')
+shutil.copy2(root/'HeyMateTests/MateHeartbeatGoogleCalendarTests.swift', tests/'MateHeartbeatGoogleCalendarTests.swift')
+shutil.copy2(root/'HeyMateTests/MateHeartbeatGoogleTasksTests.swift', tests/'MateHeartbeatGoogleTasksTests.swift')
+shutil.copy2(root/'HeyMateTests/MateHeartbeatGmailTests.swift', tests/'MateHeartbeatGmailTests.swift')
+wake_store = (root/'HeyMate/MateWakeStore.swift').read_text()
+(source/'LossyArray.swift').write_text(wake_store.split('@MainActor\nfinal class FileMateWakeStore', 1)[0])
 settings = (root/'HeyMate/MateAgentSettings.swift').read_text()
 quiet_hours = settings.split('// MARK: - Quiet hours', 1)[1].split('// MARK: - Notifications', 1)[0]
 (source/'MateQuietHours.swift').write_text('import Foundation\n' + quiet_hours)
@@ -37,6 +43,10 @@ d = s.index('struct MateRoutineRecoveryTests')
 s = (root/'HeyMateTests/MateRoutineTests.swift').read_text()
 a = s.index('@MainActor\nstruct MateRoutineUpdateTests')
 b = s.index('@MainActor\nprivate final class FakeRoutinePower')
+s = s[:a] + s[b:]
+# Chat history serialization uses the app's full chat model.
+a = s.index('    @Test func routineIdentitySurvivesChatMessageRoundTrip()')
+b = s.index('    @Test', a + 10)
 (tests/'MateRoutineTests.swift').write_text(s[:a] + s[b:])
 # Inbox, notifications and digest require the app host. The parser, persisted
 # proposal, context and scheduler run against their production sources here.

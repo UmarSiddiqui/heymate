@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 nonisolated enum TodayDeckPhase: Equatable {
@@ -62,119 +63,57 @@ nonisolated struct TodayPlanHover {
     }
 }
 
-nonisolated enum NotchHomeCard: String {
-    case mates, today, usage, combined
-
-    static let columns: [Self] = [.mates, .today, .usage]
-
-    static let minimumHeight: CGFloat = 116
+/// The notch home: content that drops out of the notch over the dimmed
+/// screen. It rests at a compact size and fills the screen when the Today
+/// deck spreads.
+nonisolated enum NotchHomeLayout {
     static let gap: CGFloat = 12
-    static let notchGap: CGFloat = 22
-    static let wingDrop: CGFloat = 26
-    private static let maximumWorkspaceWidth: CGFloat = 1020
-    static let standardCardWidth = (maximumWorkspaceWidth - 2 * gap) / CGFloat(columns.count)
+    static let restingSize = CGSize(width: 1040, height: 456)
+    static let usageWidth: CGFloat = 320
+    /// Spread fills the visible screen; the frame clamps it.
+    static let spreadSize = CGSize(width: 100_000, height: 100_000)
+    /// The spread deck's content stays readable on wide displays.
+    static let spreadContentWidth: CGFloat = 1320
+    /// Without a notch the home floats this far under the menu bar.
+    static let floatingDrop: CGFloat = 8
+    static let bottomRadius: CGFloat = 30
+    static let planWidth: CGFloat = 300
 
-    static func top(below notch: CGRect, in screen: CGRect) -> CGFloat {
-        min(notch.minY, screen.maxY) - notchGap
-    }
-
-    static func frames(below notch: CGRect, in screen: CGRect) -> [CGRect] {
-        let width = min(maximumWorkspaceWidth, screen.width - 2 * gap)
-        let top = Self.top(below: notch, in: screen)
-        let height = min(300, top - screen.minY - gap - wingDrop)
-        guard width >= 630, height >= minimumHeight else { return [] }
-        let cardWidth = (width - 2 * gap) / 3
-        let left = max(screen.minX + gap, min(notch.midX - width / 2, screen.maxX - gap - width))
-        return columns.indices.map { index in
-            let drop = columns[index] == .today ? 0 : wingDrop
-            return CGRect(x: left + CGFloat(index) * (cardWidth + gap), y: top - height - drop,
-                          width: cardWidth, height: height)
-        }
-    }
-
-    static func expandedDetailFrame(_ frame: CGRect, height: CGFloat, in screen: CGRect) -> CGRect {
-        let fittedHeight = min(height, frame.maxY - screen.minY - gap)
-        return CGRect(x: frame.minX, y: frame.maxY - fittedHeight, width: frame.width, height: fittedHeight)
-    }
-
-    static let todaySidecarMinimumWidth: CGFloat = 580
-    private static let minimumUsageWidthBesidePlan: CGFloat = 250
-
-    static func showingTodayPlan(in frames: [CGRect], screen: CGRect) -> [CGRect] {
-        guard frames.count == columns.count else { return frames }
-        var adjusted = frames
-        let today = frames[1]
-        let usage = frames[2]
-        let room = max(0, screen.maxX - gap - usage.maxX)
-        let availableUsageWidth = max(0, usage.width - minimumUsageWidthBesidePlan)
-        let requiredExtension = todaySidecarMinimumWidth - today.width
-        let extensionWidth = min(today.width + gap, max(room, requiredExtension))
-        if extensionWidth >= requiredExtension, extensionWidth <= room + availableUsageWidth {
-            adjusted[1].size.width += extensionWidth
-            adjusted[2].origin.x += extensionWidth
-            adjusted[2].size.width -= max(0, extensionWidth - room)
-            adjusted[1] = expandedDetailFrame(adjusted[1], height: 420, in: screen)
-        } else {
-            adjusted[1] = expandedDetailFrame(today, height: 550, in: screen)
-        }
-        return adjusted
-    }
-
-    static func launchFrame(for card: CGRect, from notch: CGRect) -> CGRect {
-        CGRect(x: notch.midX - card.width / 2, y: notch.minY - card.height,
-               width: card.width, height: card.height)
-    }
-
-    static func compactFrame(below notch: CGRect, in screen: CGRect) -> CGRect {
-        let width = min(390, max(1, screen.width - 2 * gap))
-        let top = Self.top(below: notch, in: screen)
-        let height = min(540, max(1, top - screen.minY - gap))
-        let left = max(screen.minX + gap, min(notch.midX - width / 2, screen.maxX - gap - width))
+    /// `docked` homes share their top edge with the screen so the black
+    /// reads as the notch itself growing.
+    static func frame(notch: CGRect, screen: CGRect, visible: CGRect, docked: Bool, spread: Bool) -> CGRect {
+        let size = spread ? spreadSize : restingSize
+        let top = docked ? screen.maxY : visible.maxY - floatingDrop
+        let width = max(1, min(size.width, visible.width - 2 * gap))
+        let height = max(1, min(size.height, top - visible.minY - gap))
+        let left = max(visible.minX + gap, min(notch.midX - width / 2, visible.maxX - gap - width))
         return CGRect(x: left, y: top - height, width: width, height: height)
+    }
+
+    /// Where the home starts and ends its open and close: notch-sized,
+    /// hanging from the same top edge.
+    static func launchFrame(for home: CGRect, from notch: CGRect) -> CGRect {
+        let width = min(home.width, max(notch.width, 1))
+        let height = min(home.height, max(notch.height, 1))
+        return CGRect(x: notch.midX - width / 2, y: home.maxY - height, width: width, height: height)
     }
 }
 
-// The notch joins only the center card. Side cards remain separate surfaces.
-nonisolated struct NotchHomeDock {
-    let anchor: CGRect
-    let card: CGRect
+/// The size the home's content lays out at. The window can be smaller
+/// while it opens or spreads; the content stays put and is revealed.
+@MainActor
+final class NotchHomeSizing: ObservableObject {
+    @Published var size: CGSize
 
-    func path(in screen: CGRect) -> Path {
-        let startX = anchor.midX - screen.minX
-        let endHalf = min(card.width * 0.24, 64)
-        let endInset = min(card.width / 2, endHalf + 16)
-        let endX = min(max(anchor.midX, card.minX + endInset), card.maxX - endInset) - screen.minX
-        let startY = screen.maxY - anchor.minY - 7
-        let endY = screen.maxY - card.maxY + 1
-        let middleY = (startY + endY) / 2
-        let startHalf = min(anchor.width * 0.46, 92)
-        return Path { path in
-            path.move(to: CGPoint(x: startX - startHalf, y: startY))
-            path.addCurve(to: CGPoint(x: endX - endHalf, y: endY),
-                          control1: CGPoint(x: startX - startHalf * 0.66, y: middleY),
-                          control2: CGPoint(x: endX - endHalf * 0.60, y: middleY))
-            path.addLine(to: CGPoint(x: endX + endHalf, y: endY))
-            path.addCurve(to: CGPoint(x: startX + startHalf, y: startY),
-                          control1: CGPoint(x: endX + endHalf * 0.60, y: middleY),
-                          control2: CGPoint(x: startX + startHalf * 0.66, y: middleY))
-            path.closeSubpath()
-        }
-    }
+    init(size: CGSize) { self.size = size }
 }
 
 struct NotchFocusBackdrop: View {
-    let screen: CGRect
-    let dock: NotchHomeDock?
-
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [.black.opacity(0.67), .black.opacity(0.55)],
-                           startPoint: .top, endPoint: .bottom)
-            if let dock {
-                dock.path(in: screen).fill(.black)
-            }
-        }
-        .accessibilityHidden(true)
+        // A see-through dim: the screen stays visible, the home still reads.
+        LinearGradient(colors: [.black.opacity(0.64), .black.opacity(0.5)],
+                       startPoint: .top, endPoint: .bottom)
+            .accessibilityHidden(true)
     }
 }
 
@@ -190,123 +129,328 @@ struct NotchHomeFiles: View {
     }
 }
 
-struct NotchFloatingHomeCard: View {
-    let card: NotchHomeCard
+
+/// The notch home: one black surface hanging from the notch. Corner pills
+/// sit beside the hardware notch, a greeting leads, and Today's suggestions
+/// are the one hero card. Mates, usage, chat and settings stay a click away.
+struct NotchUnifiedHome: View {
+    enum Section: Hashable { case today, mates }
+
     @ObservedObject var companionManager: CompanionManager
-    var plansBesideGallery = false
-    @AppStorage(NotchUsageStore.reduceMotionKey) private var reducesNotchMotion = false
-    @State private var compactCard: NotchHomeCard = .today
+    @ObservedObject var sizing: NotchHomeSizing
+    /// Height of the strip the hardware notch covers. Zero when floating.
+    let topInset: CGFloat
+    /// Width the corner pills keep clear around the hardware notch.
+    let notchWidth: CGFloat
     var onClose: () -> Void = {}
-    var onUsageDetailChanged: (Bool) -> Void = { _ in }
-    var onTodayDetailChanged: (Bool) -> Void = { _ in }
+    var onSpreadChanged: (Bool) -> Void = { _ in }
+    var startsSpread = false
+    @ObservedObject var inbox: MateInboxStore = .shared
+
+    @AppStorage(NotchUsageStore.reduceMotionKey) private var reducesNotchMotion = false
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @State private var section: Section = .today
+    @State private var spread = false
+    @State private var showsAbout = false
+
+    private var docked: Bool { topInset > 0 }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-        Group {
-            switch card {
-            case .usage: usage
-            case .today: today
-            case .mates: mates()
-            case .combined: compactWorkspace
+        VStack(spacing: 0) {
+            topBand
+            if !spread {
+                greeting
+                    .padding(.top, docked ? 2 : 8)
+                    .transition(.opacity)
             }
-        }
-        .background {
-            if card != .today {
-                shape.fill(DS.Colors.surface1)
-                shape.fill(.linearGradient(colors: [companionManager.themeColor.opacity(0.16), .clear],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-        }
-        .overlay { if card != .today { shape.strokeBorder(DS.Colors.borderSubtle) } }
-        .clipShape(shape)
-        .environment(\.companionMotionSuppressed, reducesNotchMotion)
-        .accessibilityIdentifier("notch-floating-\(card.rawValue)")
-    }
-
-    private var today: some View {
-        NotchTodayProposals(companionManager: companionManager, floating: true, standaloneCard: true,
-                            plansBesideGallery: plansBesideGallery,
-                            onDetailChanged: onTodayDetailChanged)
-    }
-
-    private func mates(isVisible: Bool = true) -> some View {
-        let shelf = companionManager.notchFileShelf
-        return ScrollViewReader { scroll in
-            ScrollView {
-                NotchHomeTab(companionManager: companionManager, permissionGuide: .shared, floats: true, shelfIsVisible: isVisible)
-                    .padding(14)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .onReceive(shelf.$pending) { files in
-                if isVisible, !files.isEmpty { scroll.scrollTo(NotchHomeTab.fileShelfID, anchor: .top) }
-            }
-            .onChange(of: isVisible) { _, shown in
-                if shown, !shelf.pending.isEmpty { scroll.scrollTo(NotchHomeTab.fileShelfID, anchor: .top) }
-            }
-        }
-    }
-
-    private var compactWorkspace: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Picker(SetupLocalization.text("Workspace cards"), selection: $compactCard) {
-                    Text(SetupLocalization.text("Today")).tag(NotchHomeCard.today)
-                    Text(SetupLocalization.text("Mates")).tag(NotchHomeCard.mates)
-                    Text(SetupLocalization.text("AI usage")).tag(NotchHomeCard.usage)
+            HStack(alignment: .top, spacing: 0) {
+                sectionContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !spread {
+                    usageCard.transition(.opacity)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .accessibilityIdentifier("notch-card-picker")
-                closeButton
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-
-            ZStack(alignment: .top) {
-                compactPane(.today) { today }
-                compactPane(.mates) { mates(isVisible: compactCard == .mates) }
-                compactPane(.usage) { usageDetails(isVisible: compactCard == .usage) }
+            if !spread {
+                bottomBand.transition(.opacity)
             }
         }
+        .frame(width: sizing.size.width, height: sizing.size.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // No panel of its own: the focus backdrop already dims the screen,
+        // so the cards and pills float over it.
+        .shadow(color: .black.opacity(0.35), radius: 10, y: 2)
+        .environment(\.companionMotionSuppressed, reducesNotchMotion)
+        .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
+        .animation(motion(.easeOut(duration: 0.2)), value: spread)
+        .animation(motion(.easeOut(duration: 0.2)), value: section)
         .onReceive(companionManager.notchFileShelf.$pending) { files in
-            if !files.isEmpty { compactCard = .mates }
+            if !files.isEmpty, !spread { section = .mates }
         }
+        .onChange(of: section) { _, current in
+            if current != .today, spread { setSpread(false) }
+        }
+        .accessibilityIdentifier("notch-home")
     }
 
-    private func compactPane<Content: View>(_ pane: NotchHomeCard, @ViewBuilder content: () -> Content) -> some View {
-        let selected = compactCard == pane
-        return content()
-            .opacity(selected ? 1 : 0)
-            .disabled(!selected)
-            .allowsHitTesting(selected)
-            .accessibilityHidden(!selected)
+    // MARK: Corner pills
+
+    private var topBand: some View {
+        HStack(spacing: 8) {
+            if spread {
+                Spacer()
+            } else {
+                sectionSwitch
+                Spacer(minLength: notchWidth + 24)
+                iconPill("gearshape", label: "Settings") {
+                    companionManager.openDesktopWindow(section: .settings)
+                }
+                .keyboardShortcut("3", modifiers: .command)
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(height: max(topInset, 44))
     }
 
-    private func usageDetails(isVisible: Bool = true) -> some View {
-        NotchUsageView(companionManager: companionManager, floating: true, isVisible: isVisible,
-                       onDetailChanged: onUsageDetailChanged)
+    private var sectionSwitch: some View {
+        HStack(spacing: 2) {
+            sectionButton(.today, icon: "rectangle.stack", label: "Today")
+            sectionButton(.mates, icon: "bubble.left.and.bubble.right", label: "Mates")
+        }
+        .padding(3)
+        .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
+        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.06)))
     }
 
-    private var closeButton: some View {
-        Button(action: onClose) {
-            Image(systemName: "xmark").font(DS.Glyph.small).dsIconHitArea(24)
+    private func sectionButton(_ target: Section, icon: String, label: String) -> some View {
+        let selected = section == target
+        return Button {
+            section = target
+        } label: {
+            Image(systemName: icon)
+                .font(DS.Glyph.small)
+                .foregroundStyle(selected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
+                .frame(width: 34, height: 24)
+                .background(Capsule(style: .continuous).fill(selected ? DS.Colors.surface3 : .clear))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(SetupLocalization.text("Close floating cards"))
-        .keyboardShortcut(.cancelAction)
+        .pointerCursor()
+        .help(SetupLocalization.text(label))
+        .accessibilityLabel(SetupLocalization.text(label))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("notch-home-section-\(label.lowercased())")
     }
 
-    private var usage: some View {
-        VStack(spacing: 0) {
-            HStack {
-                DSSectionLabel(title: SetupLocalization.text("AI usage"))
-                Spacer()
-                closeButton
+    /// Usage stays in view beside Today instead of behind a button.
+    private var usageCard: some View {
+        NotchUsageView(companionManager: companionManager, floating: true)
+            .frame(width: NotchHomeLayout.usageWidth)
+            .frame(maxHeight: .infinity)
+            .background {
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(DS.Colors.surface1.opacity(0.94))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.08))
+                    }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            usageDetails()
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.trailing, 40)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+            .accessibilityIdentifier("notch-home-usage")
+    }
+
+    private func iconPill(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(DS.Glyph.small)
+                .foregroundStyle(DS.Colors.textPrimary.opacity(0.85))
+                .frame(width: 32, height: 30)
+                .background(Circle().fill(DS.Colors.surface1))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.06)))
+                .contentShape(Circle())
         }
-        .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .help(SetupLocalization.text(label))
+        .accessibilityLabel(SetupLocalization.text(label))
+    }
+
+    // MARK: Greeting
+
+    private var greeting: some View {
+        VStack(spacing: 4) {
+            Text(Self.greetingLine(name: Self.firstName, date: .now))
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .foregroundStyle(DS.Colors.textPrimary)
+            Text(subtitle)
+                .font(DS.Fonts.bodyLarge.weight(.medium))
+                .foregroundStyle(DS.Colors.textSecondary)
+                .monospacedDigit()
+        }
+        .multilineTextAlignment(.center)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var subtitle: String {
+        switch section {
+        case .mates:
+            let count = companionManager.mates.filter { !$0.archived }.count
+            return count == 1 ? SetupLocalization.text("1 mate on your team")
+                : SetupLocalization.format("%lld mates on your team", count)
+        case .today:
+            let active = Set(companionManager.mates.filter { !$0.archived }.map(\.id))
+            let count = MateInboxItem.todayProposals(in: inbox.items, for: active, now: .now).count
+            switch count {
+            case 0: return SetupLocalization.text("Nothing waiting on you")
+            case 1: return SetupLocalization.text("1 idea for today")
+            default: return SetupLocalization.format("%lld ideas for today", count)
+            }
+        }
+    }
+
+    nonisolated static var firstName: String? {
+        NSFullUserName().split(separator: " ").first.map(String.init)
+    }
+
+    nonisolated static func greetingLine(name: String?, date: Date, calendar: Calendar = .current) -> String {
+        let hour = calendar.component(.hour, from: date)
+        let part = switch hour {
+        case 5..<12: "Morning"
+        case 12..<17: "Afternoon"
+        default: "Evening"
+        }
+        guard let name, !name.isEmpty else { return SetupLocalization.text(part + ".") }
+        return SetupLocalization.format(part + ", %@.", name)
+    }
+
+    // MARK: Sections
+
+    @ViewBuilder
+    private var sectionContent: some View {
+        switch section {
+        case .today:
+            NotchTodayProposals(companionManager: companionManager, floating: true, standaloneCard: true,
+                                onSpreadChanged: setSpread, onCloseHome: onClose,
+                                startsSpread: startsSpread, inbox: inbox)
+                .padding(.leading, spread ? 18 : 40)
+                .padding(.trailing, spread ? 18 : 16)
+                .padding(.top, spread ? 0 : 14)
+                .padding(.bottom, spread ? 18 : 10)
+                .frame(maxWidth: spread ? NotchHomeLayout.spreadContentWidth : .infinity)
+        case .mates:
+            ScrollView {
+                NotchHomeTab(companionManager: companionManager, permissionGuide: .shared, floats: true)
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(DS.Colors.surface1.opacity(0.7)))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
+            .padding(.horizontal, 40)
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+        }
+    }
+
+    private func setSpread(_ value: Bool) {
+        guard spread != value else { return }
+        spread = value
+        onSpreadChanged(value)
+    }
+
+    // MARK: Bottom pills
+
+    private var bottomBand: some View {
+        HStack(spacing: 8) {
+            Button {
+                companionManager.openDesktopWindow(section: .chat)
+            } label: {
+                Label(SetupLocalization.text("Chat"), systemImage: "bubble.left.and.bubble.right")
+            }
+            .buttonStyle(NotchHomePillStyle())
+            .keyboardShortcut("1", modifiers: .command)
+            Button {
+                showsAbout.toggle()
+            } label: {
+                Image(systemName: "ellipsis")
+                    .accessibilityLabel(SetupLocalization.text("About & help"))
+            }
+            .buttonStyle(NotchHomePillStyle(round: true))
+            .help(SetupLocalization.text("About & help"))
+            .disclosureSound(showsAbout, .popover)
+            .popover(isPresented: $showsAbout, arrowEdge: .bottom) {
+                NotchAboutContent(onQuit: { showsAbout = false })
+                    .onAppear { companionManager.setNotchAboutPopoverPresented(true) }
+                    .onDisappear { companionManager.setNotchAboutPopoverPresented(false) }
+            }
+            Spacer()
+            Text(SetupLocalization.format("%@ to talk", companionManager.talkShortcutOption.keyCapsuleLabels
+                .map { KeyCapSymbols.symbol(for: $0) }.joined()))
+                .font(DS.Fonts.caption.weight(.medium))
+                .foregroundStyle(DS.Colors.textTertiary)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 18)
+        .padding(.bottom, 16)
+    }
+
+    private func motion(_ animation: Animation) -> Animation? {
+        reducesMotion || reducesNotchMotion ? nil : animation
+    }
+}
+
+/// The capsule pills along the home's bottom edge.
+struct NotchHomePillStyle: ButtonStyle {
+    var round = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        NotchHomePill(configuration: configuration, round: round)
+    }
+
+    private struct NotchHomePill: View {
+        let configuration: ButtonStyle.Configuration
+        let round: Bool
+        @State private var hovered = false
+
+        var body: some View {
+            configuration.label
+                .font(DS.Fonts.control.weight(.medium))
+                .foregroundStyle(DS.Colors.textPrimary.opacity(0.9))
+                .padding(.horizontal, round ? 0 : 14)
+                .frame(minWidth: round ? 32 : nil, minHeight: 32)
+                .background(Capsule(style: .continuous)
+                    .fill(hovered || configuration.isPressed ? DS.Colors.surface3 : DS.Colors.surface1))
+                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.06)))
+                .contentShape(Capsule())
+                .onHover { hovered = $0 }
+                .pointerCursor()
+        }
+    }
+}
+
+/// A faint dot grid, the home's only texture.
+struct NotchDotGrid: View {
+    let color: Color
+    var spacing: CGFloat = 16
+    var radius: CGFloat = 0.9
+
+    var body: some View {
+        Canvas { context, size in
+            var dots = Path()
+            var y = spacing / 2
+            while y < size.height {
+                var x = spacing / 2
+                while x < size.width {
+                    dots.addEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+                    x += spacing
+                }
+                y += spacing
+            }
+            context.fill(dots, with: .color(color))
+        }
+        .allowsHitTesting(false)
     }
 }

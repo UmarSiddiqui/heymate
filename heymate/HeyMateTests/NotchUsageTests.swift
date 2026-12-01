@@ -120,43 +120,48 @@ struct NotchUsageTests {
                                                now: now.addingTimeInterval(301)) == nil)
     }
 
-    @Test func floatingHomeCardsFitWithoutCoveringTheNotchOrWindowGaps() {
-        let screen = CGRect(x: -1440, y: 40, width: 1440, height: 860)
-        let notch = CGRect(x: -1350, y: 715, width: 520, height: 200)
-        let cards = NotchHomeCard.frames(below: notch, in: screen)
-        #expect(cards.count == 3)
-        #expect(cards.allSatisfy { screen.contains($0) && !$0.intersects(notch) })
-        #expect(cards[1].maxY == NotchHomeCard.top(below: notch, in: screen))
-        #expect(cards[0].maxY == cards[1].maxY - NotchHomeCard.wingDrop)
-        #expect(cards[2].maxY == cards[0].maxY)
-        for card in cards {
-            let launch = NotchHomeCard.launchFrame(for: card, from: notch)
-            #expect(launch.midX == notch.midX)
-            #expect(launch.maxY == notch.minY)
-            #expect(launch.size == card.size)
-        }
-        #expect(zip(cards, cards.dropFirst()).allSatisfy { $0.maxX < $1.minX })
-        #expect(NotchHomeCard.frames(below: notch, in: CGRect(x: 0, y: 0, width: 600, height: 800)).isEmpty)
-        #expect(NotchHomeCard.frames(below: CGRect(x: -1300, y: 120, width: 520, height: 800), in: screen).isEmpty)
-        let narrowScreen = CGRect(x: 20, y: 40, width: 570, height: 500)
-        let narrowNotch = CGRect(x: 240, y: 510, width: 130, height: 30)
-        let compact = NotchHomeCard.compactFrame(below: narrowNotch, in: narrowScreen)
-        #expect(narrowScreen.contains(compact))
-        #expect(!narrowNotch.intersects(compact))
-        #expect(compact.midX == narrowNotch.midX)
-        #expect(compact.maxY == narrowNotch.minY - NotchHomeCard.notchGap)
+    @Test func homeHangsFromTheNotchAndStaysOnScreen() {
+        let screen = CGRect(x: -1512, y: 0, width: 1512, height: 982)
+        let visible = CGRect(x: -1512, y: 0, width: 1512, height: 944)
+        let notch = CGRect(x: -856, y: 944, width: 200, height: 38)
+        let resting = NotchHomeLayout.frame(notch: notch, screen: screen, visible: visible, docked: true, spread: false)
+        #expect(resting.maxY == screen.maxY)
+        #expect(resting.midX == notch.midX)
+        #expect(resting.size == NotchHomeLayout.restingSize)
+        let spread = NotchHomeLayout.frame(notch: notch, screen: screen, visible: visible, docked: true, spread: true)
+        #expect(spread.maxY == screen.maxY)
+        #expect(spread.width > resting.width)
+        #expect(spread.height > resting.height)
+        #expect(spread.minX >= visible.minX + NotchHomeLayout.gap)
+        #expect(spread.maxX <= visible.maxX - NotchHomeLayout.gap)
+        let launch = NotchHomeLayout.launchFrame(for: resting, from: notch)
+        #expect(launch.midX == notch.midX)
+        #expect(launch.maxY == resting.maxY)
+        #expect(launch.size == notch.size)
     }
 
-    @Test func todayDetailGrowsDownwardAndKeepsTheNotchDock() {
-        let visible = CGRect(x: -900, y: 32, width: 900, height: 540)
-        let notch = CGRect(x: -510, y: 572, width: 120, height: 32)
-        let today = NotchHomeCard.frames(below: notch, in: visible)[1]
-        let expanded = NotchHomeCard.expandedDetailFrame(today, height: 550, in: visible)
-        #expect(expanded.maxY == today.maxY)
-        #expect(expanded.minX == today.minX)
-        #expect(expanded.width == today.width)
-        #expect(expanded.height > today.height)
-        #expect(expanded.minY == visible.minY + NotchHomeCard.gap)
+    @Test func homeFloatsBelowTheMenuBarAndShrinksOnSmallScreens() {
+        let screen = CGRect(x: 20, y: 40, width: 570, height: 500)
+        let visible = CGRect(x: 20, y: 40, width: 570, height: 470)
+        let notch = CGRect(x: 240, y: 510, width: 130, height: 30)
+        let home = NotchHomeLayout.frame(notch: notch, screen: screen, visible: visible, docked: false, spread: true)
+        #expect(home.maxY == visible.maxY - NotchHomeLayout.floatingDrop)
+        #expect(visible.contains(home))
+        #expect(home.minX == visible.minX + NotchHomeLayout.gap)
+        #expect(home.width == visible.width - 2 * NotchHomeLayout.gap)
+        #expect(home.minY == visible.minY + NotchHomeLayout.gap)
+    }
+
+    @Test func homeGreetingFollowsTheTimeOfDay() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        func at(_ hour: Int) -> Date {
+            calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: hour))!
+        }
+        #expect(NotchUnifiedHome.greetingLine(name: "Sam", date: at(8), calendar: calendar) == "Morning, Sam.")
+        #expect(NotchUnifiedHome.greetingLine(name: "Sam", date: at(14), calendar: calendar) == "Afternoon, Sam.")
+        #expect(NotchUnifiedHome.greetingLine(name: "Sam", date: at(22), calendar: calendar) == "Evening, Sam.")
+        #expect(NotchUnifiedHome.greetingLine(name: nil, date: at(2), calendar: calendar) == "Evening.")
     }
 
     @Test func todayDeckSettlesInBothDirectionsAndUsesTheLiveGalleryCount() {
@@ -217,81 +222,6 @@ struct NotchUsageTests {
         #expect(!hover.keepsPlanOpen(first, keyboardPlanID: nil))
         #expect(!hover.keepsPlanOpen(first, keyboardPlanID: second))
         #expect(hover.keepsPlanOpen(second, keyboardPlanID: nil))
-    }
-
-    @Test func todayPlanSlidesBesideTheCardWhenThereIsRoom() {
-        let centered = CGRect(x: -814, y: 868, width: 188, height: 32)
-        let wide = CGRect(x: -1640, y: 40, width: 1840, height: 860)
-        let initial = NotchHomeCard.frames(below: centered, in: wide)
-        let expanded = NotchHomeCard.showingTodayPlan(in: initial, screen: wide)
-        #expect(expanded[0] == initial[0])
-        #expect(expanded[1].minX == initial[1].minX)
-        #expect(expanded[1].maxY == initial[1].maxY)
-        #expect(initial[1].width == NotchHomeCard.standardCardWidth)
-        #expect(expanded[1].width - NotchHomeCard.standardCardWidth >= 240)
-        #expect(expanded[1].width >= NotchHomeCard.todaySidecarMinimumWidth)
-        #expect(expanded[1].maxX + NotchHomeCard.gap == expanded[2].minX)
-        #expect(wide.contains(expanded[2]))
-
-        let medium = CGRect(x: -1440, y: 40, width: 1440, height: 860)
-        let mediumFrames = NotchHomeCard.frames(below: centered, in: medium)
-        let withPlan = NotchHomeCard.showingTodayPlan(in: mediumFrames, screen: medium)
-        #expect(withPlan[0] == mediumFrames[0])
-        #expect(withPlan[1].minX == mediumFrames[1].minX)
-        #expect(withPlan[1].maxY == mediumFrames[1].maxY)
-        #expect(withPlan[1].width >= NotchHomeCard.todaySidecarMinimumWidth)
-        #expect(withPlan[2].width < mediumFrames[2].width)
-        #expect(withPlan[2].width >= 250)
-        #expect(withPlan[1].maxX + NotchHomeCard.gap == withPlan[2].minX)
-        #expect(medium.contains(withPlan[2]))
-
-        let small = CGRect(x: -1360, y: 40, width: 1280, height: 860)
-        let narrow = NotchHomeCard.frames(below: centered, in: small)
-        let fallback = NotchHomeCard.showingTodayPlan(in: narrow, screen: small)
-        #expect(fallback[1].width == narrow[1].width)
-        #expect(fallback[1].height > narrow[1].height)
-        #expect(fallback[2] == narrow[2])
-    }
-
-    @MainActor @Test func focusBackdropDimsEveryEdgeAndDrawsTheNotchDock() throws {
-        let screen = CGRect(x: -500, y: 20, width: 320, height: 180)
-        let anchor = CGRect(x: -396, y: 170, width: 112, height: 30)
-        let renderer = ImageRenderer(content: NotchFocusBackdrop(
-            screen: screen,
-            dock: NotchHomeDock(anchor: anchor, card: NotchHomeCard.compactFrame(below: anchor, in: screen))
-        ).frame(width: screen.width, height: screen.height))
-        let image = try #require(renderer.cgImage)
-
-        func alpha(x: Int, y: Int) throws -> UInt8 {
-            let pixel = try #require(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
-            var bytes = [UInt8](repeating: 0, count: 4)
-            try bytes.withUnsafeMutableBytes { buffer in
-                let context = try #require(CGContext(
-                    data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-                ))
-                context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            }
-            return bytes[3]
-        }
-
-        for (x, y) in [(1, 1), (318, 1), (1, 178), (318, 178)] {
-            #expect((130...178).contains(try alpha(x: x, y: y)))
-        }
-        #expect(try alpha(x: 160, y: 43) == 255)
-    }
-    @Test func notchDockJoinsTheHousingToTheCenterCardWithSafeInsets() {
-        let screen = CGRect(x: -1440, y: 40, width: 1440, height: 860)
-        let notch = CGRect(x: -1310, y: 868, width: 188, height: 32)
-        let cards = NotchHomeCard.frames(below: notch, in: screen)
-        let center = cards[1]
-        let path = NotchHomeDock(anchor: notch, card: center).path(in: screen)
-        let housingX = notch.midX - screen.minX
-        let housingBottom = screen.maxY - notch.minY
-        let cardTop = screen.maxY - center.maxY
-        #expect(path.contains(CGPoint(x: housingX, y: housingBottom - 3)))
-        #expect(path.contains(CGPoint(x: center.minX - screen.minX + 100, y: cardTop)))
-        #expect(!path.contains(CGPoint(x: cards[0].midX - screen.minX, y: cardTop)))
     }
 
     @Test func missingFieldsDoNotTurnIntoZeroUsage() {

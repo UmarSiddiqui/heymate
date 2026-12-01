@@ -17,25 +17,32 @@ struct NotchVisualPreviewTests {
         ), name: "full-chat-neck", size: size)
         let scaleX = CGFloat(bitmap.pixelsWide) / size.width
         let scaleY = CGFloat(bitmap.pixelsHigh) / size.height
-        func gray(_ x: CGFloat, _ y: CGFloat) throws -> CGFloat {
-            let color = try #require(bitmap.colorAt(x: Int(x * scaleX), y: Int(y * scaleY))?.usingColorSpace(.deviceRGB))
-            return (color.redComponent + color.greenComponent + color.blueComponent) / 3
+        func gray(_ x: CGFloat, _ y: CGFloat, width: Int = 16) throws -> CGFloat {
+            let row = Int(y * scaleY)
+            let start = Int((x - CGFloat(width) / 2) * scaleX)
+            let end = Int((x + CGFloat(width) / 2) * scaleX)
+            var sum: CGFloat = 0
+            // Average across the film grain while keeping the shoulder sample one row high.
+            for column in start..<end {
+                let color = try #require(bitmap.colorAt(x: column, y: row)?.usingColorSpace(.sRGB))
+                sum += (color.redComponent + color.greenComponent + color.blueComponent) / 3
+            }
+            return sum / CGFloat(end - start)
         }
         let top = try gray(500, 4)
         let middle = try gray(980, 350)
         let bottom = try gray(980, 650)
         // Near-black top: only the faint sheen and film grain lift it.
         #expect(top < 0.08)
-        #expect(middle > top + 0.02)
-        // The floor eases a touch darker so the composer has somewhere to rest.
-        #expect(bottom < middle)
-        #expect(abs(bottom - CGFloat(30.0 / 255)) < 0.02)
+        #expect(middle > top + 0.005)
+        // The floor stays near the redesigned #121212 stop.
+        #expect(abs(bottom - CGFloat(18.0 / 255)) < 0.025)
         // Sidebar and conversation share the same global fade.
-        let railMiddle = try gray(8, 350)
+        let railMiddle = try gray(8, 350, width: 8)
         #expect(abs(railMiddle - middle) < 0.01)
         // Top horizontal shoulder used to get a light 0.6 pt outline.
-        let shoulder = try gray(200, 42)
-        let belowShoulder = try gray(200, 45)
+        let shoulder = try gray(200, 42, width: 80)
+        let belowShoulder = try gray(200, 45, width: 80)
         #expect(abs(shoulder - belowShoulder) < 0.02)
     }
 

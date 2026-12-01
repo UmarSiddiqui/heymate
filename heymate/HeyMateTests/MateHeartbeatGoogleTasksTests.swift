@@ -78,7 +78,8 @@ struct MateHeartbeatGoogleTasksTests {
                 #expect(parameters.contains(["name": "fields", "type": "query", "value": "nextPageToken,items(id,title)"]))
                 return try proxyResponse(url, status: 200, data: """
                 {"nextPageToken":"more","items":[{"id":"home","title":"Home"},{"id":"launch","title":"Launch"},
-                   {"id":"gone","title":"Unavailable"},{"id":"../invalid","title":"Invalid"}]}
+                   {"id":"gone","title":"Unavailable"},{"id":"../invalid","title":"Invalid"},
+                   {"id":"trailing-newline\\n","title":"Invalid"}]}
                 """)
             }
             let time = ISO8601DateFormatter()

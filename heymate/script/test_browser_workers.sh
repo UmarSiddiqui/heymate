@@ -18,7 +18,7 @@ let package = Package(name: "HeyMateBrowserWorkers", platforms: [.macOS(.v14)],
     targets: [.target(name: "HeyMate", dependencies: ["HeyMateComputerUse"]),
               .testTarget(name: "HeyMateTests", dependencies: ["HeyMate"])], swiftLanguageModes: [.v5])
 ''')
-for name in ['CuaDriverClient', 'IsolatedBrowserWorkers']:
+for name in ['CuaDriverClient', 'IsolatedBrowserProfiles', 'IsolatedBrowserWorkers']:
  shutil.copy2(root/f'HeyMate/{name}.swift',source/f'{name}.swift')
 bridge=(root/'HeyMate/BrowserBridge.swift').read_text()
 (source/'BrowserBridge.swift').write_text(bridge)
@@ -44,6 +44,7 @@ enum HeyMateDataDirectory {
 }
 ''')
 shutil.copy2(root/'HeyMateTests/IsolatedBrowserWorkersTests.swift',tests/'IsolatedBrowserWorkersTests.swift')
+shutil.copy2(root/'HeyMateTests/IsolatedBrowserProfilesTests.swift',tests/'IsolatedBrowserProfilesTests.swift')
 live=root/'HeyMateTests/IsolatedBrowserWorkersLiveTests.swift'
 if live.exists(): shutil.copy2(live,tests/live.name)
 shutil.copy2(root/'HeyMateTests/BrowserWorkerNativeBridgeTests.swift',tests/'BrowserWorkerNativeBridgeTests.swift')

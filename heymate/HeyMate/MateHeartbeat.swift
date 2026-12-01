@@ -521,14 +521,14 @@ nonisolated enum MateHeartbeatPrompt {
     Reply with only this JSON, no other text:
     {"proposals": []}
     or with one to three items:
-    {"proposals": [{"title": "Short imperative title, under 80 characters", \
-    "why_now": "One line citing the evidence you saw", \
-    "deliverable": "One line naming what the person will receive", \
-    "source": "Short label for the evidence you actually read, including the account when visible", \
-    "plan": ["One to four short steps describing what you would do"], \
+    {"proposals": [{"title": "Short imperative title, at most 80 characters", \
+    "why_now": "One line citing the evidence you saw, at most 240 characters", \
+    "deliverable": "One line naming what the person will receive, at most 140 characters", \
+    "source": "Evidence label with account when visible, at most 120 characters", \
+    "plan": ["One to four separate steps, each at most 140 characters on one line"], \
     "recurrence": "A cadence such as every Monday at 9am or daily at 8am, or null for one-time work", \
-    "prompt": "The exact message that would start this work in your chat", \
-    "needs_approval": "What would need the person's yes, or null"}]}
+    "prompt": "The exact message to start this work, at most 2000 characters", \
+    "needs_approval": "One line on what needs approval, at most 240 characters, or null"}]}
     """
 
     static func turn(context: String) -> String {

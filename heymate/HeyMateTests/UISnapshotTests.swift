@@ -20,6 +20,9 @@ struct UISnapshotTests {
         ProcessInfo.processInfo.environment["HEYMATE_SNAPSHOT_DIR"].map { URL(fileURLWithPath: $0) }
     }
 
+    // The live spread fills the screen. Use a representative viewport for capture.
+    private static let notchSpreadViewport = CGSize(width: 1512, height: 920)
+
     /// The drive consent card with the goal sentence a real Talk turn wrote.
     @Test(.enabled(if: outputDirectory != nil))
     func driveConsentCard() throws {
@@ -464,6 +467,133 @@ struct UISnapshotTests {
         firstTask: "Draft replies to today's customer emails and tell me which ones need me",
         integrations: ["Gmail", "Notion"]
     )
+
+    /// With nothing proposed, the notch home deals HeyMate's starter ideas.
+    @Test(.enabled(if: outputDirectory != nil))
+    func notchStarterDeck() throws {
+        let manager = Self.sampleManager()
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("snapshot-inbox-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let inbox = MateInboxStore(fileURL: file)
+        for spread in [false, true] {
+            let size = spread ? Self.notchSpreadViewport : NotchHomeLayout.restingSize
+            try Self.render(
+                NotchUnifiedHome(companionManager: manager, sizing: NotchHomeSizing(size: size),
+                                 topInset: 38, notchWidth: 200, startsSpread: spread, inbox: inbox)
+                    .background(Color(white: 0.12)),
+                size: size,
+                dark: true,
+                name: spread ? "notch-starters-spread" : "notch-starters-resting",
+                settle: 3
+            )
+        }
+    }
+
+    /// The notch home at rest and with the Today deck spread out. The inbox
+    /// lives in a temporary file so the real one is never touched.
+    @Test(.enabled(if: outputDirectory != nil))
+    func notchUnifiedHome() throws {
+        let manager = Self.sampleManager()
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("snapshot-inbox-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let inbox = MateInboxStore(fileURL: file)
+        let now = Date()
+        let samples: [(Int, String, String, String, [String])] = [
+            (0, "Find 12 newsletters that review Mac productivity apps", "A pitch list with editor contacts",
+             "Product Hunt · last week's launches", ["Search recent issues", "Pick the best fits", "Draft one pitch each"]),
+            (1, "Chart how notch apps priced their Pro plans this month", "A pricing comparison chart",
+             "Competitor pages", ["Collect current prices", "Note any changes", "Chart the spread"]),
+            (2, "Write release notes for the next build from this week's commits", "Release notes ready to paste",
+             "GitHub · staging", ["Read the commits", "Group by feature", "Write short notes"]),
+            (0, "Draft replies to 5 threads asking for a notch assistant", "5 replies drafted",
+             "Reddit · r/macapps", ["Find the threads", "Draft a reply for each"])
+        ]
+        for (index, sample) in samples.enumerated() {
+            let mate = manager.mates[sample.0]
+            let proposal = MateHeartbeatProposal(
+                id: UUID(), title: sample.1, whyNow: "Spotted during this morning's check-in.", prompt: sample.1,
+                needsApproval: nil, createdAt: now.addingTimeInterval(Double(-index * 60)),
+                expiresAt: now.addingTimeInterval(3600), deliverable: sample.2, source: sample.3, plan: sample.4)
+            _ = inbox.record(MateInboxItem(id: proposal.id, mateID: mate.id, mateName: mate.name, chatID: UUID(),
+                                           createdAt: proposal.createdAt, resolvedAt: nil, resolutionSummary: nil,
+                                           kind: .proposal(proposal)))
+        }
+        for spread in [false, true] {
+            let size = spread ? Self.notchSpreadViewport : NotchHomeLayout.restingSize
+            try Self.render(
+                NotchUnifiedHome(companionManager: manager, sizing: NotchHomeSizing(size: size),
+                                 topInset: 38, notchWidth: 200, startsSpread: spread, inbox: inbox)
+                    .background(Color(white: 0.32)),
+                size: size,
+                dark: true,
+                name: spread ? "notch-home-spread" : "notch-home-resting",
+                settle: 3
+            )
+        }
+    }
+
+    /// Work on paper: chat task cards in three states, and proposals as
+    /// they appear in Waiting on You.
+    @Test(.enabled(if: outputDirectory != nil))
+    func paperWork() throws {
+        let manager = Self.sampleManager()
+        let now = Date()
+        func run(_ title: String, _ status: AgentRunStatus, minutes: Double, result: String? = nil) -> AgentRun {
+            var run = AgentRun.queued(id: UUID(), title: title, prompt: title,
+                                      workspaceURL: URL(fileURLWithPath: "/tmp/snapshot-run", isDirectory: true),
+                                      executor: .openCode, origin: .sandbox, createdAt: now.addingTimeInterval(-minutes * 60))
+            run.status = status
+            run.startedAt = now.addingTimeInterval(-minutes * 60)
+            if status.isTerminal { run.finishedAt = now }
+            run.latestAction = "Checking each channel for a public email"
+            if let result {
+                run.summary = result
+                run.privateFinalResult = result
+            }
+            return run
+        }
+        let cards = VStack(alignment: .leading, spacing: 18) {
+            ChatTaskCard(run: run("Find creators and draft outreach", .running, minutes: 2),
+                         mateName: "Launch Scout", manager: manager)
+            ChatTaskCard(run: run("Draft outreach to three Mac creators", .succeeded, minutes: 4.2,
+                                  result: "Drafted and verified three personal emails, one for each creator. The other leads have no public email, so I can draft pitches for their socials next."),
+                         mateName: "Launch Scout", manager: manager)
+            ChatTaskCard(run: run("Update the pricing baseline", .failed, minutes: 1,
+                                  result: "The pricing page timed out twice. Nothing was changed."),
+                         mateName: "Market Radar", manager: manager)
+        }
+        .padding(28)
+        .frame(width: 720, alignment: .top)
+        try Self.render(cards.background(DS.Colors.homeBackground),
+                        size: CGSize(width: 720, height: 760), dark: true, name: "paper-task-cards")
+
+        func proposal(_ mate: Mate, _ title: String, _ deliverable: String) -> MateInboxItem {
+            let proposal = MateHeartbeatProposal(
+                id: UUID(), title: title, whyNow: "Spotted during this morning's check-in.", prompt: title,
+                needsApproval: nil, createdAt: now, expiresAt: now.addingTimeInterval(3600),
+                deliverable: deliverable, source: nil, plan: nil)
+            return MateInboxItem(id: proposal.id, mateID: mate.id, mateName: mate.name, chatID: UUID(),
+                                 createdAt: now, resolvedAt: nil, resolutionSummary: nil, kind: .proposal(proposal))
+        }
+        let items = [
+            proposal(manager.mates[0], "Find 12 newsletters that review Mac productivity apps", "A pitch list with editor contacts"),
+            proposal(manager.mates[2], "Write release notes from this week's commits", "Notes ready to paste")
+        ]
+        let inbox = VStack(alignment: .leading, spacing: 10) {
+            Text("Waiting on You").font(DS.Fonts.title)
+            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                MateProposalRow(item: item, proposal: item.proposal!, tilt: index.isMultiple(of: 2) ? -0.6 : 0.5,
+                                act: { _ in true }, confirmSchedule: { _ in true })
+            }
+        }
+        .padding(18)
+        .frame(width: 360, alignment: .top)
+        .foregroundStyle(DS.Colors.textPrimary)
+        try Self.render(inbox.background(DS.Colors.surface1), size: CGSize(width: 360, height: 560), dark: true,
+                        name: "paper-waiting-on-you")
+    }
 
     // MARK: Fixtures
 
