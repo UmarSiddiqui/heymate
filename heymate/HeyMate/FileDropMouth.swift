@@ -24,7 +24,11 @@ final class FileDragShakeMonitor {
     private var monitor: Any?
     /// The same detector computer use's take-back uses, a little more eager:
     /// a drag already says the person means it.
-    private var detector = PointerShakeDetector(minimumStroke: 30, reversalsNeeded: 3, window: 0.8)
+    private var detector: PointerShakeDetector = {
+        var detector = PointerShakeDetector()
+        detector.minimumStroke = 30
+        return detector
+    }()
     private var pressChangeCount = 0
     private var firedThisPress = false
 
