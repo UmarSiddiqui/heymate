@@ -25,8 +25,6 @@ struct NotchTodayProposals: View {
     var onCloseHome: () -> Void = {}
     /// Snapshot renders open the deck already spread.
     var startsSpread = false
-    /// Shown along the bottom of the home's main card, such as AI usage.
-    var heroFooter: AnyView? = nil
     @ObservedObject var inbox: MateInboxStore = .shared
     @ObservedObject private var heartbeats = MateHeartbeatStore.shared
     @State private var lastRequestedMateID: UUID?
@@ -376,14 +374,7 @@ struct NotchTodayProposals: View {
                 .dsCapsuleButtonStyle(.primary, height: DS.ControlSize.large)
                 .focused($focusedControl, equals: .showSuggestions)
                 .accessibilityIdentifier("notch-today-see-all")
-                .padding(.bottom, heroFooter == nil ? 16 : 10)
-            }
-            if let heroFooter {
-                heroFooter
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 9)
-                    .frame(maxWidth: .infinity)
-                    .background(DS.Colors.paperStrip)
+                .padding(.bottom, 16)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

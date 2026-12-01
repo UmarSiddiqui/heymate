@@ -289,8 +289,19 @@ extension CompanionManager: MateHeartbeatTicking {
             }
             let status: String
             do {
-                let reply = try await self.runHeartbeatTurn(for: currentMate, context: MateHeartbeatContext.render(inputs),
-                    maxItems: manualCheck ? MateHeartbeatParser.refreshProposals : MateHeartbeatParser.scheduledProposals)
+                let context = MateHeartbeatContext.render(inputs)
+                let maxItems = manualCheck ? MateHeartbeatParser.refreshProposals : MateHeartbeatParser.scheduledProposals
+                let reply: String
+                do {
+                    reply = try await self.runHeartbeatTurn(for: currentMate, context: context, maxItems: maxItems)
+                } catch let failure as MateAgentServeSession.Failure where Self.restartsHeartbeatSession(failure) {
+                    // A check-in cut short (say, by a restart) leaves its session
+                    // waiting to recover a turn it cannot prove. Check-ins carry
+                    // their whole context every time, so start a fresh session.
+                    HeyMateLog.log("💓 Heartbeat for \(mate.name) starting a fresh session after: \(failure.localizedDescription)")
+                    self.restartHeartbeatSession(for: mate.id)
+                    reply = try await self.runHeartbeatTurn(for: currentMate, context: context, maxItems: maxItems)
+                }
                 if let drafts = MateHeartbeatParser.parse(reply) {
                     let filed = self.fileProposals(drafts, for: mate, now: Date())
                     status = filed == 0 ? "Nothing worth proposing" : (filed == 1 ? "Proposed 1 thing" : "Proposed \(filed) things")
@@ -305,6 +316,19 @@ extension CompanionManager: MateHeartbeatTicking {
             self.heartbeatStore.update(mate.id) { $0.lastStatus = status }
             self.mateRoutineScheduler.schedulesChanged()
         }
+    }
+
+    nonisolated static func restartsHeartbeatSession(_ failure: MateAgentServeSession.Failure) -> Bool {
+        switch failure {
+        case .replayGap, .submissionUncertain, .cancellationUnconfirmed, .priorWorkRunning: true
+        default: false
+        }
+    }
+
+    private func restartHeartbeatSession(for mateID: UUID) {
+        let old = heartbeatStore.mate(mateID).sessionChatID
+        Self.heartbeatClients.removeValue(forKey: old)
+        heartbeatStore.update(mateID) { $0.sessionChatID = UUID() }
     }
 
     private func runHeartbeatTurn(for mate: Mate, context: String, maxItems: Int) async throws -> String {
