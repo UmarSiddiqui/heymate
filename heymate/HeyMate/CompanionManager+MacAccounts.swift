@@ -2,7 +2,7 @@
 //  CompanionManager+MacAccounts.swift
 //  HeyMate
 //
-//  Feeds Calendar and Mail into a turn that asks about them. The reading
+//  Feeds Calendar, Mail and Reminders into a turn that asks about them. The reading
 //  itself lives in `MacAccountContext`; this only decides whether the user
 //  allowed it and keeps the slow part off the main actor.
 //
@@ -17,14 +17,19 @@ extension CompanionManager {
     func macAccountContextBlocks(
         for transcript: String,
         calendarReader: @escaping @Sendable () -> String? = { MacAccountContext.calendarBlock() },
-        mailReader: @escaping @Sendable () -> String? = { MacAccountContext.mailBlock() }
+        mailReader: @escaping @Sendable () -> String? = { MacAccountContext.mailBlock() },
+        remindersReader: @escaping @Sendable () -> String? = { MacAccountContext.remindersBlock() }
     ) async -> [String] {
         let topics = MacAccountContext.topics(in: transcript)
         guard !topics.isEmpty else { return [] }
 
         let readsCalendar = topics.contains(.calendar) && isMacAppConnected("apple-calendar")
         let readsMail = topics.contains(.mail) && isMacAppConnected("apple-mail")
-        guard readsCalendar || readsMail else { return [] }
+        let readsReminders = topics.contains(.reminders) && isMacAppConnected("apple-reminders")
+        guard readsCalendar || readsMail || readsReminders else {
+            HeyMateLog.log("Mac app context: asked about \(topics) but none of those apps is on for this mate")
+            return []
+        }
 
         let blocks = await Task.detached(priority: .userInitiated) {
             var blocks: [(String, String)] = []
@@ -34,12 +39,17 @@ extension CompanionManager {
             if readsMail {
                 blocks.append(("apple-mail", mailReader() ?? Self.unavailableMacContext("Mail")))
             }
+            if readsReminders {
+                blocks.append(("apple-reminders", remindersReader() ?? Self.unavailableMacContext("Reminders")))
+            }
             return blocks
         }.value
         guard !Task.isCancelled else { return [] }
         // A user can switch an integration off while its read is in flight.
         // Recheck before any source content is passed to the model.
-        return blocks.filter { isMacAppConnected($0.0) }.map(\.1)
+        let kept = blocks.filter { isMacAppConnected($0.0) }
+        HeyMateLog.log("Mac app context: \(kept.map(\.0).joined(separator: ", "))")
+        return kept.map(\.1)
     }
 
     private func isMacAppConnected(_ connectorID: String) -> Bool {
