@@ -109,22 +109,6 @@ struct NotchTodayProposals: View {
             : SetupLocalization.format("%lld things I can take off your plate", count)
     }
 
-    private var checkInStatus: String {
-        let mate = activeMates.first { $0.id == heartbeats.runningMateID }
-            ?? activeMates.first { $0.id == lastRequestedMateID }
-            ?? activeMates.max {
-                (heartbeats.mate($0.id).lastRunAt ?? .distantPast) < (heartbeats.mate($1.id).lastRunAt ?? .distantPast)
-            }
-        if let mate, let status = heartbeats.mate(mate.id).lastStatus {
-            let currentStatus = status == "Checking in" && heartbeats.runningMateID != mate.id
-                ? "Last check-in was interrupted." : status
-            return SetupLocalization.format("%@ · %@", mate.name, SetupLocalization.text(currentStatus))
-        }
-        return SetupLocalization.text(activeMates.contains(where: { companionManager.isHeartbeatEnabled(for: $0) })
-            ? "No check-ins yet."
-            : "Automatic check-ins are off.")
-    }
-
     /// Refresh asks the default mate to look at what is on screen, saved memory
     /// and recent asks, and deal a fresh hand. The chevron keeps per-mate check-ins.
     private var checkInMenu: some View {
@@ -244,10 +228,20 @@ struct NotchTodayProposals: View {
                 spreadDeck(items, active: active, count: count)
                     .transition(.opacity)
             } else {
-                VStack(spacing: 10) {
-                    heroCard(available)
-                    heroStatus(available)
-                }
+                // The card fills its column so it lines up with the usage panel;
+                // a check-in message, when there is one, sits on the card itself.
+                heroCard(available)
+                    .overlay(alignment: .bottomLeading) {
+                        if let message = feedback ?? checkInNotice {
+                            Text(message)
+                                .font(DS.Fonts.caption)
+                                .foregroundStyle(DS.Colors.paperInkSecondary)
+                                .lineLimit(2)
+                                .frame(maxWidth: 260, alignment: .leading)
+                                .padding(.leading, 26)
+                                .padding(.bottom, 20)
+                        }
+                    }
                 .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
             }
         }
@@ -326,7 +320,7 @@ struct NotchTodayProposals: View {
         let preview = Array(available.prefix(TodayDeckPhase.previewCount))
         return VStack(spacing: 0) {
             HStack(spacing: 5) {
-                Text(SetupLocalization.text("Today")).fontWeight(.semibold)
+                Text(SetupLocalization.text("Today’s ideas")).fontWeight(.semibold)
                 Text("·").foregroundStyle(DS.Colors.paperInkSecondary)
                 Text(deckStripDetail(count))
                     .foregroundStyle(DS.Colors.paperInkSecondary)
@@ -336,7 +330,9 @@ struct NotchTodayProposals: View {
             .foregroundStyle(DS.Colors.paperInk)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
+            .overlay(alignment: .trailing) { stripRefresh.padding(.trailing, 10) }
             .background(DS.Colors.paperStrip)
+            .zIndex(1)
 
             if preview.isEmpty {
                 if standaloneCard {
@@ -345,44 +341,60 @@ struct NotchTodayProposals: View {
                     ScrollView(showsIndicators: false) { exampleSuggestion.padding(18) }
                 }
             } else {
-                HStack(alignment: .center, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(deckTitle(count))
-                            .font(.system(size: 21, weight: .bold, design: .rounded))
-                            .foregroundStyle(DS.Colors.paperInk)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(SetupLocalization.text("Pick what I take on today."))
-                            .font(DS.Fonts.bodyLarge)
-                            .foregroundStyle(DS.Colors.paperInkSecondary)
-                        mateFaces(preview).padding(.top, 4)
+                GeometryReader { proxy in
+                    // The stack takes the right half and runs past the card's
+                    // edge, so it reads as a pile of real cards, not a thumbnail.
+                    let stackWidth = min(320, proxy.size.width * 0.52)
+                    ZStack(alignment: .topLeading) {
+                        fannedStack(preview, width: stackWidth, height: min(170, max(110, proxy.size.height * 0.5)))
+                            .offset(x: proxy.size.width - stackWidth + 14, y: 44)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(deckTitle(count))
+                                .font(.system(size: 24, weight: .bold, design: .rounded))
+                                .foregroundStyle(DS.Colors.paperInk)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text(SetupLocalization.text("Pick what I take on today."))
+                                .font(DS.Fonts.bodyLarge)
+                                .foregroundStyle(DS.Colors.paperInkSecondary)
+                            mateFaces(preview).padding(.top, 6)
+                        }
+                        .frame(width: max(160, proxy.size.width - stackWidth - 48), alignment: .leading)
+                        .padding(.leading, 26)
+                        .frame(maxHeight: .infinity, alignment: .center)
+                        .padding(.bottom, 40)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    fannedStack(preview)
-                        .frame(width: 236, height: 150)
-                        .accessibilityHidden(true)
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
                 }
-                .padding(.horizontal, 22)
-                .frame(maxHeight: .infinity)
-
-                Button {
-                    pendingDeckFocus = focusedControl == .showSuggestions ? .retractSuggestions : nil
-                    showsAll = true
-                    drawGallery(from: 0, to: count)
-                } label: {
-                    Label(SetupLocalization.format("See all %lld", count), systemImage: "rectangle.stack.fill")
+                .overlay(alignment: .bottom) {
+                    Button {
+                        pendingDeckFocus = focusedControl == .showSuggestions ? .retractSuggestions : nil
+                        showsAll = true
+                        drawGallery(from: 0, to: count)
+                    } label: {
+                        Label(SetupLocalization.format("See all %lld", count), systemImage: "rectangle.stack.fill")
+                    }
+                    .dsCapsuleButtonStyle(.primary, height: DS.ControlSize.large)
+                    .focused($focusedControl, equals: .showSuggestions)
+                    .accessibilityIdentifier("notch-today-see-all")
+                    .padding(.bottom, 16)
                 }
-                .dsCapsuleButtonStyle(.primary, height: DS.ControlSize.large)
-                .focused($focusedControl, equals: .showSuggestions)
-                .accessibilityIdentifier("notch-today-see-all")
-                .padding(.bottom, 16)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { paperSurface(cornerRadius: 18) }
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .padding(5)
-        .background(RoundedRectangle(cornerRadius: 23, style: .continuous).fill(Color.white.opacity(0.06)))
-        .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(Color.white.opacity(0.09)))
+        .modifier(NotchCardTray())
+    }
+
+    /// Refresh, quiet on the card's header strip; the arrow opens per-mate options.
+    private var stripRefresh: some View {
+        checkInMenu
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .labelStyle(.iconOnly)
+            .foregroundStyle(DS.Colors.paperInkSecondary)
+            .environment(\.colorScheme, .light)
     }
 
     private func mateFaces(_ items: [MateInboxItem]) -> some View {
@@ -401,7 +413,7 @@ struct NotchTodayProposals: View {
         .accessibilityHidden(true)
     }
 
-    private func fannedStack(_ items: [MateInboxItem]) -> some View {
+    private func fannedStack(_ items: [MateInboxItem], width: CGFloat, height: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             ForEach(Array(items.enumerated().reversed()), id: \.element.id) { index, item in
                 if let proposal = item.proposal {
@@ -421,42 +433,22 @@ struct NotchTodayProposals: View {
                         .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                         .background(DS.Colors.paperStrip)
                         Text(proposal.title)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(DS.Colors.paperInk)
                             .lineLimit(4)
-                            .padding(10)
+                            .padding(12)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
-                    .frame(width: 210, height: 128)
+                    .frame(width: width, height: height)
                     .background(index == 0 ? Color.white : DS.Colors.paperShade)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DS.Colors.paperRule))
-                    .shadow(color: .black.opacity(0.12), radius: 5, y: 3)
-                    .rotationEffect(.degrees(Double(index) * 3.5))
-                    .offset(x: 14 + depth * 6, y: 8 - depth * 7)
+                    .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
+                    .rotationEffect(.degrees(Double(index) * 2), anchor: .bottomLeading)
+                    .offset(x: depth * 16, y: -depth * 12)
                 }
             }
         }
-    }
-
-    private func heroStatus(_ available: [MateInboxItem]) -> some View {
-        HStack(spacing: 8) {
-            Group {
-                if let feedback {
-                    Text(feedback)
-                } else if let checkInNotice {
-                    Text(checkInNotice)
-                } else if available.isEmpty || heartbeats.runningMateID != nil {
-                    Text(checkInStatus)
-                }
-            }
-            .font(DS.Fonts.caption)
-            .foregroundStyle(DS.Colors.textSecondary)
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            checkInMenu
-        }
-        .padding(.horizontal, 6)
     }
 
     private func paperSurface(cornerRadius: CGFloat) -> some View {
@@ -1823,5 +1815,15 @@ struct TodayDashedRule: Shape {
             path.move(to: CGPoint(x: rect.minX, y: rect.midY))
             path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
         }
+    }
+}
+
+/// The thin dark tray the notch home's cards sit in.
+struct NotchCardTray: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(5)
+            .background(RoundedRectangle(cornerRadius: 23, style: .continuous).fill(Color.white.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: 23, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
     }
 }

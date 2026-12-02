@@ -270,13 +270,10 @@ struct NotchUnifiedHome: View {
         NotchUsageView(companionManager: companionManager, floating: true)
             .frame(width: NotchHomeLayout.usageWidth)
             .frame(maxHeight: .infinity)
-            .background {
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(DS.Colors.surface1)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.08))
-                    }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(DS.Colors.surface1)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            // Same tray as the Today card, so the two read as a pair.
+            .modifier(NotchCardTray())
             .padding(.top, 14)
             .padding(.bottom, 10)
             .accessibilityIdentifier("notch-home-usage")
