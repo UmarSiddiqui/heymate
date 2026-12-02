@@ -147,19 +147,37 @@ struct NotchUsageView: View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let date = timeline.date
             let providers = store.displayedProviders(at: date)
-            HStack(spacing: 7) {
-                HStack(spacing: -4) {
-                    ForEach(providers) { provider in
-                        let window = store.headline(provider)
-                        ring(provider, window: window, stale: store.quotaIsStale(window, for: provider, at: date),
-                             date: date, size: 20, working: managedActivity(provider).working)
+            let summary = Text(pillSummary(providers, date: date))
+                .font(DS.Fonts.caption.weight(.medium))
+                .foregroundStyle(onPaper ? DS.Colors.paperInk : DS.Colors.textSecondary)
+                .monospacedDigit()
+            if onPaper {
+                // On cream paper the rings' light tracks vanish, so each ring
+                // sits on its own dark disc, full size and side by side.
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        ForEach(providers) { provider in
+                            let window = store.headline(provider)
+                            ring(provider, window: window, stale: store.quotaIsStale(window, for: provider, at: date),
+                                 date: date, size: 26, working: managedActivity(provider).working)
+                                .padding(2)
+                                .background(Circle().fill(Color.black))
+                                .environment(\.colorScheme, .dark)
+                        }
                     }
+                    summary.lineLimit(2)
                 }
-                Text(pillSummary(providers, date: date))
-                    .font(DS.Fonts.caption.weight(.medium))
-                    .foregroundStyle(onPaper ? DS.Colors.paperInk : DS.Colors.textSecondary)
-                    .monospacedDigit()
-                    .lineLimit(onPaper ? 2 : 1)
+            } else {
+                HStack(spacing: 7) {
+                    HStack(spacing: -4) {
+                        ForEach(providers) { provider in
+                            let window = store.headline(provider)
+                            ring(provider, window: window, stale: store.quotaIsStale(window, for: provider, at: date),
+                                 date: date, size: 20, working: managedActivity(provider).working)
+                        }
+                    }
+                    summary.lineLimit(1)
+                }
             }
         }
     }

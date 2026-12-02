@@ -73,7 +73,7 @@ nonisolated enum NotchHomeLayout {
     static let restingSize = CGSize(width: 980, height: 440)
     /// The black panel itself, hanging from the notch with one card in it.
     static let panelWidth: CGFloat = 600
-    static let noteSize = CGSize(width: 150, height: 92)
+    static let noteSize = CGSize(width: 156, height: 108)
     /// Spread fills the visible screen; the frame clamps it.
     static let spreadSize = CGSize(width: 100_000, height: 100_000)
     /// The spread deck's content stays readable on wide displays.
@@ -237,13 +237,13 @@ struct NotchUnifiedHome: View {
                 noteView(target)
                     .rotationEffect(.degrees(-6 + Double(n) * 3))
                     .position(x: margin - 22 - note.width / 2 - CGFloat(n) * 12,
-                              y: top + note.height / 2 + CGFloat(n) * 108)
+                              y: top + note.height / 2 + CGFloat(n) * 124)
             }
             ForEach(Array(right.enumerated()), id: \.element) { n, target in
                 noteView(target)
                     .rotationEffect(.degrees(5 - Double(n) * 3))
                     .position(x: sizing.size.width - margin + 22 + note.width / 2 + CGFloat(n) * 12,
-                              y: top + note.height / 2 + CGFloat(n) * 108)
+                              y: top + note.height / 2 + CGFloat(n) * 124)
             }
         }
         .frame(width: sizing.size.width, height: sizing.size.height, alignment: .topLeading)
