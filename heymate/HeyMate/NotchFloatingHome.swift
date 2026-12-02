@@ -68,8 +68,9 @@ nonisolated struct TodayPlanHover {
 /// deck spreads.
 nonisolated enum NotchHomeLayout {
     static let gap: CGFloat = 12
-    static let restingSize = CGSize(width: 1000, height: 500)
-    static let usageWidth: CGFloat = 320
+    /// Compact, like a card dropped from the notch, not a dashboard.
+    static let restingSize = CGSize(width: 860, height: 440)
+    static let usageWidth: CGFloat = 250
     /// Spread fills the visible screen; the frame clamps it.
     static let spreadSize = CGSize(width: 100_000, height: 100_000)
     /// The spread deck's content stays readable on wide displays.
@@ -203,12 +204,15 @@ struct NotchUnifiedHome: View {
             if spread {
                 Spacer()
             } else {
+                // The pills sit right beside the hardware notch, as if it grew them.
+                Spacer(minLength: 0)
                 sectionSwitch
-                Spacer(minLength: notchWidth + 24)
+                Color.clear.frame(width: notchWidth + 20, height: 1)
                 iconPill("gearshape", label: "Settings") {
                     companionManager.openDesktopWindow(section: .settings)
                 }
                 .keyboardShortcut("3", modifiers: .command)
+                Spacer(minLength: 0)
             }
         }
         .padding(.horizontal, 14)

@@ -344,14 +344,14 @@ struct NotchTodayProposals: View {
                 GeometryReader { proxy in
                     // The stack takes the right half and runs past the card's
                     // edge, so it reads as a pile of real cards, not a thumbnail.
-                    let stackWidth = min(320, proxy.size.width * 0.52)
+                    let stackWidth: CGFloat = min(220, proxy.size.width * 0.46)
                     ZStack(alignment: .topLeading) {
-                        fannedStack(preview, width: stackWidth, height: min(170, max(110, proxy.size.height * 0.5)))
-                            .offset(x: proxy.size.width - stackWidth + 14, y: 44)
+                        fannedStack(preview, width: stackWidth, height: 132)
+                            .offset(x: proxy.size.width - stackWidth + 14, y: 30)
                             .accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(deckTitle(count))
-                                .font(.system(size: 24, weight: .bold, design: .rounded))
+                                .font(.system(size: 21, weight: .bold, design: .rounded))
                                 .foregroundStyle(DS.Colors.paperInk)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(SetupLocalization.text("Pick what I take on today."))
@@ -359,8 +359,8 @@ struct NotchTodayProposals: View {
                                 .foregroundStyle(DS.Colors.paperInkSecondary)
                             mateFaces(preview).padding(.top, 6)
                         }
-                        .frame(width: max(160, proxy.size.width - stackWidth - 48), alignment: .leading)
-                        .padding(.leading, 26)
+                        .frame(width: max(150, proxy.size.width - stackWidth - 30), alignment: .leading)
+                        .padding(.leading, 22)
                         .frame(maxHeight: .infinity, alignment: .center)
                         .padding(.bottom, 40)
                     }
@@ -433,10 +433,10 @@ struct NotchTodayProposals: View {
                         .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
                         .background(DS.Colors.paperStrip)
                         Text(proposal.title)
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(DS.Colors.paperInk)
                             .lineLimit(4)
-                            .padding(12)
+                            .padding(10)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
                     .frame(width: width, height: height)
