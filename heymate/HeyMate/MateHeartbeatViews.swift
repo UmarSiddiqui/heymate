@@ -344,11 +344,14 @@ struct NotchTodayProposals: View {
                 GeometryReader { proxy in
                     // The stack takes the right half and runs past the card's
                     // edge, so it reads as a pile of real cards, not a thumbnail.
-                    let stackWidth: CGFloat = min(220, proxy.size.width * 0.46)
+                    let stackWidth: CGFloat = min(200, proxy.size.width * 0.4)
+                    // Leave room for the next idea to peek in at the edge.
+                    let stripX = proxy.size.width - stackWidth - 56
                     ZStack(alignment: .topLeading) {
-                        fannedStack(preview, width: stackWidth, height: 132)
-                            .offset(x: proxy.size.width - stackWidth + 14, y: 30)
-                            .accessibilityHidden(true)
+                        // Swipe sideways through the ideas; the next one peeks past the edge.
+                        ideaStrip(Array(available.prefix(12)), cardWidth: stackWidth, cardHeight: 140)
+                            .frame(width: proxy.size.width - stripX, height: 170, alignment: .leading)
+                            .offset(x: stripX, y: 18)
                         VStack(alignment: .leading, spacing: 8) {
                             Text(deckTitle(count))
                                 .font(.system(size: 21, weight: .bold, design: .rounded))
@@ -413,42 +416,61 @@ struct NotchTodayProposals: View {
         .accessibilityHidden(true)
     }
 
-    private func fannedStack(_ items: [MateInboxItem], width: CGFloat, height: CGFloat) -> some View {
-        ZStack(alignment: .topLeading) {
-            ForEach(Array(items.enumerated().reversed()), id: \.element.id) { index, item in
-                if let proposal = item.proposal {
-                    let depth = CGFloat(index)
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 5) {
-                            if let mate = companionManager.mates.first(where: { $0.id == item.mateID }) {
-                                MateFaceView(mate: mate, size: 14)
+    /// The ideas as a row of small cards you scroll sideways through.
+    private func ideaStrip(_ items: [MateInboxItem], cardWidth: CGFloat, cardHeight: CGFloat) -> some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 12) {
+                ForEach(items) { item in
+                    if let proposal = item.proposal {
+                        ideaCard(item, proposal)
+                            .frame(width: cardWidth, height: cardHeight)
+                            .onTapGesture {
+                                showsAll = true
+                                drawGallery(from: 0, to: items.count)
+                                selectedID = item.id
+                                pinnedID = item.id
                             }
-                            Text(item.mateName.uppercased())
-                                .font(DS.Fonts.micro)
-                                .tracking(0.6)
-                                .foregroundStyle(DS.Colors.paperInkSecondary)
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
-                        .background(DS.Colors.paperStrip)
-                        Text(proposal.title)
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(DS.Colors.paperInk)
-                            .lineLimit(4)
-                            .padding(10)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .pointerCursor()
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isButton)
                     }
-                    .frame(width: width, height: height)
-                    .background(index == 0 ? Color.white : DS.Colors.paperShade)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DS.Colors.paperRule))
-                    .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
-                    .rotationEffect(.degrees(Double(index) * 2), anchor: .bottomLeading)
-                    .offset(x: depth * 16, y: -depth * 12)
                 }
             }
+            .padding(.vertical, 12)
+            .padding(.trailing, 40)
+            .scrollTargetLayout()
         }
+        .scrollTargetBehavior(.viewAligned)
+        .scrollIndicators(.never)
+        .scrollClipDisabled()
+    }
+
+    private func ideaCard(_ item: MateInboxItem, _ proposal: MateHeartbeatProposal) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                if let mate = companionManager.mates.first(where: { $0.id == item.mateID }) {
+                    MateFaceView(mate: mate, size: 14)
+                }
+                Text((proposal.source ?? item.mateName).uppercased())
+                    .font(DS.Fonts.micro)
+                    .tracking(0.6)
+                    .foregroundStyle(DS.Colors.paperInkSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+            .background(DS.Colors.paperStrip)
+            Text(proposal.title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(DS.Colors.paperInk)
+                .lineLimit(4)
+                .padding(11)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .background(Color.white)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(DS.Colors.paperRule))
+        .shadow(color: .black.opacity(0.14), radius: 8, y: 4)
     }
 
     private func paperSurface(cornerRadius: CGFloat) -> some View {
