@@ -316,7 +316,7 @@ struct NotchUsageView: View {
                         withAnimation(CNNotchMotion.respectingReduceMotion(CNNotchMotion.contents, systemReduceMotion || store.reducesMotion)) { selectedProvider = provider }
                     } label: {
                         HStack(spacing: 7) {
-                            ring(provider, window: window, stale: stale, date: date, size: floating ? 36 : 28, working: activity.working)
+                            ring(provider, window: window, stale: stale, date: date, size: floating ? 30 : 28, working: activity.working)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(provider.name).font(DS.Fonts.caption.weight(.medium)).lineLimit(1)
                                 Text(chipSubtitle(provider, window: window))
@@ -404,7 +404,7 @@ struct NotchUsageView: View {
                                     .buttonStyle(.plain).font(DS.Fonts.caption).foregroundStyle(DS.Colors.accent)
                                     .pointerCursor()
                             }
-                            if provider == .claude && status == SetupLocalization.text("Allow Keychain access to read usage") {
+                            if [.claude, .cursor].contains(provider) && status == SetupLocalization.text("Allow Keychain access to read usage") {
                                 Button(SetupLocalization.text("Allow access…")) { store.refresh(provider, interactive: true) }
                                     .buttonStyle(.plain).font(DS.Fonts.caption)
                             }
