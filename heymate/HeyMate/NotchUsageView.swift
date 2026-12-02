@@ -99,6 +99,10 @@ struct NotchUsageView: View {
     let onDetailChanged: (Bool) -> Void
     let floating: Bool
     let isVisible: Bool
+    /// A one-line pill: a small ring per tool and the soonest reset.
+    let compact: Bool
+    /// The pill sits on light paper (the home's usage note), not a dark pill.
+    let onPaper: Bool
 
     private struct QuotaResetSchedule: Equatable {
         let provider: NotchUsageProvider
@@ -114,7 +118,9 @@ struct NotchUsageView: View {
 
     init(companionManager: CompanionManager, store: NotchUsageStore? = nil,
          initialProvider: NotchUsageProvider? = nil, floating: Bool = false, isVisible: Bool = true,
-         onDetailChanged: @escaping (Bool) -> Void = { _ in }) {
+         compact: Bool = false, onPaper: Bool = false, onDetailChanged: @escaping (Bool) -> Void = { _ in }) {
+        self.compact = compact
+        self.onPaper = onPaper
         self.companionManager = companionManager
         self.store = store ?? .shared
         _selectedProvider = State(initialValue: initialProvider)
@@ -132,7 +138,44 @@ struct NotchUsageView: View {
         }
     }
 
+    @ViewBuilder
     var body: some View {
+        if compact { pill } else { panel }
+    }
+
+    private var pill: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+            let date = timeline.date
+            let providers = store.displayedProviders(at: date)
+            HStack(spacing: 7) {
+                HStack(spacing: -4) {
+                    ForEach(providers) { provider in
+                        let window = store.headline(provider)
+                        ring(provider, window: window, stale: store.quotaIsStale(window, for: provider, at: date),
+                             date: date, size: 20, working: managedActivity(provider).working)
+                    }
+                }
+                Text(pillSummary(providers, date: date))
+                    .font(DS.Fonts.caption.weight(.medium))
+                    .foregroundStyle(onPaper ? DS.Colors.paperInk : DS.Colors.textSecondary)
+                    .monospacedDigit()
+                    .lineLimit(onPaper ? 2 : 1)
+            }
+        }
+    }
+
+    /// The tool closest to its limit, and when it resets.
+    private func pillSummary(_ providers: [NotchUsageProvider], date: Date) -> String {
+        let tightest = providers.compactMap { provider -> (NotchUsageProvider, NotchUsageWindow, Double)? in
+            guard let window = store.headline(provider), let used = window.usedPercent else { return nil }
+            return (provider, window, used)
+        }.max { $0.2 < $1.2 }
+        guard let (provider, window, _) = tightest else { return SetupLocalization.text("AI usage") }
+        return SetupLocalization.format("%@ · %@", bundle: .main, provider.name,
+                                        window.detail(remaining: store.showsRemaining))
+    }
+
+    private var panel: some View {
         let schedule = quotaResetSchedule
         return VStack(alignment: .leading, spacing: 8) {
             if selectedProvider == nil {
@@ -220,7 +263,7 @@ struct NotchUsageView: View {
                         .accessibilityHidden(true)
                     Text(selectedProvider.name).font(DS.Fonts.control).lineLimit(1)
                         .layoutPriority(1)
-                } else if !floating {
+                } else {
                     Text(SetupLocalization.text("AI usage")).font(DS.Fonts.control)
                 }
                 if !floating { headerActivity(external) }
@@ -316,7 +359,7 @@ struct NotchUsageView: View {
                         withAnimation(CNNotchMotion.respectingReduceMotion(CNNotchMotion.contents, systemReduceMotion || store.reducesMotion)) { selectedProvider = provider }
                     } label: {
                         HStack(spacing: 7) {
-                            ring(provider, window: window, stale: stale, date: date, size: floating ? 36 : 28, working: activity.working)
+                            ring(provider, window: window, stale: stale, date: date, size: floating ? 30 : 28, working: activity.working)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(provider.name).font(DS.Fonts.caption.weight(.medium)).lineLimit(1)
                                 Text(chipSubtitle(provider, window: window))
@@ -404,7 +447,7 @@ struct NotchUsageView: View {
                                     .buttonStyle(.plain).font(DS.Fonts.caption).foregroundStyle(DS.Colors.accent)
                                     .pointerCursor()
                             }
-                            if provider == .claude && status == SetupLocalization.text("Allow Keychain access to read usage") {
+                            if [.claude, .cursor].contains(provider) && status == SetupLocalization.text("Allow Keychain access to read usage") {
                                 Button(SetupLocalization.text("Allow access…")) { store.refresh(provider, interactive: true) }
                                     .buttonStyle(.plain).font(DS.Fonts.caption)
                             }
