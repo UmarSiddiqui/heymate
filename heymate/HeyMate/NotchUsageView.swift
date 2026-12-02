@@ -220,7 +220,7 @@ struct NotchUsageView: View {
                         .accessibilityHidden(true)
                     Text(selectedProvider.name).font(DS.Fonts.control).lineLimit(1)
                         .layoutPriority(1)
-                } else if !floating {
+                } else {
                     Text(SetupLocalization.text("AI usage")).font(DS.Fonts.control)
                 }
                 if !floating { headerActivity(external) }
