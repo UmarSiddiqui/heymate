@@ -1885,10 +1885,18 @@ final class NotchCompanionController {
         pillModel.reducesMotion = prefersReducedMotion
         pendingHoverExpandTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.hoverExpandDelayMilliseconds * 1_000_000)
+            // Open only for a pointer that stopped on the notch. One still
+            // moving is crossing it on the way somewhere else.
+            while !Task.isCancelled {
+                let before = NSEvent.mouseLocation
+                try? await Task.sleep(nanoseconds: UInt64(NotchLayoutMath.hoverRestSample * 1_000_000_000))
+                if NotchLayoutMath.pointerIsResting(from: before, to: NSEvent.mouseLocation) { break }
+            }
             guard !Task.isCancelled, let self, self.pillModel.openingCue?.id == cue.id else { return }
             self.pendingHoverExpandTask = nil
             self.pillModel.openingCue = nil
-            guard NSEvent.pressedMouseButtons == 0, !self.pillModel.isFileDragTargeted else { return }
+            guard NSEvent.pressedMouseButtons == 0, !self.pillModel.isFileDragTargeted,
+                  self.pillPanel?.frame.contains(NSEvent.mouseLocation) ?? true else { return }
             self.expandAfterHover()
         }
     }

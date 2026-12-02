@@ -13,6 +13,13 @@ import Testing
 
 @MainActor
 struct NotchLayoutMathTests {
+    @Test func hoverOpensOnlyForAPointerThatStopsOnTheNotch() {
+        #expect(NotchLayoutMath.hoverPreparationDuration >= 0.4)
+        #expect(NotchLayoutMath.pointerIsResting(from: CGPoint(x: 700, y: 980), to: CGPoint(x: 703, y: 978)))
+        // Crossing the notch toward the menu bar or a tab moves far between samples.
+        #expect(!NotchLayoutMath.pointerIsResting(from: CGPoint(x: 700, y: 980), to: CGPoint(x: 760, y: 985)))
+    }
+
 
     /// Live 14″-class MacBook Pro (Mac17,2 / M5) at default scaling:
     /// 1512×982 pt, 32 pt camera-housing inset. Auxiliary strips end at
