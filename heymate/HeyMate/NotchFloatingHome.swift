@@ -176,16 +176,14 @@ struct NotchUnifiedHome: View {
             }
             VStack(spacing: 0) {
                 topBand
-                if !spread {
+                // The open card fills the panel; Today carries the greeting.
+                if !spread, section == .mates {
                     greeting
                         .padding(.top, docked ? 2 : 8)
                         .transition(.opacity)
                 }
                 sectionContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !spread, section == .today {
-                    pageDots.padding(.top, 2)
-                }
                 if !spread {
                     bottomBand.transition(.opacity)
                 }
@@ -222,27 +220,18 @@ struct NotchUnifiedHome: View {
         withAnimation(motion(.spring(response: 0.46, dampingFraction: 0.82))) { page = target }
     }
 
-    /// The cards not in the panel, as small tilted notes either side of it:
-    /// cards before the active one on the left, after it on the right.
+    /// The cards not in the panel, as small tilted notes. They always hang
+    /// together on the right of the panel, in card order, whichever is open.
     private var notes: some View {
-        let order = pages
-        let index = order.firstIndex(of: page) ?? 0
-        let left = Array(order[..<index].reversed())
-        let right = Array(order[(index + 1)...])
+        let right = pages.filter { $0 != page }
         let margin = (sizing.size.width - panelWidth) / 2
         let note = NotchHomeLayout.noteSize
-        let top = max(topInset, 44) + 62
+        let top = max(topInset, 44) + 30
         return ZStack(alignment: .topLeading) {
-            ForEach(Array(left.enumerated()), id: \.element) { n, target in
-                noteView(target)
-                    .rotationEffect(.degrees(-6 + Double(n) * 3))
-                    .position(x: margin - 22 - note.width / 2 - CGFloat(n) * 12,
-                              y: top + note.height / 2 + CGFloat(n) * 124)
-            }
             ForEach(Array(right.enumerated()), id: \.element) { n, target in
                 noteView(target)
                     .rotationEffect(.degrees(5 - Double(n) * 3))
-                    .position(x: sizing.size.width - margin + 22 + note.width / 2 + CGFloat(n) * 12,
+                    .position(x: sizing.size.width - margin + 12 + note.width / 2 - CGFloat(n) * 4,
                               y: top + note.height / 2 + CGFloat(n) * 124)
             }
         }
@@ -455,12 +444,13 @@ struct NotchUnifiedHome: View {
     /// AI usage in full, as the card beside Today: rings, quota windows,
     /// resets and live sessions per tool.
     private var usageCard: some View {
-        NotchUsageView(companionManager: companionManager, floating: true)
+        // Same cream paper as Today: white rows, rings on dark discs.
+        NotchUsageView(companionManager: companionManager, floating: true, onPaper: true)
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(DS.Colors.surface1)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .modifier(NotchCardTray())
+            .background { PaperSurface(cornerRadius: 22) }
+            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .environment(\.colorScheme, .light)
             .accessibilityIdentifier("notch-home-usage-card")
     }
 
@@ -541,9 +531,9 @@ struct NotchUnifiedHome: View {
                 NotchTodayProposals(companionManager: companionManager, floating: true, standaloneCard: true,
                                     onSpreadChanged: setSpread, onCloseHome: onClose,
                                     startsSpread: startsSpread, inbox: inbox)
-                    .padding(.horizontal, spread ? 18 : 14)
-                    .padding(.top, spread ? 0 : 14)
-                    .padding(.bottom, spread ? 18 : 6)
+                    .padding(.horizontal, spread ? 18 : 10)
+                    .padding(.top, spread ? 0 : 4)
+                    .padding(.bottom, spread ? 18 : 0)
                     .frame(maxWidth: spread ? NotchHomeLayout.spreadContentWidth : .infinity)
                     .opacity(spread || page == .ideas ? 1 : 0)
                     .scaleEffect(spread || page == .ideas ? 1 : 0.94)
@@ -551,12 +541,12 @@ struct NotchUnifiedHome: View {
                     .accessibilityHidden(!(spread || page == .ideas))
                 if !spread, page == .mates {
                     NotchMatesInboxCard(companionManager: companionManager, inbox: inbox)
-                        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
+                        .padding(.horizontal, 10).padding(.top, 4)
                         .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
                 }
                 if !spread, page == .usage {
                     usageCard
-                        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 6)
+                        .padding(.horizontal, 10).padding(.top, 4)
                         .transition(.scale(scale: 0.3, anchor: .trailing).combined(with: .opacity))
                 }
             }
@@ -593,7 +583,9 @@ struct NotchUnifiedHome: View {
                 .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
                 .accessibilityHidden(true)
             if showsUsagePill { usagePill }
-            Spacer()
+            Spacer(minLength: 8)
+            if section == .today { pageDots }
+            Spacer(minLength: 8)
             // The buddy cursor's dock: launch it beside the pointer or park it here.
             NotchCursorDock(companionManager: companionManager, homePill: true)
                 .accessibilityIdentifier("notch-home-cursor-dock")
