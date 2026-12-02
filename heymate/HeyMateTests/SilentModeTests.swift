@@ -128,6 +128,25 @@ struct SilentModeTests {
         #expect(compiled.source.contains(".arrow("))
     }
 
+    /// 2026-12-02: a follow-up biryani drawing failed with "Drawing beat 1
+    /// contains an invalid or unsupported command" because the model dropped
+    /// one bracket from every arrow's point list.
+    @Test func anArrowMissingItsPointListBracketStillDraws() throws {
+        let reply = ExplanationProgram.fence + #"""
+        {"id":"rice-step","say":"next, soak the rice.","ops":[{"op":"rect","id":"rice-box","args":[260,555,390,90,{"tone":"blue"}]},{"op":"arrow","args":[[455,520],[455,547]],{"tone":"blue"}]},{"op":"text","args":[285,580,"2  parboil rice",{"size":24}]}]}
+        {"id":"flat","say":"then layer it.","ops":[{"op":"arrow","id":"a2","args":[[660,725],[835,725],{"tone":"orange"}]}]}
+        """# + "\n```"
+        let compiled = try #require(ExplanationProgram.compile(reply))
+        #expect(compiled.error == nil)
+        #expect(compiled.lines.count == 2)
+        #expect(compiled.source.contains("arrow([[455,520],[455,547]],{\"tone\":\"blue\"})"))
+        #expect(compiled.source.contains("arrow([[660,725],[835,725]],{\"tone\":\"orange\"})"))
+        #expect(compiled.rows.allSatisfy { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) != nil })
+
+        let broken = ExplanationProgram.fence + #"{"id":"x","say":"bad.","ops":[{"op":"rect","args":[1,2,3]],{"tone":"blue"}]}"# + "\n```"
+        #expect(try #require(ExplanationProgram.compile(broken)).error != nil)
+    }
+
     @Test func speakersOfferOnlyWhenEveryConditionHolds() {
         #expect(SilentModePreferences.shouldOfferSilentMode(
             isSilentModeEnabled: false, isSuggestionDismissed: false,
