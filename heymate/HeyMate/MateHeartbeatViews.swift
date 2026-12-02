@@ -353,6 +353,10 @@ struct NotchTodayProposals: View {
                             .frame(width: proxy.size.width - stripX, height: 170, alignment: .leading)
                             .offset(x: stripX, y: 18)
                         VStack(alignment: .leading, spacing: 8) {
+                            // The card fills the notch home, so it carries the greeting.
+                            Text(NotchUnifiedHome.greetingLine(name: NotchUnifiedHome.firstName, date: .now))
+                                .font(DS.Fonts.caption.weight(.semibold))
+                                .foregroundStyle(DS.Colors.paperInkSecondary)
                             Text(deckTitle(count))
                                 .font(.system(size: 21, weight: .bold, design: .rounded))
                                 .foregroundStyle(DS.Colors.paperInk)
@@ -386,9 +390,8 @@ struct NotchTodayProposals: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { paperSurface(cornerRadius: 18) }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .modifier(NotchCardTray())
+        .background { paperSurface(cornerRadius: 22) }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     /// Refresh, quiet on the card's header strip; the arrow opens per-mate options.

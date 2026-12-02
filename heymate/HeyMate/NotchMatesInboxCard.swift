@@ -103,9 +103,8 @@ struct NotchMatesInboxCard: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { PaperSurface(cornerRadius: 18) }
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .modifier(NotchCardTray())
+        .background { PaperSurface(cornerRadius: 22) }
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .environment(\.colorScheme, .light)
         .accessibilityIdentifier("notch-home-mates-card")
     }

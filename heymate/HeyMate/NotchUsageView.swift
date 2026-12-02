@@ -378,6 +378,9 @@ struct NotchUsageView: View {
                     } label: {
                         HStack(spacing: 7) {
                             ring(provider, window: window, stale: stale, date: date, size: floating ? 30 : 28, working: activity.working)
+                                .padding(onPaper ? 2 : 0)
+                                .background { if onPaper { Circle().fill(Color.black) } }
+                                .environment(\.colorScheme, .dark)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(provider.name).font(DS.Fonts.caption.weight(.medium)).lineLimit(1)
                                 Text(chipSubtitle(provider, window: window))
@@ -396,9 +399,10 @@ struct NotchUsageView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .padding(.vertical, 5).padding(.horizontal, 9)
+                        .padding(.vertical, onPaper ? 8 : 5).padding(.horizontal, onPaper ? 11 : 9)
                         .frame(maxWidth: floating ? .infinity : nil, alignment: .leading)
-                        .background(DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: 12))
+                        .background(onPaper ? Color.white : DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: onPaper ? 14 : 12))
+                        .overlay { if onPaper { RoundedRectangle(cornerRadius: 14).strokeBorder(DS.Colors.paperRule) } }
                     }
                     .buttonStyle(.plain)
                     .help(SetupLocalization.format("Show %@ usage and reset times", bundle: .main, provider.name))
@@ -523,7 +527,7 @@ struct NotchUsageView: View {
         }
         .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: 12))
+        .background(onPaper ? Color.white : DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func resetCreditsRow(_ provider: NotchUsageProvider) -> some View {
