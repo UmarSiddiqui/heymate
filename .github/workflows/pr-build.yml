@@ -111,8 +111,12 @@ jobs:
 
   # The release job builds Release, universal. Optimized builds can fail
   # where Debug passes (a Swift 6.3.3 optimizer crash broke the 1.0.60
-  # release), so compile the same configuration here before merging.
+  # release). The release run already makes this exact build and stops
+  # before publishing if it fails, so this ~30 minute copy no longer runs on
+  # every pull request. Run it by hand (Actions > PR build > Run workflow)
+  # before a risky toolchain or optimizer change.
   release-compile:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 45
     env:
