@@ -360,6 +360,33 @@ struct NotchUsageView: View {
         return hours < 48 ? "\(hours)h" : "\(hours / 24)d"
     }
 
+    /// Claude Code and Codex sign in through HeyMate's own CLI sign-in;
+    /// Grok Build signs in inside its app. Usage refreshes once it lands.
+    private func signIn(_ provider: NotchUsageProvider) {
+        let executor: HeadlessExecutor? = switch provider {
+        case .claude: .claudeCode
+        case .codex: .codex
+        default: nil
+        }
+        guard let executor else {
+            if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.todesktop.230313mzl4w4u92") {
+                NSWorkspace.shared.openApplication(at: app, configuration: NSWorkspace.OpenConfiguration())
+            }
+            return
+        }
+        let signIn = companionManager.subscriptionSignIn
+        signIn.begin(executor)
+        Task { @MainActor in
+            for _ in 0..<90 {
+                try? await Task.sleep(for: .seconds(2))
+                if signIn.executor == executor, signIn.phase.isReady {
+                    store.refresh(provider, interactive: true)
+                    return
+                }
+            }
+        }
+    }
+
     private func providerDetails(_ provider: NotchUsageProvider, date: Date) -> some View {
         let reading = store.readings[provider]
         return ScrollView {
@@ -372,6 +399,11 @@ struct NotchUsageView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(status).font(DS.Fonts.micro).foregroundStyle(DS.Colors.warningText)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if status == SetupLocalization.format("Sign in to %@", bundle: .main, provider.name) {
+                                Button(SetupLocalization.text("Sign in…")) { signIn(provider) }
+                                    .buttonStyle(.plain).font(DS.Fonts.caption).foregroundStyle(DS.Colors.accent)
+                                    .pointerCursor()
+                            }
                             if provider == .claude && status == SetupLocalization.text("Allow Keychain access to read usage") {
                                 Button(SetupLocalization.text("Allow access…")) { store.refresh(provider, interactive: true) }
                                     .buttonStyle(.plain).font(DS.Fonts.caption)

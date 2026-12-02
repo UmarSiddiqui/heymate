@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Combine
 
@@ -5,6 +6,9 @@ import Combine
 /// opens the provider page after a separate user action.
 @MainActor
 final class MateAgentSubscriptionLoginController: ObservableObject {
+    /// One sign-in for the whole app, so it survives the settings panel
+    /// closing while the person is in the browser approving it.
+    static let shared = MateAgentSubscriptionLoginController()
     enum State: Equatable { case idle, starting, awaitingApproval, connected, expired, denied, cancelled, failed }
     typealias Request = @MainActor (String, String, Duration) async throws -> JSONValue
     @Published private(set) var state: State = .idle
@@ -19,6 +23,11 @@ final class MateAgentSubscriptionLoginController: ObservableObject {
     private var provider = "openai-codex"
     private var sessionID: String?
     private var pollTask: Task<Void, Never>?
+    private var clipboardTask: Task<Void, Never>?
+    /// The clipboard's change count and text; injectable for tests.
+    var readClipboard: @MainActor () -> (Int, String?) = {
+        (NSPasteboard.general.changeCount, NSPasteboard.general.string(forType: .string))
+    }
 
     init(prepare: (@MainActor (MateAgentEngineConfiguration) async throws -> Void)? = nil,
          request: Request? = nil,
@@ -77,6 +86,7 @@ final class MateAgentSubscriptionLoginController: ObservableObject {
                 guard let self else { return }
                 await self.poll(id: id, generation: owned, expires: expires, interval: interval)
             }
+            if provider == "anthropic" { watchClipboard(generation: owned) }
         } catch {
             guard generation == owned else { return }
             if let id = sessionID { _ = try? await request("/api/providers/oauth/sessions/" + id, "DELETE", .seconds(10)) }
@@ -119,10 +129,40 @@ final class MateAgentSubscriptionLoginController: ObservableObject {
         }
     }
 
+    /// Claude shows the authorization code on a page for the person to copy.
+    /// The moment it lands on the clipboard, finish sign-in with it, so
+    /// there is nothing to paste and nothing lost if the panel closed.
+    private func watchClipboard(generation owned: UUID) {
+        clipboardTask?.cancel()
+        let baseline = readClipboard().0
+        clipboardTask = Task { [weak self] in
+            var seen = baseline
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(700))
+                guard let self, self.generation == owned, self.busy, self.state == .awaitingApproval else { return }
+                let (count, text) = self.readClipboard()
+                guard count != seen else { continue }
+                seen = count
+                guard let code = text.flatMap(Self.claudeAuthorizationCode) else { continue }
+                await self.submitCode(code)
+                self.status = "Found the code you copied. Completing Claude sign-in…"
+                return
+            }
+        }
+    }
+
+    /// Claude's code looks like `<code>#<state>`: two long URL-safe tokens.
+    nonisolated static func claudeAuthorizationCode(_ text: String) -> String? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard value.range(of: #"^[A-Za-z0-9_-]{16,}#[A-Za-z0-9_-]{8,}$"#, options: .regularExpression) != nil else { return nil }
+        return value
+    }
+
     func cancel() async {
         guard busy else { return }
         generation = UUID()
         pollTask?.cancel(); pollTask = nil
+        clipboardTask?.cancel(); clipboardTask = nil
         let id = sessionID
         sessionID = nil
         userCode = nil; verificationURL = nil
@@ -143,6 +183,7 @@ final class MateAgentSubscriptionLoginController: ObservableObject {
     private func finish(_ state: State, _ message: String) {
         self.state = state; status = message; busy = false
         userCode = nil; verificationURL = nil; sessionID = nil; pollTask = nil
+        clipboardTask?.cancel(); clipboardTask = nil
     }
     private var providerName: String { provider == "anthropic" ? "Claude" : "ChatGPT" }
 

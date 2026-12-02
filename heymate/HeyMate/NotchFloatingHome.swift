@@ -68,7 +68,7 @@ nonisolated struct TodayPlanHover {
 /// deck spreads.
 nonisolated enum NotchHomeLayout {
     static let gap: CGFloat = 12
-    static let restingSize = CGSize(width: 1040, height: 456)
+    static let restingSize = CGSize(width: 1000, height: 500)
     static let usageWidth: CGFloat = 320
     /// Spread fills the visible screen; the frame clamps it.
     static let spreadSize = CGSize(width: 100_000, height: 100_000)
@@ -153,6 +153,7 @@ struct NotchUnifiedHome: View {
     @State private var section: Section = .today
     @State private var spread = false
     @State private var showsAbout = false
+    @ObservedObject private var usageStore = NotchUsageStore.shared
 
     private var docked: Bool { topInset > 0 }
 
@@ -164,22 +165,27 @@ struct NotchUnifiedHome: View {
                     .padding(.top, docked ? 2 : 8)
                     .transition(.opacity)
             }
-            HStack(alignment: .top, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
                 sectionContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !spread {
-                    usageCard.transition(.opacity)
+                if !spread, showsUsagePanel {
+                    usagePanel.transition(.opacity)
                 }
             }
+            .padding(.trailing, !spread && showsUsagePanel ? 28 : 0)
             if !spread {
                 bottomBand.transition(.opacity)
             }
         }
         .frame(width: sizing.size.width, height: sizing.size.height)
+        // A solid black panel that reads as the notch itself growing; the
+        // spread deck has no panel and uses the whole dimmed screen.
+        .background {
+            if !spread {
+                homePanel.transition(.opacity)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // No panel of its own: the focus backdrop already dims the screen,
-        // so the cards and pills float over it.
-        .shadow(color: .black.opacity(0.35), radius: 10, y: 2)
         .environment(\.companionMotionSuppressed, reducesNotchMotion)
         .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
         .animation(motion(.easeOut(duration: 0.2)), value: spread)
@@ -239,19 +245,38 @@ struct NotchUnifiedHome: View {
         .accessibilityIdentifier("notch-home-section-\(label.lowercased())")
     }
 
-    /// Usage stays in view beside Today instead of behind a button.
-    private var usageCard: some View {
+    /// Square top edge when docked under the notch, so the black continues
+    /// the notch; rounded all round when it floats under the menu bar.
+    private var homePanel: some View {
+        let radius = NotchHomeLayout.bottomRadius
+        let top: CGFloat = docked ? 0 : radius
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: radius,
+                                      bottomTrailingRadius: radius, topTrailingRadius: top, style: .continuous)
+            .fill(Color.black)
+            .overlay {
+                UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: radius,
+                                       bottomTrailingRadius: radius, topTrailingRadius: top, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.07))
+            }
+            .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
+    }
+
+    /// AI usage sits beside the main card, the same height, once any
+    /// provider is switched on: app icons, rings and resets at a glance,
+    /// and each row opens its fuller view.
+    private var showsUsagePanel: Bool { section == .today && !usageStore.displayedProviders.isEmpty }
+
+    private var usagePanel: some View {
         NotchUsageView(companionManager: companionManager, floating: true)
             .frame(width: NotchHomeLayout.usageWidth)
             .frame(maxHeight: .infinity)
             .background {
-                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(DS.Colors.surface1.opacity(0.94))
+                RoundedRectangle(cornerRadius: 22, style: .continuous).fill(DS.Colors.surface1)
                     .overlay {
                         RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.white.opacity(0.08))
                     }
             }
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .padding(.trailing, 40)
             .padding(.top, 14)
             .padding(.bottom, 10)
             .accessibilityIdentifier("notch-home-usage")
@@ -331,8 +356,8 @@ struct NotchUnifiedHome: View {
             NotchTodayProposals(companionManager: companionManager, floating: true, standaloneCard: true,
                                 onSpreadChanged: setSpread, onCloseHome: onClose,
                                 startsSpread: startsSpread, inbox: inbox)
-                .padding(.leading, spread ? 18 : 40)
-                .padding(.trailing, spread ? 18 : 16)
+                .padding(.leading, spread ? 18 : 28)
+                .padding(.trailing, spread ? 18 : (showsUsagePanel ? 0 : 28))
                 .padding(.top, spread ? 0 : 14)
                 .padding(.bottom, spread ? 18 : 10)
                 .frame(maxWidth: spread ? NotchHomeLayout.spreadContentWidth : .infinity)
@@ -344,7 +369,7 @@ struct NotchUnifiedHome: View {
             }
             .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(DS.Colors.surface1.opacity(0.7)))
             .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
-            .padding(.horizontal, 40)
+            .padding(.horizontal, 28)
             .padding(.top, 14)
             .padding(.bottom, 10)
         }
@@ -360,15 +385,18 @@ struct NotchUnifiedHome: View {
 
     private var bottomBand: some View {
         HStack(spacing: 8) {
-            Button {
-                // Straight into main HeyMate's chat, not whichever mate was open last.
-                companionManager.focusMainHeyMateForShortcut()
-                companionManager.openDesktopWindow(section: .chat)
-            } label: {
-                Label(SetupLocalization.text("Chat"), systemImage: "bubble.left.and.bubble.right")
-            }
-            .buttonStyle(NotchHomePillStyle())
-            .keyboardShortcut("1", modifiers: .command)
+            Text(SetupLocalization.format("%@ to talk", companionManager.talkShortcutOption.keyCapsuleLabels
+                .map { KeyCapSymbols.symbol(for: $0) }.joined()))
+                .font(DS.Fonts.caption.weight(.medium))
+                .foregroundStyle(DS.Colors.textTertiary)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
+                .accessibilityHidden(true)
+            Spacer()
+            // The buddy cursor's dock: launch it beside the pointer or park it here.
+            NotchCursorDock(companionManager: companionManager, homePill: true)
+                .accessibilityIdentifier("notch-home-cursor-dock")
             Button {
                 showsAbout.toggle()
             } label: {
@@ -383,18 +411,6 @@ struct NotchUnifiedHome: View {
                     .onAppear { companionManager.setNotchAboutPopoverPresented(true) }
                     .onDisappear { companionManager.setNotchAboutPopoverPresented(false) }
             }
-            // The buddy cursor's dock: launch it beside the pointer or park it here.
-            NotchCursorDock(companionManager: companionManager, homePill: true)
-                .accessibilityIdentifier("notch-home-cursor-dock")
-            Spacer()
-            Text(SetupLocalization.format("%@ to talk", companionManager.talkShortcutOption.keyCapsuleLabels
-                .map { KeyCapSymbols.symbol(for: $0) }.joined()))
-                .font(DS.Fonts.caption.weight(.medium))
-                .foregroundStyle(DS.Colors.textTertiary)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
-                .accessibilityHidden(true)
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 16)

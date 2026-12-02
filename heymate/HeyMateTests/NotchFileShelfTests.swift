@@ -120,4 +120,27 @@ struct FileDropMouthTests {
         #expect(left.maxX < 1420)
         #expect(screen.contains(left))
     }
+
+    @Test func shelfKeepsEachFileOnceUpToTheLimit() {
+        let a = URL(fileURLWithPath: "/tmp/a.txt"), b = URL(fileURLWithPath: "/tmp/b.txt")
+        let first = FileDropMouthController.shelf([], adding: [a, b])
+        #expect(first.files == [a, b])
+        let again = FileDropMouthController.shelf(first.files, adding: [URL(fileURLWithPath: "/tmp/./a.txt")])
+        #expect(again.files == [a, b])
+        #expect(!again.overflow)
+        let many = (0..<30).map { URL(fileURLWithPath: "/tmp/f\($0).txt") }
+        let full = FileDropMouthController.shelf([a], adding: many)
+        #expect(full.files.count == MateFileDrop.maximumItems)
+        #expect(full.overflow)
+    }
+
+    @Test func shelfGrowsWithItsRowsThenScrolls() {
+        let empty = FileDropMouthController.panelHeight(files: 0, hasNotice: false)
+        let one = FileDropMouthController.panelHeight(files: 1, hasNotice: false)
+        let four = FileDropMouthController.panelHeight(files: 4, hasNotice: false)
+        let twenty = FileDropMouthController.panelHeight(files: 20, hasNotice: false)
+        #expect(empty == FileDropMouthController.panelSize.height)
+        #expect(four > one)
+        #expect(twenty == four)
+    }
 }

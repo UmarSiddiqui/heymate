@@ -5,7 +5,9 @@
 //  Shake the pointer while dragging a file and HeyMate pops up beside it
 //  with its mouth open. Drop the file in, and it offers two things to do
 //  with it: Chat (attach it to HeyMate's chat) or Share (the Mac share menu).
-//  Dropping a file on the notch does the same. This replaces the notch shelf.
+//  Dropping a file on the notch does the same. It is also the shelf: drop
+//  more files in and they stack up, drag any of them back out to another
+//  app, and the panel stays put until you close it.
 //
 
 import AppKit
@@ -82,13 +84,28 @@ final class FileDropMouthModel: ObservableObject {
     @Published var isTargeted = false
     @Published var files: [URL] = []
     @Published var notice: String?
+    @Published var height: CGFloat = FileDropMouthController.panelSize.height
+    /// The shelf layout stays once the first file is in, so more drops
+    /// do not bounce the panel back to the big open mouth.
+    @Published var shelfOpen = false
 }
 
 // MARK: - Controller
 
 final class FileDropMouthController {
     static let enabledKey = "fileShakeToFeedHeyMate"
-    nonisolated static let panelSize = CGSize(width: 232, height: 268)
+    nonisolated static let panelSize = CGSize(width: 252, height: 268)
+    /// Shelf rows shown before the list scrolls.
+    nonisolated static let visibleRows = 4
+    nonisolated static let rowHeight: CGFloat = 42
+
+    /// Tall enough for the shelf's rows, up to `visibleRows`.
+    nonisolated static func panelHeight(files: Int, hasNotice: Bool) -> CGFloat {
+        guard files > 0 else { return panelSize.height }
+        let rows = CGFloat(min(files, visibleRows))
+        let list = rows * rowHeight + (rows - 1) * 4
+        return 210 + list + (hasNotice ? 20 : 0)
+    }
 
     private weak var companionManager: CompanionManager?
     private let monitor = FileDragShakeMonitor()
@@ -108,18 +125,24 @@ final class FileDropMouthController {
     }
 
     /// Opens with the mouth already full: for files dropped on the notch.
+    /// With the shelf already out, the files join the ones on it.
     func swallow(_ urls: [URL], near point: CGPoint) -> Bool {
         let files = urls.filter(\.isFileURL)
         guard !files.isEmpty, companionManager?.hasCompletedOnboarding == true else { return false }
-        show(near: point)
+        if !(isShowing && !model.files.isEmpty) { show(near: point) }
         receive(files)
         return true
     }
 
     private func shakeDetected(at point: CGPoint) {
         guard UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true,
-              companionManager?.hasCompletedOnboarding == true,
-              !isShowing || model.phase == .swallowed else { return }
+              companionManager?.hasCompletedOnboarding == true else { return }
+        if isShowing, !model.files.isEmpty {
+            // The shelf comes to the pointer, keeping what is on it.
+            panel?.setFrame(Self.frame(near: point, height: model.height), display: true)
+            return
+        }
+        guard !isShowing else { return }
         show(near: point)
     }
 
@@ -129,6 +152,8 @@ final class FileDropMouthController {
         model.files = []
         model.notice = nil
         model.isTargeted = false
+        model.height = Self.panelSize.height
+        model.shelfOpen = false
         let panel = self.panel ?? makePanel()
         self.panel = panel
         panel.setFrame(Self.frame(near: point), display: true)
@@ -158,6 +183,7 @@ final class FileDropMouthController {
             mate: { [weak self] in self?.mainMate },
             shareAnchor: shareAnchor,
             onDrop: { [weak self] urls in self?.receive(urls) ?? false },
+            onRemove: { [weak self] url in self?.remove(url) },
             onChat: { [weak self] in self?.chat() },
             onShare: { [weak self] in self?.share() },
             onClose: { [weak self] in self?.close() }
@@ -175,20 +201,60 @@ final class FileDropMouthController {
 
     @discardableResult
     private func receive(_ urls: [URL]) -> Bool {
-        let files = Array(urls.filter(\.isFileURL).prefix(MateFileDrop.maximumItems))
-        guard !files.isEmpty else { return false }
+        let incoming = urls.filter(\.isFileURL)
+        guard !incoming.isEmpty else { return false }
         pendingClose?.cancel()
-        model.files = files
+        let merged = Self.shelf(model.files, adding: incoming)
+        model.files = merged.files
         model.isTargeted = false
-        model.notice = urls.count > files.count ? "Took the first \(files.count) files." : nil
+        model.notice = merged.overflow ? "The shelf holds \(MateFileDrop.maximumItems) files." : nil
+        resize()
         model.phase = .swallowing
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(420))
             guard let self, model.phase == .swallowing else { return }
             model.phase = .swallowed
+            model.shelfOpen = true
             panel?.makeKey()
         }
         return true
+    }
+
+    /// Adds files to the shelf once each, newest last, up to the limit.
+    nonisolated static func shelf(_ current: [URL], adding urls: [URL]) -> (files: [URL], overflow: Bool) {
+        var files = current
+        var seen = Set(current.map { $0.standardizedFileURL.path })
+        var overflow = false
+        for url in urls where seen.insert(url.standardizedFileURL.path).inserted {
+            guard files.count < MateFileDrop.maximumItems else { overflow = true; break }
+            files.append(url)
+        }
+        return (files, overflow)
+    }
+
+    private func remove(_ url: URL) {
+        model.files.removeAll { $0 == url }
+        model.notice = nil
+        if model.files.isEmpty {
+            close()
+            return
+        }
+        resize()
+    }
+
+    /// Grows or shrinks with the shelf, keeping its top edge where it is.
+    private func resize() {
+        let height = Self.panelHeight(files: model.files.count, hasNotice: model.notice != nil)
+        model.height = height
+        guard let panel else { return }
+        var frame = panel.frame
+        let top = frame.maxY
+        frame.size.height = height
+        frame.origin.y = top - height
+        if let screen = panel.screen?.visibleFrame, frame.minY < screen.minY + 8 {
+            frame.origin.y = screen.minY + 8
+        }
+        panel.setFrame(frame, display: true, animate: false)
     }
 
     private func chat() {
@@ -221,11 +287,9 @@ final class FileDropMouthController {
         }
     }
 
-    /// Clicks in other apps close it once the file is in.
-    private func clickedElsewhere() {
-        guard isShowing, model.phase != .waiting else { return }
-        close()
-    }
+    /// The shelf stays out while it holds files; only the close button,
+    /// Escape, Chat or Share put it away.
+    private func clickedElsewhere() {}
 
     func close() {
         pendingClose?.cancel()
@@ -234,15 +298,18 @@ final class FileDropMouthController {
         model.phase = .waiting
         model.files = []
         model.notice = nil
+        model.height = Self.panelSize.height
+        model.shelfOpen = false
     }
 
     /// Beside the pointer, on the side with room, inside the visible screen.
-    nonisolated static func frame(near point: CGPoint, visible: CGRect? = nil) -> CGRect {
+    nonisolated static func frame(near point: CGPoint, visible: CGRect? = nil,
+                                  height: CGFloat = panelSize.height) -> CGRect {
         let screen = visible
             ?? NSScreen.screens.first { $0.frame.contains(point) }?.visibleFrame
             ?? NSScreen.main?.visibleFrame
             ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = panelSize
+        let size = CGSize(width: panelSize.width, height: height)
         var x = point.x + 28
         if x + size.width > screen.maxX - 8 { x = point.x - 28 - size.width }
         x = max(screen.minX + 8, min(x, screen.maxX - 8 - size.width))
@@ -284,6 +351,7 @@ struct FileDropMouthView: View {
     let mate: () -> Mate?
     let shareAnchor: ShareAnchor
     let onDrop: ([URL]) -> Bool
+    let onRemove: (URL) -> Void
     let onChat: () -> Void
     let onShare: () -> Void
     let onClose: () -> Void
@@ -293,14 +361,15 @@ struct FileDropMouthView: View {
     @State private var appeared = false
 
     private var still: Bool { reduceMotion || reduceNotchMotion }
-    private var mouthOpen: Bool { model.phase == .waiting || model.phase == .swallowing }
-    private var faceSize: CGFloat { model.phase == .swallowed ? 52 : 104 }
+    private var mouthOpen: Bool { model.phase == .waiting || model.phase == .swallowing || model.isTargeted }
+    private var compact: Bool { model.phase == .swallowed || model.shelfOpen }
+    private var faceSize: CGFloat { compact ? 52 : 104 }
 
     var body: some View {
         VStack(spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
-                if model.phase == .swallowed {
-                    Text("Got it. What now?")
+                if compact {
+                    Text(model.files.count > 1 ? "\(model.files.count) files. What now?" : "Got it. What now?")
                         .font(DS.Fonts.control.weight(.semibold))
                         .foregroundStyle(DS.Colors.textPrimary)
                 }
@@ -319,10 +388,10 @@ struct FileDropMouthView: View {
             }
 
             face
-                .frame(height: model.phase == .swallowed ? 56 : 120)
+                .frame(height: compact ? 56 : 120)
 
-            if model.phase == .swallowed {
-                fileChip
+            if compact {
+                shelfList
                 if let notice = model.notice {
                     Text(notice).font(DS.Fonts.caption).foregroundStyle(DS.Colors.warningText)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -346,7 +415,7 @@ struct FileDropMouthView: View {
                     Text(model.isTargeted ? "Let go" : "Drop it in")
                         .font(DS.Fonts.control.weight(.semibold))
                         .foregroundStyle(DS.Colors.textPrimary)
-                    Text("HeyMate swallows it, then asks what to do.")
+                    Text("Drop one file or many. Drag them back out any time.")
                         .font(DS.Fonts.caption)
                         .foregroundStyle(DS.Colors.textSecondary)
                         .multilineTextAlignment(.center)
@@ -356,8 +425,7 @@ struct FileDropMouthView: View {
             Spacer(minLength: 0)
         }
         .padding(14)
-        .frame(width: FileDropMouthController.panelSize.width - 12,
-               height: FileDropMouthController.panelSize.height - 12)
+        .frame(width: FileDropMouthController.panelSize.width - 12, height: model.height - 12)
         .background(
             RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(Color(red: 0.08, green: 0.08, blue: 0.08))
@@ -374,7 +442,7 @@ struct FileDropMouthView: View {
         .dropDestination(for: URL.self) { urls, _ in onDrop(urls) } isTargeted: { model.isTargeted = $0 }
         .animation(still ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: model.phase)
         .animation(still ? nil : .easeOut(duration: 0.16), value: model.isTargeted)
-        .environment(\.colorScheme, .dark)
+        .alwaysDarkSurface()
         .onAppear {
             withAnimation(still ? nil : .spring(response: 0.3, dampingFraction: 0.72)) { appeared = true }
         }
@@ -397,18 +465,14 @@ struct FileDropMouthView: View {
             } else {
                 Circle().fill(DS.Colors.textPrimary).frame(width: size, height: size)
             }
-            // The mouth: wide open while waiting, gulping as the file goes in.
-            Ellipse()
-                .fill(Color(red: 0.16, green: 0.06, blue: 0.06))
-                .overlay(alignment: .bottom) {
-                    Ellipse().fill(Color(red: 0.81, green: 0.29, blue: 0.47))
-                        .frame(width: size * 0.16, height: size * 0.07)
-                        .offset(y: -size * 0.02)
-                        .opacity(mouthOpen ? 1 : 0)
-                }
-                .frame(width: size * (mouthOpen ? 0.34 : 0.16),
-                       height: size * (model.isTargeted ? 0.3 : (mouthOpen ? 0.22 : 0.05)))
-                .offset(y: size * 0.17)
+            // The mouth: open while waiting, wider when a file hovers, shut
+            // (the face's own mouth) once the file is in.
+            OpenMouth()
+                .frame(width: size * (model.isTargeted ? 0.26 : 0.2),
+                       height: size * (model.isTargeted ? 0.2 : 0.14))
+                .scaleEffect(x: 1, y: mouthOpen ? 1 : 0.05, anchor: .top)
+                .opacity(mouthOpen ? 1 : 0)
+                .offset(y: size * 0.26)
             if model.phase == .swallowing {
                 Image(systemName: "doc.fill")
                     .font(.system(size: 26, weight: .medium))
@@ -420,37 +484,118 @@ struct FileDropMouthView: View {
         .accessibilityHidden(true)
     }
 
-    private var fileChip: some View {
-        HStack(spacing: 10) {
-            Image(systemName: model.files.count > 1 ? "doc.on.doc.fill" : "doc.fill")
-                .font(.system(size: 18))
-                .foregroundStyle(DS.Colors.textSecondary)
-                .frame(width: 30, height: 36)
-                .background(RoundedRectangle(cornerRadius: 6).fill(DS.Colors.surface3))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.files.count > 1 ? "\(model.files.count) files" : (model.files.first?.lastPathComponent ?? ""))
+    private var shelfList: some View {
+        ScrollView(.vertical) {
+            VStack(spacing: 4) {
+                ForEach(model.files, id: \.self) { url in
+                    ShelfFileRow(url: url, onRemove: { onRemove(url) })
+                }
+            }
+        }
+        .scrollIndicators(model.files.count > FileDropMouthController.visibleRows ? .automatic : .never)
+        .frame(height: CGFloat(min(model.files.count, FileDropMouthController.visibleRows))
+               * FileDropMouthController.rowHeight
+               + CGFloat(max(min(model.files.count, FileDropMouthController.visibleRows) - 1, 0)) * 4)
+    }
+}
+
+/// One file on the shelf: its real icon, name and size. Drag it out to
+/// another app; the x takes it off the shelf.
+private struct ShelfFileRow: View {
+    let url: URL
+    let onRemove: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                .resizable()
+                .interpolation(.high)
+                .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(url.lastPathComponent)
                     .font(DS.Fonts.caption.weight(.semibold))
                     .foregroundStyle(DS.Colors.textPrimary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(detail)
+                Text(Self.size(of: url))
                     .font(DS.Fonts.micro)
                     .foregroundStyle(DS.Colors.textTertiary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
+            Button(action: onRemove) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8, weight: .bold))
+                    .frame(width: 18, height: 18)
+                    .background(Circle().fill(DS.Colors.surface3))
+                    .foregroundStyle(DS.Colors.textSecondary)
+            }
+            .buttonStyle(.plain)
+            .opacity(hovered ? 1 : 0)
+            .accessibilityLabel("Remove \(url.lastPathComponent)")
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(DS.Colors.surface1))
+        .padding(.horizontal, 8)
+        .frame(height: FileDropMouthController.rowHeight)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(hovered ? DS.Colors.surface2 : DS.Colors.surface1))
+        .contentShape(Rectangle())
+        .onHover { hovered = $0 }
+        .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
+        .help(url.path)
     }
 
-    private var detail: String {
-        if model.files.count > 1 {
-            return model.files.prefix(2).map(\.lastPathComponent).joined(separator: ", ")
-        }
-        guard let url = model.files.first,
-              let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return "File" }
+    static func size(of url: URL) -> String {
+        guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey]) else { return "File" }
+        if values.isDirectory == true { return "Folder" }
+        guard let bytes = values.fileSize else { return "File" }
         return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    }
+}
+
+/// A cartoon open mouth: a gently curved top lip, a deep round bottom, a
+/// row of top teeth and a tongue, with a darker lip line around it all.
+private struct OpenMouth: View {
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack(alignment: .top) {
+                LinearGradient(colors: [Color(red: 0.2, green: 0.04, blue: 0.07),
+                                        Color(red: 0.38, green: 0.08, blue: 0.12)],
+                               startPoint: .top, endPoint: .bottom)
+                // Top teeth, just under the lip.
+                RoundedRectangle(cornerRadius: h * 0.08, style: .continuous)
+                    .fill(Color.white)
+                    .frame(width: w * 0.64, height: h * 0.24)
+                    .offset(y: h * 0.04)
+                // Tongue, resting in the bottom of the mouth.
+                Ellipse()
+                    .fill(Color(red: 0.95, green: 0.45, blue: 0.53))
+                    .frame(width: w * 0.66, height: h * 0.62)
+                    .offset(y: h * 0.62)
+            }
+            .frame(width: w, height: h)
+            .clipShape(MouthShape())
+            .overlay(MouthShape().stroke(Color(red: 0.4, green: 0.16, blue: 0.13), lineWidth: max(1, w * 0.05)))
+        }
+    }
+}
+
+private struct MouthShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let w = rect.width, h = rect.height
+        var path = Path()
+        let left = CGPoint(x: rect.minX, y: rect.minY + h * 0.18)
+        let right = CGPoint(x: rect.maxX, y: rect.minY + h * 0.18)
+        path.move(to: left)
+        // Top lip: a soft upward curve.
+        path.addQuadCurve(to: right, control: CGPoint(x: rect.midX, y: rect.minY - h * 0.12))
+        // Round bottom.
+        path.addCurve(to: left,
+                      control1: CGPoint(x: rect.maxX + w * 0.02, y: rect.maxY + h * 0.2),
+                      control2: CGPoint(x: rect.minX - w * 0.02, y: rect.maxY + h * 0.2))
+        path.closeSubpath()
+        return path
     }
 }
 
