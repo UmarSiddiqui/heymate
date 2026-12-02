@@ -135,17 +135,17 @@ enum DS {
         static let surface4 = Color(hex: "#373737")
 
         // ── Paper (notch Today cards) ────────────────────────────────
-        // Matte off-white cards that sit on the notch's black home. Neutral
-        // only: the accent stays the single color on them.
+        // Warm cream paper cards that sit on the notch's black home (the
+        // user's pick, 2026-12-02). The accent stays the single color on them.
 
         /// Paper card fill.
-        static let paper = Color(hex: "#F4F4F2")
+        static let paper = Color(hex: "#F5F0E4")
 
         /// The header strip along the top of a paper card.
-        static let paperStrip = Color(hex: "#E7E7E4")
+        static let paperStrip = Color(hex: "#EBE4D3")
 
         /// A second sheet in a paper stack, slightly darker than the top one.
-        static let paperShade = Color(hex: "#DCDCD8")
+        static let paperShade = Color(hex: "#E0D8C4")
 
         /// Hairline outline and dot texture on paper.
         static let paperRule = Color.black.opacity(0.08)

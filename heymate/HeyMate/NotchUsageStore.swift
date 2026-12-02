@@ -857,7 +857,9 @@ final class NotchUsageStore: ObservableObject {
                     return String(cString: text)
                 }
             }
-            guard let token = value("cursorAuth/accessToken"), !token.isEmpty else { throw NotchUsageFailure.signIn }
+            guard let stored = value("cursorAuth/accessToken"), !stored.isEmpty else { throw NotchUsageFailure.signIn }
+            // Newer Grok Build versions encrypt the token at rest.
+            let token = try CursorSafeStorage.decrypt(stored, interactive: interactive)
             var account = value("cursorAuth/stripeMembershipAuthId")
             if account?.isEmpty != false {
                 let parts = token.split(separator: ".")
