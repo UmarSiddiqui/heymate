@@ -55,15 +55,16 @@ struct ComposioKeyRow: View {
         isSavingComposioAPIKey = true
 
         Task {
+            // The key alone is enough to list and connect web apps, so show
+            // them straight away instead of waiting for the tool server to
+            // start (it can be slow or need Node first).
+            await companionManager.composioToolkitDirectory.reload(apiKey: key)
             await companionManager.connectorRuntime.connect(composioConnector)
             let state = companionManager.connectorStore.connectionState(for: ComposioSessionStore.connectorID)
             switch state {
             case .connected:
                 composioStatusMessage = "Ready. Web apps below can now connect."
                 composioStatusTone = .positive
-                await companionManager.composioToolkitDirectory.loadDefaultPage(
-                    apiKey: companionManager.composioConnections.apiKey
-                )
             case .needsAttention(let reason):
                 composioStatusMessage = reason
                 composioStatusTone = .attention

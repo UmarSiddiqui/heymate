@@ -179,6 +179,12 @@ final class ComposioToolkitDirectory: ObservableObject {
         await fetch(apiKey: apiKey, search: nil, limit: Self.defaultPageSize, cacheAsDefault: true)
     }
 
+    /// A new key can see different apps: drop the cached page and fetch again.
+    func reload(apiKey: String?) async {
+        cachedDefaultPage = nil
+        await loadDefaultPage(apiKey: apiKey)
+    }
+
     /// Debounced search. Empty query restores the default page rather than
     /// firing a request for nothing.
     func search(_ query: String, apiKey: String?) {
