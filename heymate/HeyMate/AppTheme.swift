@@ -27,6 +27,7 @@ enum AppTheme {
 
     /// Curated chips that stay readable as a 1.5pt rim on black bezel.
     static let swatches: [Swatch] = [
+        Swatch(hex: "22C55E", name: "Leaf"),
         Swatch(hex: "3380FF", name: "Signal"),
         Swatch(hex: "8B7CFF", name: "Iris"),
         Swatch(hex: "34D399", name: "Mint"),

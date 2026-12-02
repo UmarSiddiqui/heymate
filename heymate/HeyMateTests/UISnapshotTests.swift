@@ -638,6 +638,71 @@ struct UISnapshotTests {
         return manager
     }
 
+    @Test(.enabled(if: outputDirectory != nil))
+    func todayOffer() throws {
+        let now = Date()
+        let titles = [("I'll check why sayheymate.com failed to load", "Vercel"),
+                      ("I'll draft the Vietnam trip budget for two", "Trip Scout chats"),
+                      ("I'll write HeyMate's Show HN post", "GitHub")]
+        var mate = Mate(id: UUID(), name: "HeyMate", job: "Talks with you", pinned: false, archived: false, unreadCount: 0,
+                        createdAt: now, updatedAt: now, memoryNote: "")
+        mate.faceAssetName = BlobatarCharacter.automaticToken
+        let items = titles.map { title, source in
+            let proposal = MateHeartbeatProposal(id: UUID(), title: title, whyNow: "why", prompt: "go", needsApproval: nil,
+                                                 createdAt: now, expiresAt: now.addingTimeInterval(3600), source: source)
+            return MateInboxItem(id: proposal.id, mateID: mate.id, mateName: mate.name, chatID: UUID(), createdAt: now,
+                                 resolvedAt: nil, resolutionSummary: nil, kind: .proposal(proposal))
+        }
+        try Self.render(TodayOfferView(items: items, count: 7, ink: .blue, mates: [mate],
+                                       onNotNow: {}, onSeeAll: {}, onHover: { _ in }),
+                        size: CGSize(width: 440, height: 268), dark: true, name: "today-offer", settle: 1.2)
+    }
+
+    @Test(.enabled(if: outputDirectory != nil))
+    func workDoneDrop() throws {
+        let now = Date()
+        var mate = Mate(id: UUID(), name: "Emily", job: "Inbox", pinned: false, archived: false, unreadCount: 0,
+                        createdAt: now, updatedAt: now, memoryNote: "")
+        mate.faceAssetName = BlobatarCharacter.automaticToken
+        let reply = "The site failed because the old Vercel alias still points at a deleted deployment.\n\nFix: repoint it to production, then purge the Cloudflare cache. Steps below.\n1. Open Vercel\n2. Domains\n3. Reassign"
+        try Self.render(WorkDoneView(title: "Why sayheymate.com failed", summary: WorkDoneDocument.summary(reply), mate: mate,
+                                     reply: reply, document: nil, onOpenDocument: {}, onFullReport: {}, onClose: {},
+                                     onHover: { _ in }),
+                        size: CGSize(width: 560, height: 150), dark: true, name: "work-done", settle: 1.2)
+    }
+
+    @Test(.enabled(if: outputDirectory != nil))
+    func fileDropShelf() throws {
+        let now = Date()
+        let mate = Mate(id: UUID(), name: "Milo", job: "Main", pinned: false, archived: false, unreadCount: 0,
+                        createdAt: now, updatedAt: now, memoryNote: "")
+        let size = FileDropMouthController.panelSize
+        for targeted in [false, true] {
+            let model = FileDropMouthModel()
+            model.isTargeted = targeted
+            try Self.render(FileDropMouthView(model: model, mate: { mate }, shareAnchor: ShareAnchor(), onDrop: { _ in true },
+                                              onRemove: { _ in }, onChat: {}, onShare: {}, onClose: {}),
+                            size: size, dark: true, name: targeted ? "drop-mouth-targeted" : "drop-mouth", settle: 1.0)
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let files = ["Q4 plan.pdf", "MomoTycoon-beta-43.aab", "notes.md"].map { root.appendingPathComponent($0) }
+        for file in files { try Data(repeating: 1, count: 40_000).write(to: file) }
+        let model = FileDropMouthModel()
+        model.files = files
+        model.phase = .swallowed
+        model.shelfOpen = true
+        model.height = FileDropMouthController.panelHeight(files: files.count, hasNotice: false)
+        try Self.render(FileDropMouthView(model: model, mate: { mate }, shareAnchor: ShareAnchor(), onDrop: { _ in true },
+                                          onRemove: { _ in }, onChat: {}, onShare: {}, onClose: {}),
+                        size: CGSize(width: size.width, height: model.height), dark: true, name: "drop-shelf", settle: 1.0)
+        // Always-black surfaces must stay light-on-dark when the Mac is in light mode.
+        try Self.render(FileDropMouthView(model: model, mate: { mate }, shareAnchor: ShareAnchor(), onDrop: { _ in true },
+                                          onRemove: { _ in }, onChat: {}, onShare: {}, onClose: {}),
+                        size: CGSize(width: size.width, height: model.height), dark: false, name: "drop-shelf-light", settle: 1.0)
+    }
+
     // MARK: Rendering
 
     static func render<V: View>(_ view: V, size: CGSize, dark: Bool, name: String, settle: TimeInterval = 0.8) throws {

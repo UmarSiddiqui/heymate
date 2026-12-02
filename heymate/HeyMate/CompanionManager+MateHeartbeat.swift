@@ -289,8 +289,19 @@ extension CompanionManager: MateHeartbeatTicking {
             }
             let status: String
             do {
-                let reply = try await self.runHeartbeatTurn(for: currentMate, context: MateHeartbeatContext.render(inputs),
-                    maxItems: manualCheck ? MateHeartbeatParser.refreshProposals : MateHeartbeatParser.scheduledProposals)
+                let context = MateHeartbeatContext.render(inputs)
+                let maxItems = manualCheck ? MateHeartbeatParser.refreshProposals : MateHeartbeatParser.scheduledProposals
+                let reply: String
+                do {
+                    reply = try await self.runHeartbeatTurn(for: currentMate, context: context, maxItems: maxItems)
+                } catch let failure as MateAgentServeSession.Failure where Self.restartsHeartbeatSession(failure) {
+                    // A check-in cut short (say, by a restart) leaves its session
+                    // waiting to recover a turn it cannot prove. Check-ins carry
+                    // their whole context every time, so start a fresh session.
+                    HeyMateLog.log("💓 Heartbeat for \(mate.name) starting a fresh session after: \(failure.localizedDescription)")
+                    self.restartHeartbeatSession(for: mate.id)
+                    reply = try await self.runHeartbeatTurn(for: currentMate, context: context, maxItems: maxItems)
+                }
                 if let drafts = MateHeartbeatParser.parse(reply) {
                     let filed = self.fileProposals(drafts, for: mate, now: Date())
                     status = filed == 0 ? "Nothing worth proposing" : (filed == 1 ? "Proposed 1 thing" : "Proposed \(filed) things")
@@ -305,6 +316,19 @@ extension CompanionManager: MateHeartbeatTicking {
             self.heartbeatStore.update(mate.id) { $0.lastStatus = status }
             self.mateRoutineScheduler.schedulesChanged()
         }
+    }
+
+    nonisolated static func restartsHeartbeatSession(_ failure: MateAgentServeSession.Failure) -> Bool {
+        switch failure {
+        case .replayGap, .submissionUncertain, .cancellationUnconfirmed, .priorWorkRunning: true
+        default: false
+        }
+    }
+
+    private func restartHeartbeatSession(for mateID: UUID) {
+        let old = heartbeatStore.mate(mateID).sessionChatID
+        Self.heartbeatClients.removeValue(forKey: old)
+        heartbeatStore.update(mateID) { $0.sessionChatID = UUID() }
     }
 
     private func runHeartbeatTurn(for mate: Mate, context: String, maxItems: Int) async throws -> String {
@@ -469,6 +493,7 @@ extension CompanionManager: MateHeartbeatTicking {
             }
         }
         Self.heartbeatNotifier.notifyProposals(mateID: mate.id, mateName: mate.name, firstTitle: kept[0].title, count: kept.count)
+        todayOffer.offer(companionManager: self)
         return kept.count
     }
 
@@ -493,7 +518,11 @@ extension CompanionManager: MateHeartbeatTicking {
         decideMateProposal(id: id, action: action) != nil
     }
 
-    func decideMateProposal(id: UUID, action: MateHeartbeatAction) -> ProposalActionResult? {
+    /// `adjustment` is what the person typed or said under Adjust on the card:
+    /// the suggestion starts with that change instead of opening the chat.
+    func decideMateProposal(id: UUID, action: MateHeartbeatAction, adjustment: String? = nil) -> ProposalActionResult? {
+        let trimmed = adjustment?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let change = trimmed?.isEmpty == false ? trimmed : nil
         guard let item = mateInbox.items.first(where: { $0.id == id && $0.resolvedAt == nil }),
               let proposal = item.proposal,
               item.isPendingAttention || (item.isQueuedProposal && action == .skip),
@@ -503,13 +532,14 @@ extension CompanionManager: MateHeartbeatTicking {
         switch action {
         case .approve:
             guard proposal.recurrence == nil else { return nil }
+            let prompt = change.map { proposal.prompt + "\n\nThe person adjusted this before approving it: " + $0 } ?? proposal.prompt
             if mateInbox.queuedProposals.contains(where: { $0.mateID == item.mateID })
-                || !startMateProposal(item, prompt: proposal.prompt) {
-                guard mateInbox.queueProposal(id: id) else { return nil }
+                || !startMateProposal(item, prompt: prompt) {
+                guard mateInbox.queueProposal(id: id, prompt: change == nil ? nil : prompt) else { return nil }
                 mateRoutineScheduler.schedulesChanged()
                 return .queued
             }
-            outcome = .approved
+            outcome = change == nil ? .approved : .adjusted
             result = .started
         case .adjust:
             guard proposal.recurrence == nil else { return nil }

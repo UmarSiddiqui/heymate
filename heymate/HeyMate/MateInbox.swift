@@ -167,11 +167,17 @@ final class MateInboxStore: ObservableObject {
             .sorted { ($0.proposalQueuedAt ?? $0.createdAt) < ($1.proposalQueuedAt ?? $1.createdAt) }
     }
 
-    func queueProposal(id: UUID, now: Date = Date()) -> Bool {
+    /// `prompt` replaces the proposal's prompt, for a suggestion the person
+    /// adjusted before approving, so the queued run does what they asked.
+    func queueProposal(id: UUID, now: Date = Date(), prompt: String? = nil) -> Bool {
         guard let index = items.firstIndex(where: { $0.id == id && $0.isPendingAttention && $0.proposal != nil && $0.proposal?.recurrence == nil })
         else { return false }
         var item = items[index]
         item.proposalQueuedAt = now
+        if let prompt, var proposal = item.proposal {
+            proposal.prompt = prompt
+            item.kind = .proposal(proposal)
+        }
         return persistProposalDecision(item, at: index)
     }
 
@@ -380,6 +386,16 @@ extension CompanionManager {
         }
         let preview = AgentReplyBlocks.extract(from: reply).spokenText
         mateInbox.finishWork(id, state: .resultReady, result: preview, resultKey: resultKey)
+        // Only when the person is not already looking at this chat.
+        let watching = currentChat.id == owner.chatID && isDesktopWindowVisible
+        if !watching, let work = mateInbox.work.first(where: { $0.id == id }) {
+            let mate = mateDirectory.mates.first { $0.id == owner.mateID }
+            workDone.present(title: work.title, mate: mate, reply: reply) { [weak self] in
+                self?.openMate(id: owner.mateID)
+                self?.openChat(id: owner.chatID)
+                self?.openDesktopWindow(section: .chat)
+            }
+        }
     }
 
     func presentMateWorkRequest(
