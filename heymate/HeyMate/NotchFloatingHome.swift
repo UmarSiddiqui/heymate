@@ -69,8 +69,7 @@ nonisolated struct TodayPlanHover {
 nonisolated enum NotchHomeLayout {
     static let gap: CGFloat = 12
     /// Compact, like a card dropped from the notch, not a dashboard.
-    static let restingSize = CGSize(width: 860, height: 440)
-    static let usageWidth: CGFloat = 250
+    static let restingSize = CGSize(width: 720, height: 440)
     /// Spread fills the visible screen; the frame clamps it.
     static let spreadSize = CGSize(width: 100_000, height: 100_000)
     /// The spread deck's content stays readable on wide displays.
@@ -154,6 +153,7 @@ struct NotchUnifiedHome: View {
     @State private var section: Section = .today
     @State private var spread = false
     @State private var showsAbout = false
+    @State private var showsUsage = false
     @ObservedObject private var usageStore = NotchUsageStore.shared
 
     private var docked: Bool { topInset > 0 }
@@ -166,14 +166,8 @@ struct NotchUnifiedHome: View {
                     .padding(.top, docked ? 2 : 8)
                     .transition(.opacity)
             }
-            HStack(alignment: .top, spacing: 12) {
-                sectionContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !spread, showsUsagePanel {
-                    usagePanel.transition(.opacity)
-                }
-            }
-            .padding(.trailing, !spread && showsUsagePanel ? 28 : 0)
+            sectionContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             if !spread {
                 bottomBand.transition(.opacity)
             }
@@ -265,22 +259,29 @@ struct NotchUnifiedHome: View {
             .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
     }
 
-    /// AI usage sits beside the main card, the same height, once any
-    /// provider is switched on: app icons, rings and resets at a glance,
-    /// and each row opens its fuller view.
-    private var showsUsagePanel: Bool { section == .today && !usageStore.displayedProviders.isEmpty }
+    /// AI usage is one small pill in the bottom row: a ring per tool and the
+    /// next reset. It opens the fuller view.
+    private var showsUsagePill: Bool { !usageStore.displayedProviders.isEmpty }
 
-    private var usagePanel: some View {
-        NotchUsageView(companionManager: companionManager, floating: true)
-            .frame(width: NotchHomeLayout.usageWidth)
-            .frame(maxHeight: .infinity)
-            .background(DS.Colors.surface1)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            // Same tray as the Today card, so the two read as a pair.
-            .modifier(NotchCardTray())
-            .padding(.top, 14)
-            .padding(.bottom, 10)
-            .accessibilityIdentifier("notch-home-usage")
+    private var usagePill: some View {
+        Button {
+            showsUsage.toggle()
+        } label: {
+            NotchUsageView(companionManager: companionManager, compact: true)
+                .padding(.horizontal, 10)
+                .frame(height: 32)
+                .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .help(SetupLocalization.text("AI usage"))
+        .accessibilityIdentifier("notch-home-usage")
+        .popover(isPresented: $showsUsage, arrowEdge: .bottom) {
+            NotchUsageView(companionManager: companionManager, floating: true)
+                .frame(width: 300, height: 330)
+                .padding(.vertical, 8)
+        }
     }
 
     private func iconPill(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -358,7 +359,7 @@ struct NotchUnifiedHome: View {
                                 onSpreadChanged: setSpread, onCloseHome: onClose,
                                 startsSpread: startsSpread, inbox: inbox)
                 .padding(.leading, spread ? 18 : 28)
-                .padding(.trailing, spread ? 18 : (showsUsagePanel ? 0 : 28))
+                .padding(.trailing, spread ? 18 : 28)
                 .padding(.top, spread ? 0 : 14)
                 .padding(.bottom, spread ? 18 : 10)
                 .frame(maxWidth: spread ? NotchHomeLayout.spreadContentWidth : .infinity)
@@ -394,6 +395,7 @@ struct NotchUnifiedHome: View {
                 .frame(height: 32)
                 .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
                 .accessibilityHidden(true)
+            if showsUsagePill { usagePill }
             Spacer()
             // The buddy cursor's dock: launch it beside the pointer or park it here.
             NotchCursorDock(companionManager: companionManager, homePill: true)
