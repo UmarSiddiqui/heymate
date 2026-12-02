@@ -115,9 +115,16 @@ final class NotchHomeSizing: ObservableObject {
 
 struct NotchFocusBackdrop: View {
     var body: some View {
-        // A see-through dim: the screen stays visible, the home still reads.
-        LinearGradient(colors: [.black.opacity(0.64), .black.opacity(0.5)],
-                       startPoint: .top, endPoint: .bottom)
+        // Darkest along the top, so the menu bar and browser bars beside the
+        // black panel fade into it and the panel stops reading as a box.
+        // Fades out by the lower third so the rest of the screen stays usable.
+        LinearGradient(stops: [
+            .init(color: .black.opacity(0.9), location: 0),
+            .init(color: .black.opacity(0.78), location: 0.12),
+            .init(color: .black.opacity(0.45), location: 0.38),
+            .init(color: .black.opacity(0.18), location: 0.62),
+            .init(color: .black.opacity(0.06), location: 1)
+        ], startPoint: .top, endPoint: .bottom)
             .accessibilityHidden(true)
     }
 }
@@ -184,6 +191,9 @@ struct NotchUnifiedHome: View {
                 }
                 sectionContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if !spread, section == .today {
+                    pageDots.padding(.top, 6)
+                }
                 if !spread {
                     bottomBand.transition(.opacity)
                 }
@@ -352,23 +362,10 @@ struct NotchUnifiedHome: View {
     // MARK: Corner pills
 
     private var topBand: some View {
-        HStack(spacing: 8) {
-            if spread {
-                Spacer()
-            } else {
-                // The pills sit right beside the hardware notch, as if it grew them.
-                Spacer(minLength: 0)
-                sectionSwitch
-                Color.clear.frame(width: notchWidth + 20, height: 1)
-                iconPill("gearshape", label: "Settings") {
-                    companionManager.openDesktopWindow(section: .settings)
-                }
-                .keyboardShortcut("3", modifiers: .command)
-                Spacer(minLength: 0)
-            }
-        }
-        .padding(.horizontal, 14)
-        .frame(height: max(topInset, 44))
+        // Nothing beside the notch: the panel reads as the notch growing.
+        // Switching sections and Settings live in the bottom row.
+        Color.clear
+            .frame(height: spread ? max(topInset, 44) : max(topInset, 12))
     }
 
     private var sectionSwitch: some View {
@@ -574,18 +571,21 @@ struct NotchUnifiedHome: View {
 
     private var bottomBand: some View {
         HStack(spacing: 8) {
-            Text(SetupLocalization.format("%@ to talk", companionManager.talkShortcutOption.keyCapsuleLabels
-                .map { KeyCapSymbols.symbol(for: $0) }.joined()))
-                .font(DS.Fonts.caption.weight(.medium))
-                .foregroundStyle(DS.Colors.textTertiary)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
-                .accessibilityHidden(true)
-            if showsUsagePill { usagePill }
+            // The talk hint gives way first when the row runs out of room.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    talkHint
+                    if showsUsagePill { usagePill }
+                }
+                if showsUsagePill { usagePill } else { talkHint }
+            }
+            .layoutPriority(-1)
             Spacer(minLength: 8)
-            if section == .today { pageDots }
-            Spacer(minLength: 8)
+            sectionSwitch
+            iconPill("gearshape", label: "Settings") {
+                companionManager.openDesktopWindow(section: .settings)
+            }
+            .keyboardShortcut("3", modifiers: .command)
             // The buddy cursor's dock: launch it beside the pointer or park it here.
             NotchCursorDock(companionManager: companionManager, homePill: true)
                 .accessibilityIdentifier("notch-home-cursor-dock")
@@ -604,8 +604,21 @@ struct NotchUnifiedHome: View {
                     .onDisappear { companionManager.setNotchAboutPopoverPresented(false) }
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 16)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 14)
+    }
+
+    private var talkHint: some View {
+        Text(SetupLocalization.format("%@ to talk", companionManager.talkShortcutOption.keyCapsuleLabels
+            .map { KeyCapSymbols.symbol(for: $0) }.joined()))
+            .font(DS.Fonts.caption.weight(.medium))
+            .foregroundStyle(DS.Colors.textTertiary)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
+            .accessibilityHidden(true)
     }
 
     private func motion(_ animation: Animation) -> Animation? {
