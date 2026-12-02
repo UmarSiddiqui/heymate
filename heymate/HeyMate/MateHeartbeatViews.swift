@@ -362,7 +362,8 @@ struct NotchTodayProposals: View {
                                 .foregroundStyle(DS.Colors.paperInkSecondary)
                             mateFaces(preview).padding(.top, 6)
                         }
-                        .frame(width: max(150, proxy.size.width - stackWidth - 30), alignment: .leading)
+                        // Stop short of the idea cards so the title never runs under them.
+                        .frame(width: max(150, stripX - 34), alignment: .leading)
                         .padding(.leading, 22)
                         .frame(maxHeight: .infinity, alignment: .center)
                         .padding(.bottom, 40)

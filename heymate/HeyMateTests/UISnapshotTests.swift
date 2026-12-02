@@ -532,6 +532,29 @@ struct UISnapshotTests {
                 settle: 3
             )
         }
+        // The AI usage card, scrolled to from the bottom pill.
+        try Self.render(
+            NotchUnifiedHome(companionManager: manager, sizing: NotchHomeSizing(size: NotchHomeLayout.restingSize),
+                             topInset: 38, notchWidth: 200, startsOnUsage: true, inbox: inbox)
+                .background(Color(white: 0.32)),
+            size: NotchHomeLayout.restingSize,
+            dark: true,
+            name: "notch-home-usage",
+            settle: 3
+        )
+        let asker = manager.mates[1]
+        _ = inbox.record(MateInboxItem(id: UUID(), mateID: asker.id, mateName: asker.name, chatID: UUID(),
+                                       createdAt: Date(), resolvedAt: nil, resolutionSummary: nil,
+                                       kind: .question(prompt: "Send the 3 pitches now? Drafts are in Gmail.",
+                                                       defaultAnswer: nil,
+                                                       choices: ["Send all 3", "Show me first", "Hold till Friday"])))
+        try Self.render(
+            NotchMatesInboxCard(companionManager: manager, inbox: inbox).padding(20).frame(width: 700, height: 380),
+            size: CGSize(width: 700, height: 380),
+            dark: true,
+            name: "notch-home-mates",
+            settle: 2
+        )
     }
 
     /// Work on paper: chat task cards in three states, and proposals as
