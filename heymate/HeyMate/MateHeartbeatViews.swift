@@ -518,7 +518,9 @@ struct NotchTodayProposals: View {
     /// Neighbours overlap a little sideways, like cards dropped on a desk.
     /// Rows never overlap, so every card's buttons stay reachable.
     private static let tileStep = CGSize(width: 282, height: 248)
-    private static let sheetWidth: CGFloat = 272
+    private static let sheetWidth: CGFloat = 304
+    /// How far the plan sheet stays tucked under the open card's edge.
+    private static let sheetTuck: CGFloat = 40
     private static let jitter: [CGFloat] = [0, 7, -4, 6, -6, 4, -7, 3]
 
     /// Rows of up to four tiles, each row centred, with a slight vertical jitter.
@@ -556,7 +558,7 @@ struct NotchTodayProposals: View {
         let row = open / perRow
         // The sheet reaches this far past the open card's edge; a neighbour on
         // that side starts only (step - tile/2) past the open card's centre.
-        let sheetReach = tileSize.width / 2 - 34 + sheetWidth + 10
+        let sheetReach = tileSize.width / 2 - sheetTuck + sheetWidth + 10
         let gap = max(0, sheetReach - (tileStep.width - tileSize.width / 2))
         let openBottom = max(tileSize.height + cardExtra, sheetHeight + 8)
         let drop = max(0, openBottom - tileSize.height + 6)
@@ -588,23 +590,24 @@ struct NotchTodayProposals: View {
                     drawnTile(id: item.id, index: index, total: items.count, drawsOut: true) {
                         paperTile(item, proposal, index: index, expanded: expanded)
                             .frame(width: Self.tileSize.width, height: Self.tileSize.height + grow)
+                            // The plan is part of the open card's own layer, drawn under it,
+                            // so it can only slide out from behind the card, never cover it.
+                            .background(alignment: side > 0 ? .topTrailing : .topLeading) {
+                                if expanded {
+                                    planSheet(proposal, id: item.id, mateName: item.mateName,
+                                              tucked: side > 0 ? .leading : .trailing)
+                                        .frame(width: Self.sheetWidth)
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { planSheetHeight = $0 }
+                                        .offset(x: side * (Self.sheetWidth - Self.sheetTuck), y: 8)
+                                        .transition(.offset(x: -side * (Self.sheetWidth - Self.sheetTuck))
+                                            .combined(with: .opacity))
+                                }
+                            }
                     }
                     // The open card grows downward from where its top was.
                     .position(x: open.slots[index].x, y: open.slots[index].y + grow / 2)
                     .zIndex(expanded ? 20 : Double(index))
                 }
-            }
-            if let activeIndex, let active, let proposal = active.proposal {
-                let slot = open.slots[activeIndex]
-                let reach = Self.tileSize.width / 2 + Self.sheetWidth / 2 - 34
-                let top = slot.y - Self.tileSize.height / 2 + 8
-                planSheet(proposal, id: active.id, mateName: active.mateName)
-                    .frame(width: Self.sheetWidth)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { planSheetHeight = $0 }
-                    .position(x: slot.x + side * reach, y: top + planSheetHeight / 2)
-                    .zIndex(19)
-                    .id(active.id)
-                    .transition(.offset(x: -side * 90).combined(with: .opacity))
             }
         }
         .frame(width: layout.size.width, height: layout.size.height + open.extraHeight, alignment: .topLeading)
@@ -628,8 +631,12 @@ struct NotchTodayProposals: View {
     }
 
     /// The plan, on a yellow lined sheet tucked behind the card you are looking at.
-    private func planSheet(_ proposal: MateHeartbeatProposal, id: UUID, mateName: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func planSheet(_ proposal: MateHeartbeatProposal, id: UUID, mateName: String,
+                           tucked: HorizontalEdge) -> some View {
+        // The tucked edge sits under the card; keep every word clear of it.
+        let leadingTuck = tucked == .leading ? Self.sheetTuck : 0
+        let trailingTuck = tucked == .trailing ? Self.sheetTuck : 0
+        return VStack(alignment: .leading, spacing: 0) {
             notepadLabel(SetupLocalization.text("The plan"), icon: "sparkle")
             if let plan = proposal.plan, !plan.isEmpty {
                 ForEach(plan.indices, id: \.self) { index in
@@ -682,8 +689,8 @@ struct NotchTodayProposals: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 20)
-        .padding(.trailing, 14)
+        .padding(.leading, 20 + leadingTuck)
+        .padding(.trailing, 14 + trailingTuck)
         .padding(.top, Notepad.top)
         .padding(.bottom, 6)
         // The sheet is as tall as its plan, never the space it sits in.
@@ -698,7 +705,7 @@ struct NotchTodayProposals: View {
                                  with: .color(DS.Colors.notepadRule))
                     y += Notepad.pitch
                 }
-                context.fill(Path(CGRect(x: 11, y: 0, width: 1, height: size.height)),
+                context.fill(Path(CGRect(x: 11 + leadingTuck, y: 0, width: 1, height: size.height)),
                              with: .color(DS.Colors.notepadMargin))
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
