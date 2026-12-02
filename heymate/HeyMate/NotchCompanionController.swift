@@ -127,7 +127,12 @@ final class NotchCompanionController {
     // MARK: Interaction state machine
 
     /// True while the expanded card is on screen (the tab is ordered out).
-    private var isExpanded = false
+    private var isExpanded = false {
+        didSet {
+            guard pillModel.isPanelOpen != isExpanded else { return }
+            withAnimation(prefersReducedMotion ? nil : .easeOut(duration: 0.12)) { pillModel.isPanelOpen = isExpanded }
+        }
+    }
     private var hasDeferredConnectionSuggestion = false
 
     /// Pinned cards ignore the mouse-exit grace timer and stay open until
