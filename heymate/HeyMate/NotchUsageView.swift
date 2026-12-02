@@ -101,6 +101,8 @@ struct NotchUsageView: View {
     let isVisible: Bool
     /// A one-line pill: a small ring per tool and the soonest reset.
     let compact: Bool
+    /// The pill sits on light paper (the home's usage note), not a dark pill.
+    let onPaper: Bool
 
     private struct QuotaResetSchedule: Equatable {
         let provider: NotchUsageProvider
@@ -116,8 +118,9 @@ struct NotchUsageView: View {
 
     init(companionManager: CompanionManager, store: NotchUsageStore? = nil,
          initialProvider: NotchUsageProvider? = nil, floating: Bool = false, isVisible: Bool = true,
-         compact: Bool = false, onDetailChanged: @escaping (Bool) -> Void = { _ in }) {
+         compact: Bool = false, onPaper: Bool = false, onDetailChanged: @escaping (Bool) -> Void = { _ in }) {
         self.compact = compact
+        self.onPaper = onPaper
         self.companionManager = companionManager
         self.store = store ?? .shared
         _selectedProvider = State(initialValue: initialProvider)
@@ -154,9 +157,9 @@ struct NotchUsageView: View {
                 }
                 Text(pillSummary(providers, date: date))
                     .font(DS.Fonts.caption.weight(.medium))
-                    .foregroundStyle(DS.Colors.textSecondary)
+                    .foregroundStyle(onPaper ? DS.Colors.paperInk : DS.Colors.textSecondary)
                     .monospacedDigit()
-                    .lineLimit(1)
+                    .lineLimit(onPaper ? 2 : 1)
             }
         }
     }
