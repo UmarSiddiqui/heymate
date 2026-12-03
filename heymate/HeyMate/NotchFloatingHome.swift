@@ -185,13 +185,12 @@ struct NotchUnifiedHome: View {
                 sectionContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if !spread {
-                    pageDots.padding(.top, 6)
-                }
-                if !spread {
                     bottomBand.transition(.opacity)
                 }
             }
             .frame(width: panelWidth, height: sizing.size.height)
+            // Scrolling over the panel turns the cards.
+            .background(NotchScrollPager(isEnabled: !spread) { step in turnPage(by: step) })
             // A solid black panel that reads as the notch itself growing; the
             // spread deck has no panel and uses the whole dimmed screen.
             .background {
@@ -213,6 +212,14 @@ struct NotchUnifiedHome: View {
     // MARK: Cards and notes
 
     private var pages: [Page] { Page.allCases.filter { $0 != .usage || showsUsage } }
+
+    /// One card along, stopping at the ends.
+    private func turnPage(by step: Int) {
+        guard let index = pages.firstIndex(of: page) else { return }
+        let next = index + step
+        guard pages.indices.contains(next) else { return }
+        select(pages[next])
+    }
 
     private func select(_ target: Page) {
         guard target != page else { return }
@@ -329,25 +336,6 @@ struct NotchUnifiedHome: View {
         return MateInboxItem.todayProposals(in: inbox.items, for: active, now: .now).count
     }
 
-    private var pageDots: some View {
-        HStack(spacing: 6) {
-            ForEach(pages, id: \.self) { target in
-                Button { select(target) } label: {
-                    Capsule()
-                        .fill(target == page ? DS.Colors.textPrimary : Color.white.opacity(0.22))
-                        .frame(width: target == page ? 18 : 7, height: 7)
-                        .padding(4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .pointerCursor()
-                .accessibilityLabel(noteTitle(target))
-                .accessibilityAddTraits(target == page ? .isSelected : [])
-            }
-        }
-        .animation(motion(.easeOut(duration: 0.2)), value: page)
-    }
-
     // MARK: Corner pills
 
     private var topBand: some View {
@@ -355,38 +343,6 @@ struct NotchUnifiedHome: View {
         // Switching sections and Settings live in the bottom row.
         Color.clear
             .frame(height: spread ? max(topInset, 44) : max(topInset, 12))
-    }
-
-    private var sectionSwitch: some View {
-        HStack(spacing: 2) {
-            sectionButton(.ideas, icon: "rectangle.stack", label: "Today")
-            sectionButton(.mates, icon: "bubble.left.and.bubble.right", label: "Mates")
-        }
-        .padding(3)
-        .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.06)))
-    }
-
-    /// Shortcuts to the Today and Mates cards; the same as clicking their note.
-    private func sectionButton(_ target: Page, icon: String, label: String) -> some View {
-        let selected = !spread && page == target
-        return Button {
-            setSpread(false)
-            select(target)
-        } label: {
-            Image(systemName: icon)
-                .font(DS.Glyph.small)
-                .foregroundStyle(selected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
-                .frame(width: 34, height: 24)
-                .background(Capsule(style: .continuous).fill(selected ? DS.Colors.surface3 : .clear))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .pointerCursor()
-        .help(SetupLocalization.text(label))
-        .accessibilityLabel(SetupLocalization.text(label))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("notch-home-section-\(label.lowercased())")
     }
 
     /// Square top edge when docked under the notch, so the black continues
@@ -496,7 +452,11 @@ struct NotchUnifiedHome: View {
         HStack(spacing: 8) {
             // AI usage lives on its note and card; the row stays quiet.
             Spacer(minLength: 8)
-            sectionSwitch
+            // One way into the full app; the cards switch by scrolling or their notes.
+            iconPill("arrow.up.left.and.arrow.down.right", label: "Open HeyMate") {
+                companionManager.openDesktopWindow()
+            }
+            .accessibilityIdentifier("notch-home-open-app")
             iconPill("gearshape", label: "Settings") {
                 companionManager.openDesktopWindow(section: .settings)
             }
