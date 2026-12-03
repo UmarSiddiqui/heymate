@@ -74,6 +74,12 @@ nonisolated struct AgentRecipe: Equatable, Identifiable, Sendable {
     var wakeMatch: String = ""
     /// What it does with the thing that woke it.
     var wakeTask: String = ""
+    /// Proposed by the selected AI for this person, not built in.
+    var tailored: Bool = false
+    /// Words in a connected app's name that make this recipe a better fit.
+    var appSignals: [String] = []
+    /// Words in what HeyMate remembers that make this recipe a better fit.
+    var memorySignals: [String] = []
 
     var name: String { draft.name }
     var job: String { draft.role }
@@ -102,7 +108,9 @@ nonisolated enum AgentRecipeCatalog {
             runs: .everyMorning,
             routineTask: "Write today's brief: meetings, what to prepare, and mail that needs a reply.",
             wake: .meetingSoon,
-            wakeTask: "Write a short prep note for this meeting: what it is about, who is in it, and what I should have ready."
+            wakeTask: "Write a short prep note for this meeting: what it is about, who is in it, and what I should have ready.",
+            appSignals: ["calendar", "mail", "outlook"],
+            memorySignals: ["meeting", "calendar", "schedule", "morning"]
         ),
         AgentRecipe(
             matchKey: "inbox",
@@ -125,7 +133,9 @@ nonisolated enum AgentRecipeCatalog {
             runs: .everyMorning,
             routineTask: "Review new mail and draft replies to anything waiting on me.",
             wake: .newMail,
-            wakeTask: "Look at this new mail. Draft a reply if it needs one and keep it as a draft."
+            wakeTask: "Look at this new mail. Draft a reply if it needs one and keep it as a draft.",
+            appSignals: ["mail", "outlook"],
+            memorySignals: ["email", "inbox", "customer", "reply"]
         ),
         AgentRecipe(
             matchKey: "web pages",
@@ -146,7 +156,9 @@ nonisolated enum AgentRecipeCatalog {
                 integrations: []
             ),
             runs: .everyThreeHours,
-            routineTask: "Check every page in watchlist.md and report only what changed."
+            routineTask: "Check every page in watchlist.md and report only what changed.",
+            appSignals: [],
+            memorySignals: ["price", "competitor", "watch", "track"]
         ),
         AgentRecipe(
             matchKey: "research",
@@ -169,7 +181,9 @@ nonisolated enum AgentRecipeCatalog {
             runs: .onAsk,
             routineTask: "",
             wake: .copiedLink,
-            wakeTask: "Read this link and tell me what matters in it, with sources for anything it claims."
+            wakeTask: "Read this link and tell me what matters in it, with sources for anything it claims.",
+            appSignals: ["perplexity", "exa", "firecrawl"],
+            memorySignals: ["research", "compare", "study", "learn"]
         ),
         AgentRecipe(
             matchKey: "files",
@@ -192,7 +206,9 @@ nonisolated enum AgentRecipeCatalog {
             runs: .onAsk,
             routineTask: "",
             wake: .downloadedFile,
-            wakeTask: "File this download: give it a clear name, put the copy in output/, and tell me what it is."
+            wakeTask: "File this download: give it a clear name, put the copy in output/, and tell me what it is.",
+            appSignals: ["drive", "dropbox", "box"],
+            memorySignals: ["files", "folder", "downloads", "invoice", "pdf"]
         ),
         AgentRecipe(
             matchKey: "screen",
@@ -213,7 +229,9 @@ nonisolated enum AgentRecipeCatalog {
                 integrations: []
             ),
             runs: .onAsk,
-            routineTask: ""
+            routineTask: "",
+            appSignals: [],
+            memorySignals: ["learn", "tutorial", "new app"]
         ),
         AgentRecipe(
             matchKey: "marketing",
@@ -234,7 +252,9 @@ nonisolated enum AgentRecipeCatalog {
                 integrations: []
             ),
             runs: .onAsk,
-            routineTask: ""
+            routineTask: "",
+            appSignals: ["hubspot", "mailchimp", "twitter", "instagram"],
+            memorySignals: ["launch", "marketing", "campaign", "users", "growth", "website"]
         ),
         AgentRecipe(
             matchKey: "linkedin",
@@ -255,7 +275,9 @@ nonisolated enum AgentRecipeCatalog {
                 integrations: []
             ),
             runs: .onAsk,
-            routineTask: ""
+            routineTask: "",
+            appSignals: ["linkedin"],
+            memorySignals: ["linkedin", "post", "network", "hiring"]
         ),
         AgentRecipe(
             matchKey: "develop",
@@ -279,7 +301,9 @@ nonisolated enum AgentRecipeCatalog {
             routineTask: "",
             wake: .copiedLink,
             wakeMatch: "github.com, gitlab.com",
-            wakeTask: "Review the change behind this link and tell me what could break."
+            wakeTask: "Review the change behind this link and tell me what could break.",
+            appSignals: ["github", "gitlab", "linear", "jira", "sentry", "vercel"],
+            memorySignals: ["code", "swift", "repo", "release", "bug"]
         )
     ]
 

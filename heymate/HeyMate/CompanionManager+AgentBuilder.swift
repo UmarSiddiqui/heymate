@@ -29,6 +29,94 @@ extension CompanionManager {
         return (native + web).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
+    nonisolated static let agentSuggestionTimeout: Duration = .seconds(40)
+    /// Tailored suggestions are asked for again after this, even when nothing changed.
+    nonisolated static let agentSuggestionMaxAge: TimeInterval = 7 * 24 * 60 * 60
+    private static let agentSuggestionSignatureKey = "agentSuggestions.signature"
+    private static let agentSuggestionReplyKey = "agentSuggestions.reply"
+    private static let agentSuggestionDateKey = "agentSuggestions.date"
+
+    /// What the New agent suggestions are picked from.
+    var agentSuggestionSignals: AgentSuggestionSignals {
+        let memories = memoryItems
+            .filter { $0.kind != .sessionSummary }
+            .sorted { ($0.updatedAt ?? $0.createdAt) > ($1.updatedAt ?? $1.createdAt) }
+            .prefix(AgentSuggester.maxMemories)
+            .map { String($0.text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)) }
+            .filter { !$0.isEmpty }
+        return AgentSuggestionSignals(
+            integrations: connectedIntegrationNames,
+            memories: Array(memories),
+            existingJobs: mates.filter { !$0.archived }.map(\.job),
+            existingNames: mates.map(\.name)
+        )
+    }
+
+    /// Ready-made agents to offer: picked for this person first, then the
+    /// built-ins that fit best.
+    var agentOffers: [AgentRecipe] {
+        let signals = agentSuggestionSignals
+        return AgentSuggester.merged(
+            tailored: tailoredAgentRecipes,
+            catalog: AgentRecipeCatalog.offers(existingJobs: signals.existingJobs),
+            signals: signals
+        )
+    }
+
+    /// Loads the saved suggestions and asks the selected AI for new ones when
+    /// the connected apps or memories changed, or the saved ones are old.
+    func refreshAgentSuggestions(now: Date = Date()) {
+        // Tests run inside the real app: never read or write its saved picks.
+        guard !HeyMateDataDirectory.isHostingTests else { return }
+        let signals = agentSuggestionSignals
+        guard !signals.isEmpty else {
+            tailoredAgentRecipes = []
+            return
+        }
+        let defaults = UserDefaults.standard
+        let signature = signals.signature
+        if defaults.string(forKey: Self.agentSuggestionSignatureKey) == signature,
+           let reply = defaults.string(forKey: Self.agentSuggestionReplyKey) {
+            tailoredAgentRecipes = AgentSuggester.parse(reply, existingNames: signals.existingNames)
+            if let saved = defaults.object(forKey: Self.agentSuggestionDateKey) as? Date,
+               now.timeIntervalSince(saved) < Self.agentSuggestionMaxAge {
+                return
+            }
+        }
+        guard !isSuggestingAgents, let client = agentDraftingClient() else { return }
+        isSuggestingAgents = true
+        let userPrompt = AgentSuggester.userPrompt(signals)
+        Task { @MainActor [weak self] in
+            let reply: String? = await withTaskGroup(of: String?.self) { group in
+                group.addTask { @MainActor in
+                    try? await client.analyzeImageStreaming(
+                        images: [],
+                        systemPrompt: AgentSuggester.systemPrompt,
+                        conversationHistory: [],
+                        userPrompt: userPrompt,
+                        onTextChunk: { _ in }
+                    ).text
+                }
+                group.addTask {
+                    try? await Task.sleep(for: Self.agentSuggestionTimeout)
+                    return nil
+                }
+                let first = await group.next() ?? nil
+                group.cancelAll()
+                return first
+            }
+            guard let self else { return }
+            self.isSuggestingAgents = false
+            guard let reply else { return }
+            let recipes = AgentSuggester.parse(reply, existingNames: signals.existingNames)
+            guard !recipes.isEmpty else { return }
+            defaults.set(signature, forKey: Self.agentSuggestionSignatureKey)
+            defaults.set(reply, forKey: Self.agentSuggestionReplyKey)
+            defaults.set(now, forKey: Self.agentSuggestionDateKey)
+            self.tailoredAgentRecipes = recipes
+        }
+    }
+
     /// Drafts an agent from the person's description with the selected AI.
     /// `usedModel` is false when the local fallback had to stand in.
     func draftAgent(description: String) async -> (draft: AgentDraft, usedModel: Bool) {
