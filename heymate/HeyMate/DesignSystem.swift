@@ -61,6 +61,14 @@ struct WorkspaceBackground: View {
             }
         }
         .overlay(WorkspaceGrain())
+        // The canvas: a faint dot grid, like the notch home and the Today deck.
+        .overlay(NotchDotGrid(color: Color.white.opacity(0.13), spacing: 18, radius: 1.0))
+        // A black wash over it, deeper at the edges, so text and cards stay
+        // the clearest thing on the page.
+        .overlay(
+            RadialGradient(colors: [Color.black.opacity(0.10), Color.black.opacity(0.42)],
+                           center: .center, startRadius: 80, endRadius: 900)
+        )
         .allowsHitTesting(false)
     }
 }
