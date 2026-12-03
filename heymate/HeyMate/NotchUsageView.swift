@@ -147,19 +147,37 @@ struct NotchUsageView: View {
         TimelineView(.periodic(from: .now, by: 30)) { timeline in
             let date = timeline.date
             let providers = store.displayedProviders(at: date)
-            HStack(spacing: 7) {
-                HStack(spacing: -4) {
-                    ForEach(providers) { provider in
-                        let window = store.headline(provider)
-                        ring(provider, window: window, stale: store.quotaIsStale(window, for: provider, at: date),
-                             date: date, size: 20, working: managedActivity(provider).working)
+            let summary = Text(pillSummary(providers, date: date))
+                .font(DS.Fonts.caption.weight(.medium))
+                .foregroundStyle(onPaper ? DS.Colors.paperInk : DS.Colors.textSecondary)
+                .monospacedDigit()
+            if onPaper {
+                // On cream paper the rings' light tracks vanish, so each ring
+                // sits on its own dark disc, full size and side by side.
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        ForEach(providers) { provider in
+                            let window = store.headline(provider)
+                            ring(provider, window: window, stale: store.quotaIsStale(window, for: provider, at: date),
+                                 date: date, size: 26, working: managedActivity(provider).working)
+                                .padding(2)
+                                .background(Circle().fill(Color.black))
+                                .environment(\.colorScheme, .dark)
+                        }
                     }
+                    summary.lineLimit(2)
                 }
-                Text(pillSummary(providers, date: date))
-                    .font(DS.Fonts.caption.weight(.medium))
-                    .foregroundStyle(onPaper ? DS.Colors.paperInk : DS.Colors.textSecondary)
-                    .monospacedDigit()
-                    .lineLimit(onPaper ? 2 : 1)
+            } else {
+                HStack(spacing: 7) {
+                    HStack(spacing: -4) {
+                        ForEach(providers) { provider in
+                            let window = store.headline(provider)
+                            ring(provider, window: window, stale: store.quotaIsStale(window, for: provider, at: date),
+                                 date: date, size: 20, working: managedActivity(provider).working)
+                        }
+                    }
+                    summary.lineLimit(1)
+                }
             }
         }
     }
@@ -360,6 +378,9 @@ struct NotchUsageView: View {
                     } label: {
                         HStack(spacing: 7) {
                             ring(provider, window: window, stale: stale, date: date, size: floating ? 30 : 28, working: activity.working)
+                                .padding(onPaper ? 2 : 0)
+                                .background { if onPaper { Circle().fill(Color.black) } }
+                                .environment(\.colorScheme, .dark)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(provider.name).font(DS.Fonts.caption.weight(.medium)).lineLimit(1)
                                 Text(chipSubtitle(provider, window: window))
@@ -378,9 +399,10 @@ struct NotchUsageView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                        .padding(.vertical, 5).padding(.horizontal, 9)
+                        .padding(.vertical, onPaper ? 8 : 5).padding(.horizontal, onPaper ? 11 : 9)
                         .frame(maxWidth: floating ? .infinity : nil, alignment: .leading)
-                        .background(DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: 12))
+                        .background(onPaper ? Color.white : DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: onPaper ? 14 : 12))
+                        .overlay { if onPaper { RoundedRectangle(cornerRadius: 14).strokeBorder(DS.Colors.paperRule) } }
                     }
                     .buttonStyle(.plain)
                     .help(SetupLocalization.format("Show %@ usage and reset times", bundle: .main, provider.name))
@@ -505,7 +527,7 @@ struct NotchUsageView: View {
         }
         .padding(9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: 12))
+        .background(onPaper ? Color.white : DS.Colors.notchWellFill, in: RoundedRectangle(cornerRadius: 12))
     }
 
     private func resetCreditsRow(_ provider: NotchUsageProvider) -> some View {

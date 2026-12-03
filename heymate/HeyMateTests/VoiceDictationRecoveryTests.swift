@@ -5,6 +5,17 @@ import Testing
 
 @MainActor
 struct VoiceDictationRecoveryTests {
+    @Test func noMicrophoneStopsWithAClearMessageInsteadOfStartingAudio() {
+        #expect(throws: SpeechToTextError.self) { try VoiceDictation.requireMicrophone([]) }
+        do {
+            try VoiceDictation.requireMicrophone([])
+        } catch {
+            #expect(error.localizedDescription == VoiceDictation.noMicrophoneMessage)
+        }
+        let headset = AudioInputDevice(id: "poly", name: "Poly V4320", audioDeviceID: 42)
+        #expect(throws: Never.self) { try VoiceDictation.requireMicrophone([headset]) }
+    }
+
     @Test(arguments: [false, true])
     func connectionDropSavesPartialWithoutSubmitting(releaseBeforeDrop: Bool) async throws {
         let capture = Capture()

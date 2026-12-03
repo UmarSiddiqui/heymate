@@ -34,6 +34,12 @@ final class NotchPillModel: ObservableObject {
     @Published var hasUsage = false
     @Published var usageProviderCount = 0
     @Published var todaySuggestionCount = 0
+    /// The home or a card is open below the notch. Idle facts beside the
+    /// notch (idea count, usage rings) hide then: the open panel shows them.
+    @Published var isPanelOpen = false
+
+    /// Live voice still shows while a panel is open; idle facts do not.
+    var hidesIdleSlots: Bool { isPanelOpen && voiceState == .idle }
 
     /// Highest-priority ambient fact from the micro-apps (media, timer,
     /// battery…). Shown in the trailing slot when the companion is
@@ -121,14 +127,14 @@ struct NotchPillView: View {
             HStack(spacing: 0) {
                 leadingSlot
                     .frame(width: exposedSideWidth, alignment: .center)
-                    .opacity(slotOpacity(forExposedWidth: exposedSideWidth))
+                    .opacity(model.hidesIdleSlots ? 0 : slotOpacity(forExposedWidth: exposedSideWidth))
                     .allowsHitTesting(false)
 
                 Spacer(minLength: 0)
 
                 trailingSlot
                     .frame(width: exposedSideWidth, alignment: .center)
-                    .opacity(slotOpacity(forExposedWidth: exposedSideWidth))
+                    .opacity(model.hidesIdleSlots ? 0 : slotOpacity(forExposedWidth: exposedSideWidth))
                     .allowsHitTesting(false)
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
