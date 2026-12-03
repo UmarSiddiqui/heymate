@@ -455,7 +455,7 @@ struct NotchTodayProposals: View {
                 if let mate = companionManager.mates.first(where: { $0.id == item.mateID }) {
                     MateFaceView(mate: mate, size: 14)
                 }
-                Text((proposal.source ?? item.mateName).uppercased())
+                Text((proposal.effortLine ?? proposal.source ?? item.mateName).uppercased())
                     .font(DS.Fonts.micro)
                     .tracking(0.6)
                     .foregroundStyle(DS.Colors.paperInkSecondary)
@@ -674,6 +674,12 @@ struct NotchTodayProposals: View {
                 notepadText(proposal.prompt, color: DS.Colors.paperInk)
                     .lineLimit(6)
             }
+            if let reads = proposal.reads, !reads.isEmpty {
+                notepadLabel(SetupLocalization.text("It reads"), icon: nil)
+                ForEach(reads.indices, id: \.self) { index in
+                    notepadText(reads[index], color: DS.Colors.paperInk)
+                }
+            }
             notepadLabel(SetupLocalization.text("You’ll get"), icon: nil)
             let gets = proposal.deliverable ?? proposal.title
             notepadText(gets, color: DS.Colors.paperInk, weight: .semibold)
@@ -692,7 +698,8 @@ struct NotchTodayProposals: View {
                         .accessibilityHidden(true)
                 }
             notepadText(proposal.recurrence == nil
-                        ? SetupLocalization.format("Results in %@’s chat", mateName)
+                        ? (proposal.minutes.map { SetupLocalization.format("About %lld min · results in %@’s chat", $0, mateName) }
+                           ?? SetupLocalization.format("Results in %@’s chat", mateName))
                         : proposal.whyNow,
                         color: DS.Colors.paperInkSecondary)
             if let recurrence = proposal.recurrence {
@@ -780,7 +787,7 @@ struct NotchTodayProposals: View {
                         if let cadence = proposal.recurrence {
                             Label(proposalCadenceText(cadence, fallback: cadence.summary), systemImage: "repeat")
                         } else {
-                            Text(proposal.source ?? item.mateName)
+                            Text(proposal.effortLine ?? proposal.source ?? item.mateName)
                         }
                         Spacer(minLength: 0)
                     }

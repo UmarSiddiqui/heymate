@@ -177,7 +177,7 @@ struct TodayOfferView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 5) {
                 if let mate = mates.first(where: { $0.id == item.mateID }) { MateFaceView(mate: mate, size: 12) }
-                Text(item.proposal?.source ?? item.mateName).lineLimit(1)
+                Text(item.proposal?.effortLine ?? item.proposal?.source ?? item.mateName).lineLimit(1)
                 Spacer(minLength: 0)
             }
             .font(.system(size: 9, weight: .medium))
