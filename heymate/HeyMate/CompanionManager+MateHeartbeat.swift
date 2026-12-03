@@ -139,6 +139,8 @@ extension CompanionManager: MateHeartbeatTicking {
         guard networkUsable else { return }
         dispatchQueuedMateProposals()
         guard heartbeatStore.runningMateID == nil else { return }
+        // Cheap when nothing changed; a rebuild runs beside the check-ins.
+        refreshPersonProfileIfNeeded(now: now)
         guard hasEnabledHeartbeats else { todayOffer.flush(companionManager: self); return }
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         let active = idle < MateHeartbeatSchedule.idleLimit
@@ -419,6 +421,7 @@ extension CompanionManager: MateHeartbeatTicking {
             doNotPropose: MateHeartbeatFatigue.suppressedTitles(entry.records, now: now),
             otherMatesProposals: openProposalsAcrossMates.filter { $0.mateID != mate.id }
                 .map { "\($0.mateName): \($0.proposal.title)" },
+            profile: personProfile.isEmpty ? nil : personProfile.rendered(),
             personMemory: MateHeartbeatContext.memoryLines(memoryRepository.loadAll(), for: mate.id),
             recentAsks: MateHeartbeatContext.recentAsks(
                 in: rememberConversationsEnabled ? chatHistoryStore.loadAll() : [],

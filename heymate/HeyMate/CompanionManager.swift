@@ -2537,6 +2537,10 @@ final class CompanionManager: ObservableObject {
     /// it answers; the builder then shows the ranked built-ins.
     @Published internal(set) var tailoredAgentRecipes: [AgentRecipe] = []
     @Published internal(set) var isSuggestingAgents = false
+    /// Goals, projects, people, routines, tools and boundaries, organised
+    /// from memory by the selected AI. See PersonProfile.swift.
+    @Published internal(set) var personProfile: PersonProfile = HeyMateDataDirectory.isHostingTests ? .empty : PersonProfileStore.load()
+    @Published internal(set) var isRebuildingPersonProfile = false
 
     /// When off, nothing is written to durable memory (in-session context
     /// still works — that's just conversation history, not storage).
@@ -2642,6 +2646,7 @@ final class CompanionManager: ObservableObject {
     func clearAllMemory() {
         memoryRepository.deleteAll()
         memoryItems = []
+        clearPersonProfile()
         HeyMateLog.log("🧹 All durable memory cleared")
     }
 

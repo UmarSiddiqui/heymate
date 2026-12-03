@@ -29,10 +29,14 @@ enum PermissionWalkthroughPlan {
     /// engine transcribes).
     static func steps(
         alreadyGranted: Set<HeyMatePermission>,
-        needsSpeechRecognition: Bool = SpeechToTextProviders.needsSpeechRecognitionPermission()
+        needsSpeechRecognition: Bool = SpeechToTextProviders.needsSpeechRecognitionPermission(),
+        includesVoice: Bool = true
     ) -> [HeyMatePermission] {
+        // Someone who types never needs the microphone or speech pages here;
+        // HeyMate asks for them the first time they hold the talk keys.
         HeyMatePermission.setupOrder(needsSpeechRecognition: needsSpeechRecognition)
             .filter { !alreadyGranted.contains($0) }
+            .filter { includesVoice || ($0 != .microphone && $0 != .speech) }
     }
 }
 
@@ -56,6 +60,8 @@ struct PermissionWalkthrough: View {
     @ObservedObject var guide: PermissionGuide = .shared
     /// Called from the last page's Continue.
     let onFinish: () -> Void
+    /// False when the person chose to type: no microphone or speech pages.
+    var includesVoice: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.layoutDirection) private var layoutDirection
@@ -98,7 +104,7 @@ struct PermissionWalkthrough: View {
         .onAppear {
             guide.startWatching()
             if steps == nil {
-                steps = PermissionWalkthroughPlan.steps(alreadyGranted: guide.granted)
+                steps = PermissionWalkthroughPlan.steps(alreadyGranted: guide.granted, includesVoice: includesVoice)
             }
         }
         .onDisappear { guide.stopWatching() }

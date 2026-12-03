@@ -127,6 +127,8 @@ final class OnboardingTour: ObservableObject {
     /// Chose "just type" on the first page: the tour stops talking, and
     /// silent mode comes on when it ends.
     @Published private(set) var prefersTyping = UserDefaults.standard.bool(forKey: OnboardingTour.prefersTypingKey)
+    /// What the person typed on a step that otherwise waits to hear them.
+    @Published var typedStepText = ""
 
     let music = OnboardingMusic()
     let companionManager: CompanionManager
@@ -328,6 +330,11 @@ final class OnboardingTour: ObservableObject {
             await say("Hey! I'm your AI mate. This is the start of a great friendship. I live up in your notch, and I'm here for whatever's on your screen. Let me show you around.")
 
         case .voice:
+            // Typing needs neither hearing nor a voice: nothing to wait for.
+            if prefersTyping {
+                markDone("Typing it is. I'll show my words as text.")
+                return
+            }
             // The tour waits here until hearing and voice are ready, so every
             // later step works the first time. Start-anyway is on the page.
             let store = OnDeviceVoiceModelStore.shared
@@ -363,7 +370,8 @@ final class OnboardingTour: ObservableObject {
         case .permissions:
             // The walkthrough moves on by itself through `permissionsFinished`.
             if companionManager.allPermissionsGranted { markDone("Everything's already on.") }
-            await say("First, a few permissions so I can hear you and see your screen. One at a time.")
+            await say(prefersTyping ? "First, a few permissions so I can see your screen when you ask. One at a time."
+                      : "First, a few permissions so I can hear you and see your screen. One at a time.")
 
         case .ai:
             // The setup pane reports readiness as soon as it appears, so an
@@ -379,7 +387,11 @@ final class OnboardingTour: ObservableObject {
         case .talk:
             watchListening(prompt: "listening…")
             listen { [weak self] transcript in self?.heardIntroduction(transcript) }
-            await say("This is how you talk to me. Hold the keys, tell me your name, then let go.")
+            if prefersTyping {
+                speech = "First things first: what should I call you? Type your name below."
+            } else {
+                await say("This is how you talk to me. Hold the keys, tell me your name, then let go.")
+            }
 
         case .interview:
             await startInterview()
@@ -387,7 +399,11 @@ final class OnboardingTour: ObservableObject {
         case .showMe:
             watchListening(prompt: "listening…")
             listen { [weak self] transcript in self?.showMe(transcript) }
-            await say("Now let me show you what I can do. Hold the keys and say: show me how you'd help me.")
+            if prefersTyping {
+                speech = "Now let me show you what I can do. Press Show me, or type what you'd like help with."
+            } else {
+                await say("Now let me show you what I can do. Hold the keys and say: show me how you'd help me.")
+            }
 
         case .point:
             watchListening(prompt: "listening…")
@@ -403,7 +419,11 @@ final class OnboardingTour: ObservableObject {
                 guard let self else { return }
                 self.answer(transcript, aboutSelection: self.hasMarkedRegion || self.companionManager.activeSpatialSelection != nil)
             }
-            await say("I can see your screen when you ask. Hold the keys and ask what's interesting. Circle something while you hold them to ask about just that.")
+            if prefersTyping {
+                speech = "I can see your screen when you ask. Type a question about what's in front of you."
+            } else {
+                await say("I can see your screen when you ask. Hold the keys and ask what's interesting. Circle something while you hold them to ask about just that.")
+            }
 
         case .kickoff:
             if createdMates.isEmpty {
@@ -512,8 +532,9 @@ final class OnboardingTour: ObservableObject {
         prefersTyping = typing
         UserDefaults.standard.set(typing, forKey: Self.prefersTypingKey)
         if typing {
-                voiceClips.stop()
+            voiceClips.stop()
             companionManager.stopSpeaking()
+            if step == .voice, !isStepDone { markDone("Typing it is. I'll show my words as text.") }
         }
     }
 
@@ -557,6 +578,30 @@ final class OnboardingTour: ObservableObject {
                 }
             }
             .store(in: &watchers)
+    }
+
+    // MARK: Typed instead of said
+
+    /// Every step that listens also takes typing, so the whole tour works
+    /// without a microphone.
+    var acceptsTypedStepInput: Bool {
+        switch step {
+        case .talk: return !isStepDone
+        case .showMe, .point: return true
+        default: return false
+        }
+    }
+
+    func submitTypedStepText() {
+        let text = typedStepText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, acceptsTypedStepInput else { return }
+        typedStepText = ""
+        switch step {
+        case .talk: heardIntroduction(text)
+        case .showMe: showMe(text)
+        case .point: answer(text, aboutSelection: companionManager.activeSpatialSelection != nil)
+        default: break
+        }
     }
 
     // MARK: Talk

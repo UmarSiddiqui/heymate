@@ -236,7 +236,7 @@ struct OnboardingRootView: View {
         case .permissions:
             OnboardingStepFrame(title: SetupLocalization.text("A few permissions"),
                                 subtitle: SetupLocalization.text("One at a time. Each one says what it's for.")) {
-                PermissionWalkthrough(onFinish: { tour.permissionsFinished() })
+                PermissionWalkthrough(onFinish: { tour.permissionsFinished() }, includesVoice: !tour.prefersTyping)
                     .frame(maxWidth: 440)
             }
         case .ai:
@@ -246,14 +246,21 @@ struct OnboardingRootView: View {
         case .talk:
             OnboardingStageFrame(
                 tour: tour,
-                title: "This is how you talk to me",
-                subtitle: "Hold the keys, say your name, then let go. I listen the whole time you hold them."
+                title: tour.prefersTyping ? "What should I call you?" : "This is how you talk to me",
+                subtitle: tour.prefersTyping
+                    ? "Type your name. You can talk to me later by holding the keys, whenever you like."
+                    : "Hold the keys, say your name, then let go. I listen the whole time you hold them."
             ) {
-                OnboardingShortcutPrompt(keys: tour.talkKeys, verb: "Hold", phrase: "My name is …")
+                if !tour.prefersTyping {
+                    OnboardingShortcutPrompt(keys: tour.talkKeys, verb: "Hold", phrase: "My name is …")
+                }
+                if !tour.isStepDone {
+                    OnboardingTypedStepField(tour: tour, placeholder: tour.prefersTyping ? "Your name" : "Or type your name")
+                }
                 OnboardingStatusLine(text: tour.status ?? "waiting for you…", isDone: tour.isStepDone)
                 // The mic check used to be its own step; hearing your name
                 // is the check. If nothing comes through, switch mics here.
-                if !tour.isStepDone { OnboardingMicPicker() }
+                if !tour.isStepDone, !tour.prefersTyping { OnboardingMicPicker() }
             }
         case .interview:
             OnboardingInterviewStep(tour: tour)
@@ -263,7 +270,17 @@ struct OnboardingRootView: View {
                 title: "Here's how I'd help you",
                 subtitle: "I'll draw right on your screen, then show what that looks like in your week."
             ) {
-                OnboardingShortcutPrompt(keys: tour.talkKeys, verb: "Hold", phrase: "Show me how you'd help me")
+                if !tour.prefersTyping {
+                    OnboardingShortcutPrompt(keys: tour.talkKeys, verb: "Hold", phrase: "Show me how you'd help me")
+                }
+                HStack(spacing: 8) {
+                    Button(SetupLocalization.text("Show me")) {
+                        tour.typedStepText = "Show me how you'd help me"
+                        tour.submitTypedStepText()
+                    }
+                    .dsCapsuleButtonStyle(tour.prefersTyping ? .primary : .secondary)
+                    OnboardingTypedStepField(tour: tour, placeholder: "Or type what you'd like help with")
+                }
                 OnboardingStatusLine(text: tour.status ?? "waiting for you…", isDone: tour.isStepDone)
             }
         case .point:
@@ -272,10 +289,14 @@ struct OnboardingRootView: View {
                 title: "Ask about your screen",
                 subtitle: "Only when you ask. Hold the keys and ask about anything you're looking at. Circle part of it while you hold them to ask about just that."
             ) {
-                OnboardingShortcutPrompt(keys: tour.talkKeys, verb: "Hold", phrase: "What's interesting here?")
-                Text("Tip: circle something with the pointer while you hold the keys.")
-                    .font(DS.Fonts.caption)
-                    .foregroundColor(DS.Colors.textTertiary)
+                if !tour.prefersTyping {
+                    OnboardingShortcutPrompt(keys: tour.talkKeys, verb: "Hold", phrase: "What's interesting here?")
+                    Text("Tip: circle something with the pointer while you hold the keys.")
+                        .font(DS.Fonts.caption)
+                        .foregroundColor(DS.Colors.textTertiary)
+                }
+                OnboardingTypedStepField(tour: tour, placeholder: tour.prefersTyping
+                                         ? "Ask about what's on your screen" : "Or type your question")
                 OnboardingStatusLine(text: tour.status ?? (tour.isStepDone ? "Ask another, or continue." : "waiting for you…"),
                                      isDone: tour.isStepDone)
             }
@@ -377,6 +398,51 @@ struct OnboardingStageFrame<Content: View>: View {
             OnboardingStage(tour: tour, manager: tour.companionManager, fallback: subtitle)
                 .padding(.bottom, 8)
         }
+    }
+}
+
+/// A one-line composer for steps that listen, so each one also works typed.
+struct OnboardingTypedStepField: View {
+    @ObservedObject var tour: OnboardingTour
+    let placeholder: String
+    @FocusState private var isFocused: Bool
+
+    private var canSend: Bool {
+        tour.acceptsTypedStepInput && !tour.typedStepText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField(SetupLocalization.text(placeholder), text: $tour.typedStepText)
+                .textFieldStyle(.plain)
+                .font(DS.Fonts.bodyLarge)
+                .focused($isFocused)
+                .focusEffectDisabled()
+                .onSubmit { tour.submitTypedStepText() }
+            Button {
+                tour.submitTypedStepText()
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(DS.Glyph.small)
+                    .foregroundColor(canSend ? DS.Colors.textOnAccent : DS.Colors.textTertiary)
+                    .frame(width: 24, height: 24)
+                    .background(Circle().fill(canSend ? DS.Colors.accent : DS.Colors.surface3))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canSend)
+            .pointerCursor(isEnabled: canSend)
+            .accessibilityLabel(SetupLocalization.text("Send"))
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
+        .frame(maxWidth: 380)
+        .background {
+            Capsule(style: .circular)
+                .fill(DS.Colors.surface1)
+                .strokeBorder(isFocused ? DS.Colors.borderStrong : DS.Colors.borderSubtle, lineWidth: 1)
+        }
+        .onAppear { if tour.prefersTyping { isFocused = true } }
     }
 }
 
@@ -817,16 +883,18 @@ struct OnboardingInterviewStep: View {
             }
 
             HStack(spacing: 6) {
-                Text("or hold")
-                ForEach(Array(tour.talkKeys.enumerated()), id: \.offset) { _, key in
-                    Text(KeyCapSymbols.symbol(for: key) + " " + key)
-                        .font(DS.Fonts.keycap)
-                        .foregroundColor(DS.Colors.textSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(DS.Colors.surface2))
+                if !tour.prefersTyping {
+                    Text("or hold")
+                    ForEach(Array(tour.talkKeys.enumerated()), id: \.offset) { _, key in
+                        Text(KeyCapSymbols.symbol(for: key) + " " + key)
+                            .font(DS.Fonts.keycap)
+                            .foregroundColor(DS.Colors.textSecondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(DS.Colors.surface2))
+                    }
+                    Text("and say it")
                 }
-                Text("and say it")
                 if let status = tour.status, !status.trimmingCharacters(in: .whitespaces).isEmpty {
                     Text("· \(status)").foregroundColor(DS.Colors.textSecondary)
                 }
