@@ -48,6 +48,7 @@ struct AgentBuilderSheet: View {
             if draft == nil, let initialDraft { draft = initialDraft }
             if draft == nil, let initialRecipe { apply(initialRecipe) }
             isDescriptionFocused = draft == nil
+            companionManager.refreshAgentSuggestions()
         }
     }
 
@@ -88,9 +89,15 @@ struct AgentBuilderSheet: View {
 
             if !recipes.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Or pick one that's ready to work")
-                        .font(DS.Fonts.sectionLabel)
-                        .foregroundColor(DS.Colors.textTertiary)
+                    HStack(spacing: 6) {
+                        Text(hasTailoredRecipes ? "Or pick one made for you" : "Or pick one that's ready to work")
+                            .font(DS.Fonts.sectionLabel)
+                            .foregroundColor(DS.Colors.textTertiary)
+                        if companionManager.isSuggestingAgents {
+                            ProgressView().controlSize(.mini)
+                                .help("Picking agents from your apps and memories")
+                        }
+                    }
                     LazyVGrid(
                         columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
                         spacing: 8
@@ -100,6 +107,7 @@ struct AgentBuilderSheet: View {
                                 .disabled(isDrafting)
                         }
                     }
+                    .animation(.easeOut(duration: 0.2), value: recipes.map(\.id))
                 }
             }
 
@@ -125,7 +133,11 @@ struct AgentBuilderSheet: View {
 
     /// Ready-made agents this person does not already have.
     private var recipes: [AgentRecipe] {
-        AgentRecipeCatalog.offers(existingJobs: companionManager.mates.filter { !$0.archived }.map(\.job))
+        companionManager.agentOffers
+    }
+
+    private var hasTailoredRecipes: Bool {
+        recipes.contains(where: \.tailored)
     }
 
     /// Fills the review step from a recipe. No model call.

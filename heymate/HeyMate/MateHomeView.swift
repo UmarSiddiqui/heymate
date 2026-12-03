@@ -754,7 +754,7 @@ struct MateHomeView: View {
     private var suggestedAgents: [AgentRecipe] {
         let trimmed = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.isEmpty else { return [] }
-        return AgentRecipeCatalog.offers(existingJobs: companionManager.mates.filter { !$0.archived }.map(\.job))
+        return companionManager.agentOffers
     }
 
     private func suggestedRow(_ suggestion: AgentRecipe) -> some View {

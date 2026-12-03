@@ -2533,6 +2533,10 @@ final class CompanionManager: ObservableObject {
     // MARK: - Memory & Skills
 
     @Published internal(set) var memoryItems: [MemoryItem] = []
+    /// Ready-made agents the selected AI picked for this person. Empty until
+    /// it answers; the builder then shows the ranked built-ins.
+    @Published internal(set) var tailoredAgentRecipes: [AgentRecipe] = []
+    @Published internal(set) var isSuggestingAgents = false
 
     /// When off, nothing is written to durable memory (in-session context
     /// still works — that's just conversation history, not storage).
