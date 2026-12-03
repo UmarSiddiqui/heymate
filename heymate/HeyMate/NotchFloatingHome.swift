@@ -189,8 +189,6 @@ struct NotchUnifiedHome: View {
                 }
             }
             .frame(width: panelWidth, height: sizing.size.height)
-            // Scrolling over the panel turns the cards.
-            .background(NotchScrollPager(isEnabled: !spread) { step in turnPage(by: step) })
             // A solid black panel that reads as the notch itself growing; the
             // spread deck has no panel and uses the whole dimmed screen.
             .background {
@@ -212,14 +210,6 @@ struct NotchUnifiedHome: View {
     // MARK: Cards and notes
 
     private var pages: [Page] { Page.allCases.filter { $0 != .usage || showsUsage } }
-
-    /// One card along, stopping at the ends.
-    private func turnPage(by step: Int) {
-        guard let index = pages.firstIndex(of: page) else { return }
-        let next = index + step
-        guard pages.indices.contains(next) else { return }
-        select(pages[next])
-    }
 
     private func select(_ target: Page) {
         guard target != page else { return }
