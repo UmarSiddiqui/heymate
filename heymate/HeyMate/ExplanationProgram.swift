@@ -79,8 +79,9 @@ nonisolated enum ExplanationProgram {
         var seen = Set<String>()
         var parts = 0, figures = 0
         var known = availableIDs ?? [:]
-        for row in rows where !row.trimmingCharacters(in: .whitespaces).isEmpty {
+        for rawRow in rows where !rawRow.trimmingCharacters(in: .whitespaces).isEmpty {
             do {
+                let row = repairedPointList(String(rawRow))
                 guard result.lines.count < maximumBeats,
                       let beat = try JSONSerialization.jsonObject(with: Data(row.utf8)) as? [String: Any],
                       let id = beat["id"] as? String, validID(id), seen.insert(id).inserted,
@@ -124,7 +125,7 @@ nonisolated enum ExplanationProgram {
                 known = nextKnown
                 result.source += "step(\(result.lines.count + 1)); say(\(try json(say)));\n" + statements.joined(separator: "\n") + "\n"
                 result.lines.append(say)
-                result.rows.append(String(row))
+                result.rows.append(row)
                 if commands.contains(where: { $0["op"] as? String != "startOver" }) { result.hasDrawingCommands = true }
                 for command in commands {
                     if command["op"] as? String == "startOver" { result.inventory.removeAll(); result.resetsInventory = true }
@@ -139,6 +140,22 @@ nonisolated enum ExplanationProgram {
             }
         }
         return result
+    }
+
+    private static let pointListOps: Set<String> = ["line", "curve", "arrow", "poly", "trace", "ink"]
+    private static let underNestedPoints = try! NSRegularExpression(
+        pattern: #"("op"\s*:\s*"(?:line|curve|arrow|poly|trace|ink)"[^{}\[\]]*"args"\s*:\s*\[)(\s*\[\s*-?[0-9.]+\s*,\s*-?[0-9.]+\s*\]\s*,\s*\[\s*-?[0-9.]+\s*,\s*-?[0-9.]+\s*\](?:\s*,\s*\[\s*-?[0-9.]+\s*,\s*-?[0-9.]+\s*\])*\s*\])(\s*,\s*\{)"#)
+
+    /// Models sometimes drop one bracket from a point-list op, writing
+    /// "args":[[x1,y1],[x2,y2]],{opts}] for "args":[[[x1,y1],[x2,y2]],{opts}].
+    /// That line is not JSON, so the beat would fail. Only rows that do not
+    /// parse are touched; the repaired row is still validated in full.
+    static func repairedPointList(_ row: String) -> String {
+        if (try? JSONSerialization.jsonObject(with: Data(row.utf8))) != nil { return row }
+        let range = NSRange(row.startIndex..., in: row)
+        let repaired = underNestedPoints.stringByReplacingMatches(in: row, range: range, withTemplate: "$1[$2$3")
+        guard repaired != row, (try? JSONSerialization.jsonObject(with: Data(repaired.utf8))) != nil else { return row }
+        return repaired
     }
 
     private static func referencedIDs(_ value: Any) -> Set<String> {
@@ -221,7 +238,12 @@ nonisolated enum ExplanationProgram {
         guard let op = command["op"] as? String else { throw Invalid.command }
         let code: String
         if drawingCalls.contains(op) && command["target"] == nil {
-            guard let args = command["args"] as? [Any], args.count <= 8 else { throw Invalid.command }
+            guard var args = command["args"] as? [Any], args.count <= 8 else { throw Invalid.command }
+            // arrow([x1,y1],[x2,y2],opts) in the connect style means one point list.
+            if pointListOps.contains(op), let first = args.first as? [Any], first.count == 2, first.allSatisfy({ $0 is NSNumber }) {
+                let points = Array(args.prefix { ($0 as? [Any]).map { $0.count == 2 && $0.allSatisfy { $0 is NSNumber } } ?? false })
+                args = [points] + args.dropFirst(points.count)
+            }
             let coordinateCount: Int
             switch op {
             case "figure", "paper", "graph", "ring", "frame", "target", "hover", "rect", "highlight": coordinateCount = 4

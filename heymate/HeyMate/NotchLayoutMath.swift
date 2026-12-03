@@ -180,7 +180,19 @@ enum NotchLayoutMath {
     /// Closing is faster than opening, matching pointer intent.
     nonisolated static let collapseDuration: TimeInterval = 0.18
 
-    nonisolated static let hoverPreparationDuration: TimeInterval = 0.16
+    /// How long the pointer has to rest on the notch before hover opens the
+    /// home. 0.16s opened it whenever the pointer crossed the notch on its
+    /// way to the menu bar or a browser tab.
+    nonisolated static let hoverPreparationDuration: TimeInterval = 0.45
+    /// After the dwell, the pointer must also have come to rest: moving more
+    /// than this many points in the last check means it is passing through.
+    nonisolated static let hoverRestTolerance: CGFloat = 6
+    nonisolated static let hoverRestSample: TimeInterval = 0.1
+
+    /// True when the pointer counts as resting on the notch, not crossing it.
+    nonisolated static func pointerIsResting(from start: CGPoint, to end: CGPoint) -> Bool {
+        hypot(end.x - start.x, end.y - start.y) <= hoverRestTolerance
+    }
     nonisolated static let clickPreparationDuration: TimeInterval = 0.09
 
     /// A restrained spring tail applies only to vertical travel. The panel's

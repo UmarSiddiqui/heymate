@@ -138,7 +138,8 @@ extension CompanionManager: MateHeartbeatTicking {
         expireMateProposals(now: now)
         guard networkUsable else { return }
         dispatchQueuedMateProposals()
-        guard hasEnabledHeartbeats, heartbeatStore.runningMateID == nil else { return }
+        guard heartbeatStore.runningMateID == nil else { return }
+        guard hasEnabledHeartbeats else { todayOffer.flush(companionManager: self); return }
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
         let active = idle < MateHeartbeatSchedule.idleLimit
         for mate in mates where isHeartbeatEnabled(for: mate) {
@@ -154,6 +155,8 @@ extension CompanionManager: MateHeartbeatTicking {
             startHeartbeat(for: mate, now: now)
             return
         }
+        // No mate is due or running: the round is over, so offer it all at once.
+        todayOffer.flush(companionManager: self)
     }
 
     /// "Check now" in settings. Nil when it started, else why not.
@@ -315,6 +318,8 @@ extension CompanionManager: MateHeartbeatTicking {
             }
             self.heartbeatStore.update(mate.id) { $0.lastStatus = status }
             self.mateRoutineScheduler.schedulesChanged()
+            // "Check now" is one mate on request: offer its ideas right away.
+            if manualCheck { self.todayOffer.flush(companionManager: self) }
         }
     }
 
@@ -493,7 +498,8 @@ extension CompanionManager: MateHeartbeatTicking {
             }
         }
         Self.heartbeatNotifier.notifyProposals(mateID: mate.id, mateName: mate.name, firstTitle: kept[0].title, count: kept.count)
-        todayOffer.offer(companionManager: self)
+        // Shown once the round of check-ins ends, with every mate's ideas.
+        todayOffer.queue()
         return kept.count
     }
 

@@ -314,6 +314,11 @@ final class VoiceDictation: ObservableObject {
             liveRouter = router
             return
         }
+        // With no microphone at all (a Mac mini whose headset disconnected),
+        // touching the engine's input node or tapping it raises an
+        // Objective-C exception Swift can't catch, which froze dictation.
+        // Check first and say what to do instead.
+        try Self.requireMicrophone(AudioInputDeviceCatalog.availableInputDevices())
         let input = audioEngine.inputNode
         // The device has to be chosen before reading the format: switching
         // microphones changes sample rate and channel count, and a tap
@@ -336,6 +341,12 @@ final class VoiceDictation: ObservableObject {
         try audioEngine.start()
         liveRouter = router
         observeEngineConfigurationChanges()
+    }
+
+    static let noMicrophoneMessage = "No microphone is connected. Connect one, or pick one in System Settings > Sound > Input."
+
+    static func requireMicrophone(_ devices: [AudioInputDevice]) throws {
+        guard !devices.isEmpty else { throw SpeechToTextError(message: noMicrophoneMessage) }
     }
 
     private func stopMicrophone() {
