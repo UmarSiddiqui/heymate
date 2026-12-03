@@ -345,38 +345,6 @@ struct NotchUnifiedHome: View {
             .frame(height: spread ? max(topInset, 44) : max(topInset, 12))
     }
 
-    private var sectionSwitch: some View {
-        HStack(spacing: 2) {
-            sectionButton(.ideas, icon: "rectangle.stack", label: "Today")
-            sectionButton(.mates, icon: "bubble.left.and.bubble.right", label: "Mates")
-        }
-        .padding(3)
-        .background(Capsule(style: .continuous).fill(DS.Colors.surface1))
-        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.06)))
-    }
-
-    /// Shortcuts to the Today and Mates cards; the same as clicking their note.
-    private func sectionButton(_ target: Page, icon: String, label: String) -> some View {
-        let selected = !spread && page == target
-        return Button {
-            setSpread(false)
-            select(target)
-        } label: {
-            Image(systemName: icon)
-                .font(DS.Glyph.small)
-                .foregroundStyle(selected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
-                .frame(width: 34, height: 24)
-                .background(Capsule(style: .continuous).fill(selected ? DS.Colors.surface3 : .clear))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .pointerCursor()
-        .help(SetupLocalization.text(label))
-        .accessibilityLabel(SetupLocalization.text(label))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("notch-home-section-\(label.lowercased())")
-    }
-
     /// Square top edge when docked under the notch, so the black continues
     /// the notch; rounded all round when it floats under the menu bar.
     private var homePanel: some View {
@@ -484,7 +452,11 @@ struct NotchUnifiedHome: View {
         HStack(spacing: 8) {
             // AI usage lives on its note and card; the row stays quiet.
             Spacer(minLength: 8)
-            sectionSwitch
+            // One way into the full app; the cards switch by scrolling or their notes.
+            iconPill("arrow.up.left.and.arrow.down.right", label: "Open HeyMate") {
+                companionManager.openDesktopWindow()
+            }
+            .accessibilityIdentifier("notch-home-open-app")
             iconPill("gearshape", label: "Settings") {
                 companionManager.openDesktopWindow(section: .settings)
             }
