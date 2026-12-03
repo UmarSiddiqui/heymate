@@ -20,6 +20,19 @@ final class TodayOfferPresenter {
     private static let size = CGSize(width: 440, height: 268)
     private static let stays: Duration = .seconds(14)
 
+    /// Set when a check-in filed ideas; the offer waits for the round to end.
+    private(set) var isPending = false
+
+    /// Holds the offer until `flush`, so mates checking in one after another
+    /// make one offer with all their ideas, not one per mate.
+    func queue() { isPending = true }
+
+    func flush(companionManager: CompanionManager) {
+        guard isPending else { return }
+        isPending = false
+        offer(companionManager: companionManager)
+    }
+
     func offer(companionManager: CompanionManager) {
         guard companionManager.hasCompletedOnboarding,
               !companionManager.isNotchHomeOpen,
