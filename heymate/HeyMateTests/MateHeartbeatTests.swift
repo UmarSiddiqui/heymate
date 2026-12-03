@@ -128,7 +128,7 @@ struct MateHeartbeatParserTests {
     @Test func malformedOutputIsDroppedWhole() {
         let item = "{\"title\": \"T\", \"why_now\": \"W\", \"prompt\": \"P\"}"
         #expect(MateHeartbeatParser.parse("no json here") == nil)
-        #expect(MateHeartbeatParser.parse("{\"proposals\": [\(Array(repeating: item, count: MateHeartbeatParser.maxProposals + 1).joined(separator: ", "))]}") == nil)
+        #expect(MateHeartbeatParser.parse("{\"proposals\": [\(Array(repeating: item, count: MateHeartbeatParser.parseLimit + 1).joined(separator: ", "))]}") == nil)
         #expect(MateHeartbeatParser.parse("{\"proposals\": [{\"title\": \"T\", \"prompt\": \"P\"}]}") == nil)
         #expect(MateHeartbeatParser.parse("{\"proposals\": [{\"title\": \"T\", \"why_now\": \"W\", \"prompt\": \"P\", \"run\": true}]}") == nil)
         #expect(MateHeartbeatParser.parse("{\"proposals\": [{\"title\": \"Two\\nlines\", \"why_now\": \"W\", \"prompt\": \"P\"}]}") == nil)
@@ -271,7 +271,7 @@ struct MateHeartbeatContextTests {
         #expect(text.contains("- Page: https://sacrednepal.vercel.app/checkout"))
         #expect(text.hasSuffix(MateHeartbeatContext.refreshNote))
         #expect(!text.contains(MateHeartbeatContext.mustProposeNote))
-        #expect(MateHeartbeatPrompt.turn(context: "x", maxItems: MateHeartbeatParser.refreshProposals).contains("one to 7 items"))
+        #expect(MateHeartbeatPrompt.turn(context: "x", maxItems: MateHeartbeatParser.refreshProposals).contains("one to 6 items"))
         #expect(MateHeartbeatPrompt.turn(context: "x").contains("one to 3 items"))
         #expect(!MateHeartbeatPrompt.turn(context: "x", maxItems: 7).contains(#"{"proposals": []}"#))
         #expect(MateHeartbeatPrompt.turn(context: "x").contains(#"{"proposals": []}"#))
@@ -279,13 +279,13 @@ struct MateHeartbeatContextTests {
         #expect(MateHeartbeatPrompt.system(mateName: "Ivy", job: "Research", soul: "").contains("Return an empty list"))
     }
 
-    @Test func parserAcceptsUpToSevenProposals() {
+    @Test func parserReadsUpToTenProposals() {
         func reply(_ count: Int) -> String {
             let item = #"{"title": "Fix the Sacred Nepal checkout", "why_now": "Open now", "prompt": "Check it", "needs_approval": null}"#
             return #"{"proposals": ["# + Array(repeating: item, count: count).joined(separator: ",") + "]}"
         }
-        #expect(MateHeartbeatParser.parse(reply(7))?.count == 7)
-        #expect(MateHeartbeatParser.parse(reply(8)) == nil)
+        #expect(MateHeartbeatParser.parse(reply(MateHeartbeatParser.parseLimit))?.count == MateHeartbeatParser.parseLimit)
+        #expect(MateHeartbeatParser.parse(reply(MateHeartbeatParser.parseLimit + 1)) == nil)
     }
 
     @Test func firstCheckInOfTheDayOrAManualOneMustPropose() {

@@ -10,6 +10,103 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - Profile
+
+/// What HeyMate has organised about the person: goals, projects and the
+/// rest. Each line can be removed; a rebuild never adds it back.
+struct PersonProfileCard: View {
+    @ObservedObject var companionManager: CompanionManager
+    @State private var isConfirmingClear = false
+
+    private var profile: PersonProfile { companionManager.personProfile }
+
+    var body: some View {
+        DesktopCard(title: "Your profile") {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(profile.isEmpty
+                     ? "Once HeyMate has a few memories, your AI organises them here: your goals, projects, people and boundaries. Mates use it to suggest work across everything you're working on, not just the last thing you said."
+                     : "Your AI organises this from your memories and recent asks. Mates use it to spread suggestions across your goals. Remove anything that's wrong.")
+                    .font(DS.Fonts.body)
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !profile.isEmpty {
+                    group("Goals", profile.goals.map { goal in
+                        (goal.status == "active" ? goal.text : "\(goal.text) (\(goal.status))", goal.text)
+                    }) { profile, text in profile.goals.removeAll { $0.text == text } }
+                    group("Projects", profile.projects.map { project in
+                        let line = project.detail.isEmpty ? project.name : "\(project.name): \(project.detail)"
+                        return (line, project.name)
+                    }) { profile, name in profile.projects.removeAll { $0.name == name } }
+                    group("Who you are", profile.about.map { ($0, $0) }) { profile, text in profile.about.removeAll { $0 == text } }
+                    group("People", profile.people.map { ($0, $0) }) { profile, text in profile.people.removeAll { $0 == text } }
+                    group("Routines", profile.routines.map { ($0, $0) }) { profile, text in profile.routines.removeAll { $0 == text } }
+                    group("Tools", profile.tools.map { ($0, $0) }) { profile, text in profile.tools.removeAll { $0 == text } }
+                    group("Boundaries", profile.boundaries.map { ($0, $0) }) { profile, text in profile.boundaries.removeAll { $0 == text } }
+                }
+
+                HStack(spacing: 10) {
+                    Button(companionManager.isRebuildingPersonProfile ? "Updating…" : (profile.isEmpty ? "Build it now" : "Rebuild now")) {
+                        companionManager.refreshPersonProfileIfNeeded(force: true)
+                    }
+                    .buttonStyle(DSSecondaryButtonStyle(isFullWidth: false))
+                    .disabled(companionManager.isRebuildingPersonProfile || companionManager.memoryItems.isEmpty)
+                    if let updated = profile.updatedAt {
+                        Text("Updated \(updated.formatted(.relative(presentation: .named)))")
+                            .font(DS.Fonts.caption)
+                            .foregroundColor(DS.Colors.textTertiary)
+                    }
+                    Spacer()
+                    if !profile.isEmpty {
+                        Button("Clear profile") { isConfirmingClear = true }
+                            .buttonStyle(DSDestructiveButtonStyle())
+                    }
+                }
+            }
+        }
+        .confirmationDialog("Clear your profile?", isPresented: $isConfirmingClear, titleVisibility: .visible) {
+            Button("Clear", role: .destructive) { companionManager.clearPersonProfile() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your memories stay. HeyMate builds a new profile from them later.")
+        }
+    }
+
+    @ViewBuilder
+    private func group(_ title: String, _ lines: [(shown: String, key: String)],
+                       remove: @escaping (inout PersonProfile, String) -> Void) -> some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(DS.Fonts.sectionLabel)
+                    .foregroundColor(DS.Colors.textTertiary)
+                ForEach(lines, id: \.key) { line in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(line.shown)
+                            .font(DS.Fonts.body)
+                            .foregroundColor(DS.Colors.textPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button {
+                            companionManager.updatePersonProfile { profile in
+                                remove(&profile, line.key)
+                                profile.removed.append(line.shown)
+                            }
+                        } label: {
+                            Image(systemName: "xmark").font(DS.Glyph.small)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .pointerCursor()
+                        .help("Remove this line. HeyMate won't add it back.")
+                        .accessibilityLabel("Remove \(line.shown)")
+                    }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Memory
 
 struct DesktopMemoryView: View {
@@ -44,6 +141,8 @@ struct DesktopMemoryView: View {
                     .buttonStyle(DSDestructiveButtonStyle())
                 }
             }
+
+            PersonProfileCard(companionManager: companionManager)
 
             if companionManager.memoryItems.isEmpty {
                 DesktopEmptyState(
