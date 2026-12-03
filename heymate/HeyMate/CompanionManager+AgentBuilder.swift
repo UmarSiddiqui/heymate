@@ -46,7 +46,7 @@ extension CompanionManager {
             .filter { !$0.isEmpty }
         return AgentSuggestionSignals(
             integrations: connectedIntegrationNames,
-            memories: Array(memories),
+            memories: personProfile.focusLines + Array(memories),
             existingJobs: mates.filter { !$0.archived }.map(\.job),
             existingNames: mates.map(\.name)
         )
