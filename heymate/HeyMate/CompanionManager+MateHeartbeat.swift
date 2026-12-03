@@ -175,6 +175,7 @@ extension CompanionManager: MateHeartbeatTicking {
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
               let bundleID = app.bundleIdentifier,
+              !MateHeartbeatContext.isSystemWindow(bundleID: bundleID, name: app.localizedName),
               MateHeartbeatContext.allowsSource(bundleID: bundleID, excluded: excludedAppBundleIds) else { return nil }
         var lines = ["App: " + (app.localizedName ?? bundleID)]
         let element = AXUIElementCreateApplication(app.processIdentifier)
@@ -416,6 +417,8 @@ extension CompanionManager: MateHeartbeatTicking {
                 .compactMap { item in item.result.map { "\(item.title): \($0)" } },
             recentProposals: entry.records,
             doNotPropose: MateHeartbeatFatigue.suppressedTitles(entry.records, now: now),
+            otherMatesProposals: openProposalsAcrossMates.filter { $0.mateID != mate.id }
+                .map { "\($0.mateName): \($0.proposal.title)" },
             personMemory: MateHeartbeatContext.memoryLines(memoryRepository.loadAll(), for: mate.id),
             recentAsks: MateHeartbeatContext.recentAsks(
                 in: rememberConversationsEnabled ? chatHistoryStore.loadAll() : [],
@@ -485,11 +488,17 @@ extension CompanionManager: MateHeartbeatTicking {
             + MateJobs.runs(for: mate, in: agentRuns, owners: mateRunOwners).filter { !$0.status.isTerminal }.map(\.title)
         let kept = MateHeartbeatDedupe.filter(drafts,
             blockedTitles: MateHeartbeatFatigue.suppressedTitles(entry.records, now: now) + openProposals, busyTexts: busy)
-        guard !kept.isEmpty else { return 0 }
-        for draft in kept {
+        let limit = MateHeartbeatParser.maxProposals
+        let varied = MateHeartbeatVariety.select(kept, open: openProposalsAcrossMates.map(\.proposal), limit: limit)
+        if varied.count < kept.count {
+            HeyMateLog.log("💓 Heartbeat for \(mate.name) dropped \(kept.count - varied.count) repeat proposal(s)")
+        }
+        guard !varied.isEmpty else { return 0 }
+        for draft in varied {
             let proposal = MateHeartbeatProposal(id: UUID(), title: draft.title, whyNow: draft.whyNow, prompt: draft.prompt,
                 needsApproval: draft.needsApproval, createdAt: now, expiresAt: now.addingTimeInterval(MateHeartbeatProposal.lifetime),
-                deliverable: draft.deliverable, source: draft.source, plan: draft.plan, recurrence: draft.recurrence)
+                deliverable: draft.deliverable, source: draft.source, plan: draft.plan, recurrence: draft.recurrence,
+                minutes: draft.minutes, reads: draft.reads, topic: draft.topic)
             mateInbox.record(MateInboxItem(id: proposal.id, mateID: mate.id, mateName: mate.name, chatID: entry.sessionChatID,
                 createdAt: now, resolvedAt: nil, resolutionSummary: nil, kind: .proposal(proposal),
                 resumeTaskContext: nil, workID: nil))
@@ -497,10 +506,18 @@ extension CompanionManager: MateHeartbeatTicking {
                 $0.append(MateHeartbeatRecord(id: proposal.id, title: proposal.title, createdAt: now, outcome: .open))
             }
         }
-        Self.heartbeatNotifier.notifyProposals(mateID: mate.id, mateName: mate.name, firstTitle: kept[0].title, count: kept.count)
+        Self.heartbeatNotifier.notifyProposals(mateID: mate.id, mateName: mate.name, firstTitle: varied[0].title, count: varied.count)
         // Shown once the round of check-ins ends, with every mate's ideas.
         todayOffer.queue()
-        return kept.count
+        return varied.count
+    }
+
+    /// Every unanswered proposal, shown or queued, from any mate.
+    var openProposalsAcrossMates: [(mateID: UUID, mateName: String, proposal: MateHeartbeatProposal)] {
+        mateInbox.items
+            .filter { $0.resolvedAt == nil }
+            .compactMap { item in item.proposal.map { (item.mateID, item.mateName, $0) } }
+            .filter { !$0.2.isExpired() }
     }
 
     enum ProposalActionResult {
