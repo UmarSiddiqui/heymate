@@ -185,13 +185,12 @@ struct NotchUnifiedHome: View {
                 sectionContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if !spread {
-                    pageDots.padding(.top, 6)
-                }
-                if !spread {
                     bottomBand.transition(.opacity)
                 }
             }
             .frame(width: panelWidth, height: sizing.size.height)
+            // Scrolling over the panel turns the cards.
+            .background(NotchScrollPager(isEnabled: !spread) { step in turnPage(by: step) })
             // A solid black panel that reads as the notch itself growing; the
             // spread deck has no panel and uses the whole dimmed screen.
             .background {
@@ -213,6 +212,14 @@ struct NotchUnifiedHome: View {
     // MARK: Cards and notes
 
     private var pages: [Page] { Page.allCases.filter { $0 != .usage || showsUsage } }
+
+    /// One card along, stopping at the ends.
+    private func turnPage(by step: Int) {
+        guard let index = pages.firstIndex(of: page) else { return }
+        let next = index + step
+        guard pages.indices.contains(next) else { return }
+        select(pages[next])
+    }
 
     private func select(_ target: Page) {
         guard target != page else { return }
@@ -327,25 +334,6 @@ struct NotchUnifiedHome: View {
     private var todayCount: Int {
         let active = Set(companionManager.mates.filter { !$0.archived }.map(\.id))
         return MateInboxItem.todayProposals(in: inbox.items, for: active, now: .now).count
-    }
-
-    private var pageDots: some View {
-        HStack(spacing: 6) {
-            ForEach(pages, id: \.self) { target in
-                Button { select(target) } label: {
-                    Capsule()
-                        .fill(target == page ? DS.Colors.textPrimary : Color.white.opacity(0.22))
-                        .frame(width: target == page ? 18 : 7, height: 7)
-                        .padding(4)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .pointerCursor()
-                .accessibilityLabel(noteTitle(target))
-                .accessibilityAddTraits(target == page ? .isSelected : [])
-            }
-        }
-        .animation(motion(.easeOut(duration: 0.2)), value: page)
     }
 
     // MARK: Corner pills
