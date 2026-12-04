@@ -32,6 +32,8 @@ struct MateHomeView: View {
     @State private var revealsEarlierTasks = false
     @State private var expandedMessageIDs: Set<UUID> = []
     @State private var chatPendingDelete: ChatSession?
+    @AppStorage(MateDigestDismissals.storageKey) private var dismissedDigestRaw = ""
+    @State private var hoveredDigestID: String?
     @AppStorage(MateRailTab.storageKey) private var railTabRawValue = MateRailTab.defaultTab.rawValue
     @State private var isDrawerOpen = false
     /// Jobs whose plan is open in the chat's job strip.
@@ -695,8 +697,15 @@ struct MateHomeView: View {
             defaultMateID: companionManager.mateDirectory.defaultMateID,
             activeMateID: companionManager.activeMateID,
             includesUnread: false,
-            proposals: mateInbox.pendingItems.filter { $0.proposal != nil }
+            proposals: mateInbox.pendingItems.filter { $0.proposal != nil },
+            dismissed: MateDigestDismissals.decode(dismissedDigestRaw)
         )
+    }
+
+    private func dismissDigest(_ item: MateDigestItem) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            dismissedDigestRaw = MateDigestDismissals.dismissing(item, in: dismissedDigestRaw, current: digest.items)
+        }
     }
 
     private func digestColor(_ kind: MateDigestItem.Kind) -> Color {
@@ -709,6 +718,30 @@ struct MateHomeView: View {
     }
 
     private func digestRow(_ item: MateDigestItem) -> some View {
+        HStack(spacing: 0) {
+            digestOpenButton(item)
+            if hoveredDigestID == item.id {
+                Button {
+                    dismissDigest(item)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerCursor()
+                .help("Dismiss until something changes")
+                .accessibilityLabel("Dismiss \(item.mateName)")
+                .padding(.trailing, 4)
+            }
+        }
+        .onHover { hoveredDigestID = $0 ? item.id : (hoveredDigestID == item.id ? nil : hoveredDigestID) }
+        .accessibilityAction(named: "Dismiss") { dismissDigest(item) }
+    }
+
+    private func digestOpenButton(_ item: MateDigestItem) -> some View {
         Button {
             companionManager.openMate(id: item.mateID)
         } label: {

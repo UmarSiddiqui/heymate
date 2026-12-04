@@ -25,6 +25,10 @@ nonisolated struct MateDigestItem: Equatable, Identifiable {
 
     var id: String { "\(kind.rawValue)-\(mateID.uuidString)" }
 
+    /// What the row is showing. Dismissing hides the row until this changes,
+    /// so a new idea, failure or question brings it back.
+    var fingerprint: String { "\(targetID?.uuidString ?? "")|\(detail)" }
+
     /// Two or three words for a tight row, such as the notch peek.
     var badge: String {
         switch kind {
@@ -56,7 +60,8 @@ enum MateDigest {
         activeMateID: UUID?,
         includesUnread: Bool = true,
         proposals: [MateInboxItem] = [],
-        inboxItems: [MateInboxItem] = []
+        inboxItems: [MateInboxItem] = [],
+        dismissed: [String: String] = [:]
     ) -> (items: [MateDigestItem], hiddenCount: Int) {
         var needsOK: [MateDigestItem] = []
         var stopped: [MateDigestItem] = []
@@ -134,7 +139,7 @@ enum MateDigest {
             }
         }
 
-        let all = needsOK + stopped + proposed + unread
+        let all = (needsOK + stopped + proposed + unread).filter { dismissed[$0.id] != $0.fingerprint }
         return (Array(all.prefix(maxItems)), max(0, all.count - maxItems))
     }
 
@@ -144,5 +149,34 @@ enum MateDigest {
         guard let reason = routine.pausedReason else { return false }
         return reason != MateRoutineAccounting.manualPauseReason
             && reason != MateRoutineAccounting.archivedPauseReason
+    }
+}
+
+/// Rows the person dismissed from Needs you, keyed by row id with the
+/// fingerprint they dismissed. Kept in UserDefaults as JSON.
+nonisolated enum MateDigestDismissals {
+    static let storageKey = "mateDigest.dismissed"
+    static let maxKept = 60
+
+    static func decode(_ raw: String) -> [String: String] {
+        guard let data = raw.data(using: .utf8),
+              let map = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return map
+    }
+
+    static func encode(_ map: [String: String]) -> String {
+        guard let data = try? JSONEncoder().encode(map) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// Adds a dismissal, dropping old ones that no longer match a shown row.
+    static func dismissing(_ item: MateDigestItem, in raw: String, current: [MateDigestItem] = []) -> String {
+        var map = decode(raw)
+        map[item.id] = item.fingerprint
+        if map.count > maxKept {
+            let live = Set(current.map(\.id)).union([item.id])
+            map = map.filter { live.contains($0.key) }
+        }
+        return encode(map)
     }
 }

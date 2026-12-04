@@ -126,4 +126,46 @@ struct MateDigestTests {
         #expect(result.items.count == MateDigest.maxItems)
         #expect(result.hiddenCount == 2)
     }
+
+    @Test func aDismissedRowStaysHiddenUntilItsCauseChanges() {
+        let emily = mate("Emily")
+        let stopped = routine(for: emily, pausedReason: "Failed 3 times", status: "Sign-in expired")
+        let shown = try! #require(digest([emily], routines: [stopped]).items.first)
+        let raw = MateDigestDismissals.dismissing(shown, in: "")
+        let dismissed = MateDigestDismissals.decode(raw)
+
+        let hidden = MateDigest.make(
+            mates: [emily], routines: [stopped], runs: [], owners: [:], sessions: [],
+            defaultMateID: defaultID, activeMateID: nil, dismissed: dismissed
+        )
+        #expect(hidden.items.isEmpty)
+        #expect(hidden.hiddenCount == 0)
+
+        var failedAgain = stopped
+        failedAgain.lastStatusMessage = "Gmail refused the request"
+        let back = MateDigest.make(
+            mates: [emily], routines: [failedAgain], runs: [], owners: [:], sessions: [],
+            defaultMateID: defaultID, activeMateID: nil, dismissed: dismissed
+        )
+        #expect(back.items.map(\.mateID) == [emily.id])
+    }
+
+    @Test func dismissingOneRowLeavesTheOthers() {
+        let emily = mate("Emily")
+        let reader = mate("Reader", unread: 1)
+        let stopped = routine(for: emily, pausedReason: "Failed 3 times")
+        let all = digest([emily, reader], routines: [stopped]).items
+        #expect(all.count == 2)
+        let raw = MateDigestDismissals.dismissing(all[0], in: "")
+        let rest = MateDigest.make(
+            mates: [emily, reader], routines: [stopped], runs: [], owners: [:], sessions: [],
+            defaultMateID: defaultID, activeMateID: nil, dismissed: MateDigestDismissals.decode(raw)
+        ).items
+        #expect(rest.map(\.id) == [all[1].id])
+    }
+
+    @Test func badStoredDismissalsReadAsNone() {
+        #expect(MateDigestDismissals.decode("").isEmpty)
+        #expect(MateDigestDismissals.decode("not json").isEmpty)
+    }
 }
