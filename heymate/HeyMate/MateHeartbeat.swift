@@ -527,6 +527,9 @@ nonisolated enum MateHeartbeatContext {
         /// window title and page address. Nil for scheduled check-ins and
         /// excluded apps.
         var onScreen: [String]? = nil
+        /// What an approved run can actually use: connected apps, local tools
+        /// and whether Chrome is reachable. Proposals needing anything else fail.
+        var runTools: [String] = []
         var now: Date
     }
 
@@ -646,6 +649,10 @@ nonisolated enum MateHeartbeatContext {
             sections.append("Your folder \(folderPath) (names and dates only; use read for a file you need):\n"
                 + (lines.isEmpty ? "- empty" : lines.joined(separator: "\n")))
         }
+        if !inputs.runTools.isEmpty {
+            sections.append("What an approved run can use (nothing else; propose only work these can finish):\n"
+                + inputs.runTools.map { "- " + $0 }.joined(separator: "\n"))
+        }
         func list(_ title: String, _ items: [String]) {
             guard !items.isEmpty else { return }
             sections.append(title + "\n" + items.prefix(listLimit).map { "- " + MateHeartbeatText.oneLine($0, limit: 200) }.joined(separator: "\n"))
@@ -726,6 +733,14 @@ nonisolated enum MateHeartbeatPrompt {
         Pick the single best piece of work for each topic. When the person's profile lists goals and projects, \
         tie each proposal to one of them and cover as many different ones as you can; name that goal or project \
         in the topic. Respect the profile's boundaries.
+
+        Only propose work the run can finish on its own, start to end. The run gets the prompt, your folder, the \
+        web and the tools listed under "What an approved run can use", and nothing else: no chat history, no \
+        pictures or files the person sent in chat, no app that is not listed. If the work needs an app that is not \
+        listed, Chrome when Chrome is not connected, a sign-in, or something only the person has, do not propose it. \
+        Never propose investigating HeyMate itself, why an earlier answer or tool failed, or re-doing a chat reply; \
+        that is the person's call, not a task. Every input the run needs must be named in the prompt with where it \
+        lives (a path, a URL, an app and item), so the run can open it without asking.
 
         Write each card so the person knows at a glance what you will do, with what, and what they get:
         - title: first person, starting with "I'll", naming the concrete thing and, where you know it, a count. \

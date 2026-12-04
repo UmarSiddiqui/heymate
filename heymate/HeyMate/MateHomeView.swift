@@ -1287,6 +1287,10 @@ struct MateHomeView: View {
         }
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, usesCompactLayout ? 12 : 22)
+        // In the desktop window the rail sits under the close, minimise and
+        // zoom buttons. With the rail folded away (agent details open on a
+        // narrow window) the header starts at the window edge, so step past them.
+        .padding(.leading, headerClearsWindowButtons ? 66 : 0)
         .padding(.vertical, 10)
         .frame(minHeight: usesCompactLayout ? nil : 64)
         .overlay {
@@ -1294,6 +1298,12 @@ struct MateHomeView: View {
                 centeredMateIdentity
             }
         }
+    }
+
+    /// True in the desktop window (no notch close button) when no rail sits
+    /// under the window's traffic lights.
+    private var headerClearsWindowButtons: Bool {
+        onClose == nil && !columns.contains(.rail)
     }
 
     private var compactHeaderIdentity: some View {

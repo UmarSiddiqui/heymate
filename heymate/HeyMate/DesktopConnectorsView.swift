@@ -56,9 +56,11 @@ struct DesktopConnectorsView: View {
                 DisclosureGroup("Google accounts on this Mac") { googleAccountCard.padding(.top, 12) }
                     .disclosureGroupStyle(.ds)
                     .font(DS.Fonts.control)
+                    .foregroundStyle(DS.Colors.textPrimary)
                 DisclosureGroup("Custom tools") { customSection.padding(.top, 12) }
                     .disclosureGroupStyle(.ds)
                     .font(DS.Fonts.control)
+                    .foregroundStyle(DS.Colors.textPrimary)
                 composioKeySection
             }
             .frame(maxWidth: 680, alignment: .leading)
