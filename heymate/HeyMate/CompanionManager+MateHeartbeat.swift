@@ -430,8 +430,22 @@ extension CompanionManager: MateHeartbeatTicking {
                 automatedTexts: routines.map(\.task), allMates: mateNames,
                 window: widens ? 30 * 24 * 3600 : MateHeartbeatContext.askWindow, now: now,
                 limit: widens ? 20 : MateHeartbeatContext.askLimit),
+            runTools: heartbeatRunTools(),
             now: now
         )
+    }
+
+    /// Plain names of what an approved run can reach right now.
+    private func heartbeatRunTools() -> [String] {
+        let native = (ConnectorCatalog.appleNativeConnectors + ConnectorCatalog.localCLIConnectors)
+            .filter { connectorStore.connectionState(for: $0.id).isConnected }
+            .map(\.displayName)
+        let web = composioConnections.states.filter { $0.value.isConnected }.keys
+            .map { $0.capitalized + " (via Composio)" }
+        let chrome = BrowserBridge.shared.isConnected
+            ? "Chrome: the person's open tabs and pages, through the HeyMate extension"
+            : "Chrome is NOT connected: no reading or using the person's browser tabs"
+        return (native + web).sorted() + ["Web search and public web pages", chrome]
     }
 
     /// Today's remaining event titles, nothing else.
