@@ -24,7 +24,8 @@ struct DesktopSettingsTabsTests {
 
     @Test func sectionsAreInRailOrder() {
         #expect(DesktopSettingsTab.allCases.map(\.rawValue) == [
-            "general", "shortcuts", "voice", "notch", "devices", "brain", "permissions", "privacy"
+            "general", "shortcuts", "voice", "notch", "devices", "utilities", "aiUsage", "fileShelf",
+            "brain", "permissions", "privacy"
         ])
     }
 
@@ -55,7 +56,8 @@ struct DesktopSettingsTabsTests {
     }
 
     @Test func sidebarDeepLinksLandOnTheirSections() {
-        #expect(DesktopSection.notch.settingsTab.map(DesktopSettingsTab.resolve) == .notch)
+        // Notch Apps were the usage rings; they live under Utilities now.
+        #expect(DesktopSection.notch.settingsTab.map(DesktopSettingsTab.resolve) == .utilities)
         #expect(DesktopSection.privacy.settingsTab.map(DesktopSettingsTab.resolve) == .privacy)
         #expect(DesktopSection.notch.landingSection == .settings)
         #expect(DesktopSection.privacy.landingSection == .settings)

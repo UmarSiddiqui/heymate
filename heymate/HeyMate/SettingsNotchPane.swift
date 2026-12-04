@@ -8,38 +8,13 @@ struct SettingsNotchPane: View {
 
     var body: some View {
         SettingsPage(tab: .notch, navigation: navigation) {
-            SettingsSection("Usage display") {
-                SettingsToggleRow("Always show idle usage rings", isOn: $usage.showsIdleUsage)
-                SettingsToggleRow("Show remaining", subtitle: "Warning colors still reflect usage.", isOn: $usage.showsRemaining)
-                SettingsToggleRow("Weekly ring", isOn: $usage.showsWeeklyRing)
-                SettingsToggleRow("Reduce usage motion", isOn: $usage.reducesMotion)
-                SettingsRow("Provider order") {
-                    Picker("Provider order", selection: $usage.ringOrder) {
-                        ForEach(NotchRingOrder.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }.labelsHidden().frame(width: 180)
-                }
-            }
-            SettingsSection("Coding usage", footer: "Read from accounts signed in on this Mac. Credentials go only to their provider.") {
-                ForEach(usage.providers) { provider in
-                    SettingsToggleRow(provider.name, subtitle: usage.status[provider] ?? (provider.connectionDetail), isOn: Binding(
-                        get: { usage.enabled.contains(provider) }, set: { usage.setEnabled($0, provider: provider) }
-                    ))
-                    if usage.enabled.contains(provider) {
-                        SettingsRow("\(provider.name) display") {
-                            Toggle("Idle ring", isOn: Binding(get: { !usage.hiddenIdleProviders.contains(provider.rawValue) }, set: { usage.setIdleVisible($0, provider: provider) })).toggleStyle(.checkbox)
-                            Button { usage.moveProvider(provider, offset: -1) } label: { Image(systemName: "chevron.up") }.help("Move \(provider.name) earlier")
-                            Button { usage.moveProvider(provider, offset: 1) } label: { Image(systemName: "chevron.down") }.help("Move \(provider.name) later")
-                        }
+            SettingsSection(footer: "AI usage rings and the file shelf moved to Utilities.") {
+                SettingsRow("Utilities") {
+                    Button("Open Utilities") {
+                        UserDefaults.standard.set(DesktopSettingsTab.utilities.rawValue, forKey: DesktopSettingsTab.storageKey)
                     }
-                    if !provider.isBuiltIn {
-                        SettingsRow("Remove \(provider.name)", subtitle: "Deletes its saved token.") {
-                            Button("Remove") { usage.removeCustom(id: provider.rawValue) }.dsCapsuleButtonStyle(.quiet)
-                        }
-                    }
+                    .dsCapsuleButtonStyle(.quiet)
                 }
-            }.settingsAnchor(.microApps)
-            SettingsSection("Add your own source", footer: "Any JSON usage endpoint. Point at the number with a dot path like data.usage.percent, or a used and limit pair. HTTPS only, except localhost.") {
-                NotchCustomSourceForm(usage: usage)
             }
             SettingsSection("Behavior") {
                 SettingsToggleRow(SettingsItem.hoverOpensCard.title, item: .hoverOpensCard, isOn: $hoverOpensCard)
@@ -48,7 +23,7 @@ struct SettingsNotchPane: View {
     }
 }
 
-private struct NotchCustomSourceForm: View {
+struct NotchCustomSourceForm: View {
     @ObservedObject var usage: NotchUsageStore
     @State private var name = ""
     @State private var url = ""

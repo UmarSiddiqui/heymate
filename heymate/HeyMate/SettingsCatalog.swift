@@ -28,6 +28,9 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
     case voice
     case notch
     case devices
+    case utilities
+    case aiUsage
+    case fileShelf
     case brain
     case permissions
     case privacy
@@ -60,6 +63,9 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
         case .voice: return "Voice"
         case .notch: return "Notch"
         case .devices: return "Devices"
+        case .utilities: return "All utilities"
+        case .aiUsage: return "AI usage"
+        case .fileShelf: return "File shelf"
         case .brain: return "Brain"
         case .permissions: return SetupLocalization.text("Permissions")
         case .privacy: return "Privacy & Data"
@@ -73,6 +79,9 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
         case .voice: return "waveform"
         case .notch: return "rectangle.topthird.inset.filled"
         case .devices: return "laptopcomputer.and.iphone"
+        case .utilities: return "square.grid.2x2"
+        case .aiUsage: return "gauge.with.dots.needle.67percent"
+        case .fileShelf: return "tray.and.arrow.down"
         case .brain: return "brain"
         case .permissions: return "lock.shield"
         case .privacy: return "hand.raised"
@@ -82,6 +91,7 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
     var group: DesktopSettingsTabGroup {
         switch self {
         case .general, .shortcuts, .voice, .notch, .devices: return .heyMate
+        case .utilities, .aiUsage, .fileShelf: return .utilities
         case .brain: return .intelligence
         case .permissions, .privacy: return .privacy
         }
@@ -91,6 +101,7 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
 /// Headings in the section rail.
 enum DesktopSettingsTabGroup: String, CaseIterable, Identifiable {
     case heyMate
+    case utilities
     case intelligence
     case privacy
 
@@ -99,6 +110,7 @@ enum DesktopSettingsTabGroup: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .heyMate: return "HeyMate"
+        case .utilities: return "Utilities"
         case .intelligence: return "Intelligence"
         case .privacy: return "Privacy"
         }
@@ -153,6 +165,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
     // Notch
     case microApps
     case hoverOpensCard
+    case shakeToOpenShelf
 
     // AI
     case yourAI
@@ -203,8 +216,12 @@ enum SettingsItem: String, CaseIterable, Identifiable {
              .microphone, .listenProvider, .speakProvider, .onDeviceVoice, .speechSpeed, .onDeviceVoiceStyle,
              .macVoice, .elevenLabsKey, .elevenLabsVoice:
             return .voice
-        case .microApps, .hoverOpensCard:
+        case .hoverOpensCard:
             return .notch
+        case .microApps:
+            return .aiUsage
+        case .shakeToOpenShelf:
+            return .fileShelf
         case .yourAI, .model, .effort, .voiceChat, .otherEngines, .helperApps:
             return .brain
         case .agentSignIn, .projectFolder, .computerControl, .approvalMode, .chrome, .backgroundAppControl, .behaviorContract:
@@ -250,8 +267,9 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .macVoice: return "Mac voice"
         case .elevenLabsKey: return "ElevenLabs API key"
         case .elevenLabsVoice: return "ElevenLabs voice"
-        case .microApps: return "Coding usage"
+        case .microApps: return "AI usage"
         case .hoverOpensCard: return "Open the card on hover"
+        case .shakeToOpenShelf: return "Shake a dragged file to open the shelf"
         case .yourAI: return "Plan or API provider"
         case .model: return "Model"
         case .effort: return "Effort"
@@ -314,6 +332,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .elevenLabsVoice: return "elevenlabs voice id clone"
         case .microApps: return "codex claude cursor usage limits rings reset coding"
         case .hoverOpensCard: return "hover peek notch card expand"
+        case .shakeToOpenShelf: return "file shelf shake drag drop notch mouth blob eat utility"
         case .yourAI: return "claude chatgpt codex gemini google opencode deepseek api provider model plan subscription sign in brain"
         case .model: return "claude chatgpt gpt sonnet opus haiku model"
         case .effort: return "reasoning thinking effort"
