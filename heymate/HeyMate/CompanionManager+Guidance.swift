@@ -374,14 +374,18 @@ extension CompanionManager {
                 dismissReplyFollowUp(messageID)
             }
         case .task:
-            let alert = NSAlert()
-            alert.messageText = "Review suggested task"
-            alert.informativeText = suggestion.request
-            let cancel = alert.addButton(withTitle: "Cancel")
-            cancel.keyEquivalent = "\u{1b}"
-            alert.addButton(withTitle: "Start task").keyEquivalent = ""
-            guard alert.runModal() == .alertSecondButtonReturn,
-                  (asTalk ? heyMateTalkSession : currentChat).messages.last?.id == messageID,
+            // Full access starts a task on its own unless it touches the floor
+            // (sending, deleting, money, credentials); those still ask here.
+            if !ApprovalMode.current().autoApprovesPlan(suggestion.request) {
+                let alert = NSAlert()
+                alert.messageText = "Review suggested task"
+                alert.informativeText = suggestion.request
+                let cancel = alert.addButton(withTitle: "Cancel")
+                cancel.keyEquivalent = "\u{1b}"
+                alert.addButton(withTitle: "Start task").keyEquivalent = ""
+                guard alert.runModal() == .alertSecondButtonReturn else { return }
+            }
+            guard (asTalk ? heyMateTalkSession : currentChat).messages.last?.id == messageID,
                   !dismissedReplyFollowUps.contains(messageID), !isResponseInFlight,
                   ReplyFollowUps.isEnabled, !areReplyFollowUpsPaused else { return }
             let requester = AgentChatOwner(mateID: session.mateID ?? mateDirectory.defaultMateID, chatID: session.id)
