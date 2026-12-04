@@ -425,6 +425,15 @@ final class BrowserBridge: ObservableObject {
     @Published private(set) var extensionVersion: String?
 
     private var server: BrowserSocketServer?
+    /// Chrome profiles that said hello, newest last. Only `activeClient`
+    /// gets commands; the rest wait and take over if it goes away.
+    private struct BrowserClient {
+        var version: String?
+        var protocolVersion: Int
+    }
+    private var clients: [Int: BrowserClient] = [:]
+    private var clientOrder: [Int] = []
+    private var activeClient: Int?
     private struct Pending {
         let owner: String
         let scope: String
@@ -450,11 +459,11 @@ final class BrowserBridge: ObservableObject {
         guard !HeyMateDataDirectory.isHostingTests, server == nil else { return }
         installHost()
         let server = BrowserSocketServer(path: Self.socketPath().path)
-        server.onLine = { [weak self] line in
-            Task { @MainActor in self?.handle(line) }
+        server.onLine = { [weak self] client, line in
+            Task { @MainActor in self?.handle(line, from: client) }
         }
-        server.onDisconnect = { [weak self] in
-            Task { @MainActor in self?.lostConnection() }
+        server.onDisconnect = { [weak self] client in
+            Task { @MainActor in self?.clientLeft(client) }
         }
         server.start()
         self.server = server
@@ -622,7 +631,8 @@ final class BrowserBridge: ObservableObject {
     private func write(_ wire: [String: Any]) {
         guard let data = try? JSONSerialization.data(withJSONObject: ["message": wire]),
               let line = String(data: data, encoding: .utf8) else { return }
-        server?.send(line + "\n")
+        guard let activeClient else { return }
+        server?.send(line + "\n", to: activeClient)
     }
 
     private func send(_ command: BrowserCommand, owner: String, scope: String, groupTitle: String,
@@ -655,27 +665,70 @@ final class BrowserBridge: ObservableObject {
         }
     }
 
-    private func handle(_ line: String) {
+    private func handle(_ line: String, from client: Int) {
         guard let data = line.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let message = object["message"] as? [String: Any],
               let type = message["type"] as? String else { return }
         switch type {
         case "hello":
-            isConnected = true
-            extensionVersion = message["version"] as? String
-            protocolVersion = message["protocol"] as? Int ?? 0
-            server?.send(#"{"message":{"type":"ready","selected":true}}"# + "\n")
+            clients[client] = BrowserClient(version: message["version"] as? String,
+                                            protocolVersion: message["protocol"] as? Int ?? 0)
+            clientOrder.removeAll { $0 == client }
+            clientOrder.append(client)
+            // The newest Chrome takes over unless the current one is mid-task:
+            // a reconnect or a second profile must not cut off running work.
+            if activeClient == nil || activeClient == client || isIdle {
+                activate(client)
+            } else {
+                server?.send(Self.readyLine(selected: false), to: client)
+            }
         case "result":
-            guard let id = message["id"] as? String, let request = pending.removeValue(forKey: id) else { return }
+            guard client == activeClient,
+                  let id = message["id"] as? String, let request = pending.removeValue(forKey: id) else { return }
             request.continuation.resume(returning: message)
         default:
             break
         }
     }
 
+    private var isIdle: Bool { pending.isEmpty && handoffPages.isEmpty }
+
+    private static func readyLine(selected: Bool) -> String {
+        #"{"message":{"type":"ready","selected":\#(selected)}}"# + "\n"
+    }
+
+    private func activate(_ client: Int) {
+        guard let info = clients[client] else { return }
+        if let previous = activeClient, previous != client {
+            resetActiveState()
+            server?.send(Self.readyLine(selected: false), to: previous)
+        }
+        activeClient = client
+        isConnected = true
+        extensionVersion = info.version
+        protocolVersion = info.protocolVersion
+        server?.send(Self.readyLine(selected: true), to: client)
+    }
+
+    private func clientLeft(_ client: Int) {
+        clients[client] = nil
+        clientOrder.removeAll { $0 == client }
+        guard client == activeClient else { return }
+        activeClient = nil
+        lostConnection()
+        if let next = clientOrder.last { activate(next) }
+    }
+
     private func lostConnection() {
+        resetActiveState()
         isConnected = false
+        extensionVersion = nil
+    }
+
+    /// Tab refs, grants and handoff pages belong to one Chrome; drop them
+    /// when another takes over.
+    private func resetActiveState() {
         elementsByOwner = [:]
         grants = [:]
         handoffPages = [:]
@@ -773,13 +826,18 @@ final class BrowserBridge: ObservableObject {
     }
 }
 
-/// One Chrome host connection. Lines in, lines out. Not the main actor.
+/// Chrome host connections, one per Chrome profile. Lines in, lines out.
+/// Each connection gets an id that is never reused, unlike its descriptor.
+/// Not the main actor.
 private final class BrowserSocketServer: @unchecked Sendable {
-    var onLine: ((String) -> Void)?
-    var onDisconnect: (() -> Void)?
+    var onLine: ((Int, String) -> Void)?
+    var onDisconnect: ((Int) -> Void)?
     private let path: String
     private let queue = DispatchQueue(label: "heymate.browser-bridge")
-    private var client: Int32 = -1
+    private var clients: [Int: Int32] = [:]
+    private var nextID = 1
+    /// Profiles and leftover helpers past this many are turned away.
+    private static let maxClients = 8
     private var listenSocket: Int32 = -1
 
     init(path: String) {
@@ -790,11 +848,9 @@ private final class BrowserSocketServer: @unchecked Sendable {
         Thread.detachNewThread { [weak self] in self?.listen() }
     }
 
-    func send(_ line: String) {
+    func send(_ line: String, to client: Int) {
         queue.async { [weak self] in
-            guard let self else { return }
-            let fd = self.client
-            guard fd >= 0 else { return }
+            guard let self, let fd = self.clients[client] else { return }
             _ = line.withCString { Darwin.write(fd, $0, strlen($0)) }
         }
     }
@@ -823,7 +879,7 @@ private final class BrowserSocketServer: @unchecked Sendable {
         }
         // Only this user may connect.
         chmod(path, 0o600)
-        guard bound == 0, Darwin.listen(fd, 1) == 0 else {
+        guard bound == 0, Darwin.listen(fd, 4) == 0 else {
             close(fd)
             return
         }
@@ -831,34 +887,36 @@ private final class BrowserSocketServer: @unchecked Sendable {
         while true {
             let accepted = accept(fd, nil, nil)
             if accepted < 0 { break }
-            let admitted = queue.sync { () -> Bool in
-                // A second profile or extension install must not replace the
-                // browser that owns the current task and its approvals.
-                guard self.client < 0 else { return false }
+            // Every profile stays connected; the bridge picks which one works,
+            // so a second profile never cuts off the one running a task.
+            let id = queue.sync { () -> Int? in
+                guard self.clients.count < Self.maxClients else { return nil }
                 var noSignal = Int32(1)
                 setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &noSignal,
                            socklen_t(MemoryLayout.size(ofValue: noSignal)))
-                self.client = accepted
-                return true
+                let id = self.nextID
+                self.nextID += 1
+                self.clients[id] = accepted
+                return id
             }
-            guard admitted else {
+            guard let id else {
                 close(accepted)
                 continue
             }
             let reader = Thread { [weak self] in
                 guard let self else { return }
-                self.readClient(accepted)
+                self.readClient(accepted, id: id)
                 self.queue.sync {
                     close(accepted)
-                    self.client = -1
-                    self.onDisconnect?()
+                    self.clients[id] = nil
+                    self.onDisconnect?(id)
                 }
             }
             reader.start()
         }
     }
 
-    private func readClient(_ fd: Int32) {
+    private func readClient(_ fd: Int32, id: Int) {
         var buffer = Data()
         var chunk = [UInt8](repeating: 0, count: 8192)
         while true {
@@ -869,7 +927,7 @@ private final class BrowserSocketServer: @unchecked Sendable {
                 let line = buffer.prefix(upTo: newline)
                 buffer.removeSubrange(...newline)
                 if let text = String(data: line, encoding: .utf8), !text.isEmpty {
-                    onLine?(text)
+                    onLine?(id, text)
                 }
             }
             if buffer.count > 1_000_000 { break }

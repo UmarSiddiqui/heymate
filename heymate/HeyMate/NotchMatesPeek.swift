@@ -61,6 +61,7 @@ nonisolated enum NotchMatesPeekOrder {
 struct NotchMatesPeek: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject private var inbox = MateInboxStore.shared
+    @AppStorage(MateDigestDismissals.storageKey) private var dismissedDigestRaw = ""
     /// The notch only shows rows that fit in full. "All" opens the rest.
     var availableHeight: CGFloat = .infinity
 
@@ -86,7 +87,8 @@ struct NotchMatesPeek: View {
             activeMateID: nil,
             includesUnread: false,
             proposals: inbox.pendingItems.filter { $0.proposal != nil },
-            inboxItems: inbox.pendingItems
+            inboxItems: inbox.pendingItems,
+            dismissed: MateDigestDismissals.decode(dismissedDigestRaw)
         ).items
     }
 

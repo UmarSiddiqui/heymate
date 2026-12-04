@@ -96,6 +96,8 @@ struct NotchUsageView: View {
     @State private var resetCreditsRequest = UUID()
     @State private var resetCredits: NotchUsageResetCredits.Observation?
     @State private var isReadingResetCredits = false
+    @State private var splitRange = UsageSplitRange.month
+    @State private var projectTallies: [NotchUsageProvider: UsageProjectTally] = [:]
     let onDetailChanged: (Bool) -> Void
     let floating: Bool
     let isVisible: Bool
@@ -213,6 +215,7 @@ struct NotchUsageView: View {
             if let selectedProvider, !providers.contains(selectedProvider) { self.selectedProvider = nil }
         }
         .task(id: "\(selectedProvider?.rawValue ?? "")-\(resetCreditsRequest)-\(store.enabled.contains(.codex))-\(isVisible)") { await readResetCredits() }
+        .task(id: "\(selectedProvider?.rawValue ?? "")-\(isVisible)") { await readProjectSplit() }
         .task(id: schedule) {
             guard let schedule else { return }
             for reset in schedule.dates {
@@ -226,6 +229,25 @@ struct NotchUsageView: View {
         }
         .onChange(of: selectedProvider != nil, initial: true) { _, showing in onDetailChanged(showing) }
         .onDisappear { onDetailChanged(false) }
+    }
+
+    /// Reads the folder split for the open provider now and every five minutes.
+    private func readProjectSplit() async {
+        guard isVisible, let provider = selectedProvider, let source = Self.splitSource(provider) else { return }
+        while !Task.isCancelled {
+            let tally = await UsageProjectSplitReader.shared.tally(source)
+            guard !Task.isCancelled, selectedProvider == provider else { return }
+            projectTallies[provider] = tally
+            do { try await Task.sleep(for: .seconds(300)) } catch { return }
+        }
+    }
+
+    private static func splitSource(_ provider: NotchUsageProvider) -> UsageProjectSplitReader.Source? {
+        switch provider {
+        case .codex: .codex
+        case .claude: .claude
+        default: nil
+        }
     }
 
     private func readResetCredits() async {
@@ -486,13 +508,8 @@ struct NotchUsageView: View {
                         }
                     }
                     if provider == .codex || provider == .claude { resetCreditsRow(provider) }
-                    ForEach(store.sessions[provider] ?? []) { session in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(session.name).font(DS.Fonts.caption.weight(.medium))
-                            Text(session.waitingFor ?? session.detail).font(DS.Fonts.micro).foregroundStyle(.secondary)
-                            Text(SetupLocalization.format("Observed · %@", bundle: .main, SetupLocalization.text(session.state.label))).font(DS.Fonts.micro).foregroundStyle(session.state == .waiting ? DS.Colors.warningText : .secondary)
-                        }.lineLimit(2)
-                    }
+                    ForEach(store.sessions[provider] ?? []) { session in sessionRow(session, date: date) }
+                    if let tally = projectTallies[provider] { projectSplit(tally, date: date) }
                     ForEach(reading?.runtimeDetails ?? [], id: \.self) { detail in
                         Text(detail).font(DS.Fonts.micro).foregroundStyle(.secondary)
                     }
@@ -501,6 +518,83 @@ struct NotchUsageView: View {
             .padding(.vertical, 2)
         }
         .accessibilityIdentifier("usage-details-\(provider.rawValue)")
+    }
+
+    /// What a coding tool is doing now: a state dot, where it runs, and for how long.
+    private func sessionRow(_ session: CNAgentSession, date: Date) -> some View {
+        let color: Color = switch session.state {
+        case .busy: DS.Colors.accent
+        case .waiting: DS.Colors.warningText
+        case .success, .idle: .secondary
+        }
+        let elapsed = Self.elapsedText(from: session.since, to: date)
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(session.name).font(DS.Fonts.caption.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 4)
+                Circle().fill(color).frame(width: 6, height: 6).accessibilityHidden(true)
+                Text(SetupLocalization.text(session.state.label)).font(DS.Fonts.micro).foregroundStyle(color)
+            }
+            HStack(spacing: 6) {
+                Text(session.waitingFor ?? session.detail).lineLimit(1)
+                Spacer(minLength: 4)
+                if let elapsed { Text(elapsed).monospacedDigit() }
+            }
+            .font(DS.Fonts.micro).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "now", "17 min", "2 h 5 min", "3 d"; nil for a time in the future.
+    static func elapsedText(from start: Date, to now: Date) -> String? {
+        let seconds = now.timeIntervalSince(start)
+        guard seconds >= 0 else { return nil }
+        let minutes = Int(seconds / 60)
+        if minutes < 1 { return SetupLocalization.text("now") }
+        if minutes < 60 { return SetupLocalization.format("%lld min", Int64(minutes)) }
+        let hours = minutes / 60
+        if hours < 24 {
+            let rest = minutes % 60
+            return rest == 0 ? SetupLocalization.format("%lld h", Int64(hours))
+                : SetupLocalization.format("%lld h %lld min", Int64(hours), Int64(rest))
+        }
+        return SetupLocalization.format("%lld d", Int64(hours / 24))
+    }
+
+    /// Which folders used this tool's tokens, from its logs on this Mac.
+    private func projectSplit(_ tally: UsageProjectTally, date: Date) -> some View {
+        let shares = tally.shares(splitRange, now: date)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Text(SetupLocalization.text("Projects")).font(DS.Fonts.caption.weight(.semibold))
+                Spacer(minLength: 0)
+                ForEach(UsageSplitRange.allCases) { range in
+                    Button(SetupLocalization.text(range.title)) { splitRange = range }
+                        .buttonStyle(.plain)
+                        .font(DS.Fonts.micro.weight(range == splitRange ? .semibold : .regular))
+                        .foregroundStyle(range == splitRange ? .primary : .secondary)
+                        .accessibilityAddTraits(range == splitRange ? .isSelected : [])
+                }
+            }
+            if shares.isEmpty {
+                Text(SetupLocalization.text("No sessions in this range"))
+                    .font(DS.Fonts.micro).foregroundStyle(.secondary)
+            }
+            ForEach(shares) { share in
+                HStack(spacing: 6) {
+                    Text(share.otherCount > 0
+                         ? SetupLocalization.format("Other (%lld)", Int64(share.otherCount))
+                         : share.name)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 4)
+                    Text("\(share.percent)%").monospacedDigit().foregroundStyle(.secondary)
+                }
+                .font(DS.Fonts.micro)
+                .help(SetupLocalization.format("%@ tokens", share.tokens.formatted(.number.notation(.compactName))))
+            }
+        }
+        .padding(.top, 4)
+        .help(SetupLocalization.text("Read from this tool’s session logs on this Mac"))
     }
 
     private func quotaCard(_ window: NotchUsageWindow, provider: NotchUsageProvider, date: Date) -> some View {

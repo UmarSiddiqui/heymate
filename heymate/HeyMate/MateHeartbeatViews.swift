@@ -996,7 +996,19 @@ struct NotchTodayProposals: View {
     private func hoverTile(_ id: UUID, inside: Bool) {
         if standaloneCard, !deckPhase.acceptsActions { return }
         if inside, pinnedID == nil, focusedControl?.planID == nil { selectedID = id }
-        if standaloneCard { trackPlanHover(.suggestion, id: id, inside: inside) }
+        if standaloneCard {
+            trackPlanHover(.suggestion, id: id, inside: inside)
+        } else {
+            // Spread cards stay open until another is hovered; just remember
+            // the pointer so losing focus never closes the card under it.
+            planHover.update(.suggestion, id: id, inside: inside)
+        }
+    }
+
+    static func isMouseEvent(_ event: NSEvent?) -> Bool {
+        guard let type = event?.type else { return false }
+        return [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp]
+            .contains(type)
     }
 
     static let deckSpace = "todayDeck"
@@ -1069,6 +1081,9 @@ struct NotchTodayProposals: View {
     private func trackFocus(previous: FocusTarget?, focus: FocusTarget?, drawsOut: Bool) {
         if focusedID != dismissedFocusedPlan { dismissedFocusedPlan = nil }
         guard pinnedID == nil else { return }
+        // A click that makes the panel key hands focus to the first card.
+        // Opening it then would move the button that was just clicked.
+        if previous == nil, Self.isMouseEvent(NSApp.currentEvent) { return }
         if let id = focus?.proposalID, id != dismissedFocusedPlan {
             selectedID = id
             hoverExit?.cancel()
