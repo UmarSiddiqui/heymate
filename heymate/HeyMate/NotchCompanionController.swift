@@ -2289,6 +2289,11 @@ private final class NotchInteractionHostingView: NSHostingView<AnyView> {
         onMouseExit?()
     }
 
+    /// The panel never activates HeyMate, so the first click is usually into
+    /// a window that is not key. Deliver it, or that click only makes the
+    /// panel key and the button under the pointer never fires.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func mouseDown(with event: NSEvent) {
         // Fire our handler AND forward to super: super's handling is what
         // lets embedded SwiftUI controls (the card's buttons/tabs) keep
