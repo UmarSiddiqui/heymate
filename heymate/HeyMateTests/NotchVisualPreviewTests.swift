@@ -37,9 +37,11 @@ struct NotchVisualPreviewTests {
         #expect(middle > top + 0.005)
         // The floor stays near the redesigned #121212 stop.
         #expect(abs(bottom - CGFloat(18.0 / 255)) < 0.025)
-        // Sidebar and conversation share the same global fade.
+        // Sidebar and conversation share the same global fade. The
+        // conversation side carries the dotted canvas, which lifts its
+        // average a little; a separate fade would differ far more.
         let railMiddle = try gray(8, 350, width: 8)
-        #expect(abs(railMiddle - middle) < 0.01)
+        #expect(abs(railMiddle - middle) < 0.02)
         // Top horizontal shoulder used to get a light 0.6 pt outline.
         let shoulder = try gray(200, 42, width: 80)
         let belowShoulder = try gray(200, 45, width: 80)
