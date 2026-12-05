@@ -535,6 +535,10 @@ final class BrowserBridge: ObservableObject {
         var result = await send(command, owner: owner, scope: scope, groupTitle: groupTitle, expectedURL: uploadDestination,
                                 preview: ChatBrowserRuns.previewsEnabled)
         let failed = result["error"] != nil || (result["ok"] as? Bool) == false
+        if let op = command.wire["op"] as? String, ChatBrowserRuns.describe(command, element: nil, isError: false) != nil {
+            let picture = ((result["result"] as? [String: Any])?["preview"] as? String).map { "\($0.count / 1024) KB" } ?? "none"
+            HeyMateLog.log("🌐 \(op) done, picture \(picture), extension \(extensionVersion ?? "unknown")\(failed ? ", failed" : "")")
+        }
         ChatBrowserRuns.shared.record(owner: owner, scope: scope, command: command, element: element, result: result, isError: failed)
         // The picture is for the chat's live view only; the model never sees it.
         if var page = result["result"] as? [String: Any], page.removeValue(forKey: "preview") != nil { result["result"] = page }
@@ -556,6 +560,23 @@ final class BrowserBridge: ObservableObject {
         }
         let text = BrowserResultText.format(result)
         return (text, result["error"] != nil || (result["ok"] as? Bool) == false)
+    }
+
+    /// True when the connected extension is older than 0.5.3, which is the
+    /// first to send page pictures for the chat's live card.
+    var extensionSendsNoPictures: Bool {
+        guard isConnected, let version = extensionVersion else { return false }
+        return Self.isVersion(version, olderThan: "0.5.3")
+    }
+
+    static func isVersion(_ version: String, olderThan minimum: String) -> Bool {
+        let lhs = version.split(separator: ".").map { Int($0) ?? 0 }
+        let rhs = minimum.split(separator: ".").map { Int($0) ?? 0 }
+        for index in 0..<max(lhs.count, rhs.count) {
+            let a = index < lhs.count ? lhs[index] : 0, b = index < rhs.count ? rhs[index] : 0
+            if a != b { return a < b }
+        }
+        return false
     }
 
     /// Take over from the chat's live card: bring the run's tab to the front.
@@ -725,6 +746,7 @@ final class BrowserBridge: ObservableObject {
         extensionVersion = info.version
         protocolVersion = info.protocolVersion
         server?.send(Self.readyLine(selected: true), to: client)
+        HeyMateLog.log("🌐 Chrome extension \(info.version ?? "unknown") connected (protocol \(info.protocolVersion))")
     }
 
     private func clientLeft(_ client: Int) {

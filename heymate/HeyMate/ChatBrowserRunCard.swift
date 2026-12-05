@@ -21,6 +21,9 @@ struct ChatBrowserRunCard: View {
     var onStop: () -> Void = {}
     var onTakeOver: () -> Void = {}
     var onReply: (String) -> Void = { _ in }
+    /// The connected Chrome extension predates page pictures.
+    var needsExtensionReload = false
+    var onOpenExtensions: () -> Void = {}
 
     @State private var isExpanded = false
     @State private var selectedFrameID: UUID?
@@ -248,12 +251,21 @@ struct ChatBrowserRunCard: View {
                         .id(ObjectIdentifier(image))
                         .transition(.opacity)
                 } else {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 8) {
                         SiteBadge(host: frame?.host ?? "", size: 28)
-                        Text(run.isLive ? "Waiting for the first picture" : "No picture for this step")
-                            .font(DS.Fonts.caption).foregroundStyle(DS.Colors.textTertiary)
+                        if needsExtensionReload {
+                            Text("To see pages here, reload HeyMate in Chrome's extensions page once.")
+                                .font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
+                                .multilineTextAlignment(.center)
+                            Button("Open Chrome extensions", action: onOpenExtensions)
+                                .dsCapsuleButtonStyle(.secondary, height: DS.ControlSize.small)
+                        } else {
+                            Text(run.isLive ? "Waiting for the first picture" : "No picture for this step")
+                                .font(DS.Fonts.caption).foregroundStyle(DS.Colors.textTertiary)
+                        }
                     }
                     .padding(.vertical, 28)
+                    .padding(.horizontal, 16)
                 }
             }
             .frame(maxWidth: .infinity)

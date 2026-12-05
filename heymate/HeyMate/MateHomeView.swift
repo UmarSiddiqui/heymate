@@ -1710,7 +1710,9 @@ struct MateHomeView: View {
             isLatest: chatRuns.last?.id == run.id && !answeredSince,
             onStop: { companionManager.cancelInFlightChatTurn() },
             onTakeOver: { BrowserBridge.shared.takeOver(run: run) },
-            onReply: { _ = companionManager.sendTypedMessage($0) }
+            onReply: { _ = companionManager.sendTypedMessage($0) },
+            needsExtensionReload: BrowserBridge.shared.extensionSendsNoPictures,
+            onOpenExtensions: { BrowserBridge.shared.openSetup() }
         )
         .transition(.opacity.combined(with: .move(edge: .bottom)))
     }
