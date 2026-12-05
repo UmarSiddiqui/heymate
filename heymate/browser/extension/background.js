@@ -78,6 +78,7 @@ async function onMessage(message, connection) {
   if (!message || port !== connection) return;
   if (message.type === "ready") {
     updateConnection(message.selected === true);
+    await reloadIfOutdated(message.extensionVersion);
     return;
   }
   if (!["command", "cancel"].includes(message.type)) return;
@@ -130,6 +131,23 @@ async function onMessage(message, connection) {
   });
   lanes.set(owner, lane);
   try { await lane; } finally { if (lanes.get(owner) === lane) lanes.delete(owner); }
+}
+
+// HeyMate copies a newer extension into the folder Chrome loads, then says its version here. Chrome keeps running the
+// old code until the extension reloads, so reload once per new version (never in a loop if the folder is elsewhere).
+function newer(a, b) {
+  const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+async function reloadIfOutdated(available) {
+  if (typeof available !== "string" || !/^[0-9.]+$/.test(available)) return;
+  if (!newer(available, chrome.runtime.getManifest().version)) return;
+  if (workers.size || lanes.size) return; // never cut off running work; the next ready tries again
+  const { heymateReloadedFor } = await chrome.storage.local.get("heymateReloadedFor");
+  if (heymateReloadedFor === available) return;
+  await chrome.storage.local.set({ heymateReloadedFor: available });
+  chrome.runtime.reload();
 }
 
 async function ownedHandoffTab(message, owner) {
