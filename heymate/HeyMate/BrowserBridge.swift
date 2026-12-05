@@ -732,8 +732,20 @@ final class BrowserBridge: ObservableObject {
     private var isIdle: Bool { pending.isEmpty && handoffPages.isEmpty }
 
     private static func readyLine(selected: Bool) -> String {
-        #"{"message":{"type":"ready","selected":\#(selected)}}"# + "\n"
+        // The bundled extension's version rides along so an older copy still
+        // running in Chrome can reload itself from the updated folder.
+        let version = bundledExtensionVersion.map { #","extensionVersion":"\#($0)""# } ?? ""
+        return #"{"message":{"type":"ready","selected":\#(selected)\#(version)}}"# + "\n"
     }
+
+    static let bundledExtensionVersion: String? = {
+        guard let folder = Bundle.main.url(forResource: "BrowserExtension", withExtension: nil),
+              let data = try? Data(contentsOf: folder.appendingPathComponent("manifest.json")),
+              let manifest = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let version = manifest["version"] as? String,
+              version.allSatisfy({ $0.isNumber || $0 == "." }) else { return nil }
+        return version
+    }()
 
     private func activate(_ client: Int) {
         guard let info = clients[client] else { return }
