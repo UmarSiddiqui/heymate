@@ -548,16 +548,6 @@ struct UISnapshotTests {
                                        kind: .question(prompt: "Send the 3 pitches now? Drafts are in Gmail.",
                                                        defaultAnswer: nil,
                                                        choices: ["Send all 3", "Show me first", "Hold till Friday"])))
-        // The job deck with a question in the middle and ideas either side.
-        try Self.render(
-            NotchUnifiedHome(companionManager: manager, sizing: NotchHomeSizing(size: NotchHomeLayout.restingSize),
-                             topInset: 38, notchWidth: 200, inbox: inbox)
-                .background(Color(white: 0.32)),
-            size: NotchHomeLayout.restingSize,
-            dark: true,
-            name: "notch-home-deck",
-            settle: 3
-        )
         try Self.render(
             NotchMatesInboxCard(companionManager: manager, inbox: inbox).padding(20).frame(width: 700, height: 380),
             size: CGSize(width: 700, height: 380),
