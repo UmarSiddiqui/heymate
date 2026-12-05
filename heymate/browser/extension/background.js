@@ -119,6 +119,10 @@ async function onMessage(message, connection) {
       if (!worker) { worker = { scope, task: crypto.randomUUID() }; workers.set(owner, worker); }
       const result = await run(message, owner, worker);
       if (Number.isInteger(result?.tabId)) result.owned = bridge.ownedTabs.get(result.tabId) === owner;
+      if (message.preview === true && PREVIEW_OPS.has(message.op) && Number.isInteger(result?.tabId)) {
+        const picture = await preview(worker.task, result.tabId);
+        if (picture) result.preview = picture;
+      }
       if (port === connection) connection.postMessage({ type: "result", id, ok: true, result });
     } catch (error) {
       if (port === connection) connection.postMessage({ type: "result", id, ok: false, error: String(error && error.message ? error.message : error) });
@@ -137,6 +141,25 @@ async function ownedHandoffTab(message, owner) {
     throw Error("This task’s Chrome page changed.");
   }
   return tab;
+}
+
+// A small picture of the page after each step, for the live view in HeyMate's chat. It goes through the debugger the
+// engine already holds, so a background tab works and nothing is focused. Never blocks the step: a slow or failed
+// capture is simply left out.
+const PREVIEW_OPS = new Set(["open", "navigate", "read", "snapshot", "extract", "click", "type", "press", "scroll", "back", "wait_for", "dialog", "upload"]);
+const PREVIEW_WIDTH = 720, PREVIEW_MAX = 600000;
+async function preview(task, tabId) {
+  const capture = (async () => {
+    const metrics = await bridge.command(task, tabId, "Page.getLayoutMetrics");
+    const view = metrics.cssVisualViewport ?? metrics.visualViewport;
+    if (!view?.clientWidth || !view?.clientHeight) return null;
+    const scale = Math.min(1, PREVIEW_WIDTH / view.clientWidth);
+    const shot = await bridge.command(task, tabId, "Page.captureScreenshot", { format: "jpeg", quality: 55,
+      clip: { x: view.pageX ?? 0, y: view.pageY ?? 0, width: view.clientWidth, height: view.clientHeight, scale } });
+    return typeof shot?.data === "string" && shot.data.length < PREVIEW_MAX ? shot.data : null;
+  })().catch(() => null);
+  const late = new Promise(resolve => setTimeout(() => resolve(null), 1500));
+  return Promise.race([capture, late]);
 }
 
 const engineRef = (ref) => (typeof ref === "string" && /^e\d+$/.test(ref) ? ref : `e${Number(ref)}`);
