@@ -98,7 +98,15 @@ final class ChatBrowserRuns: ObservableObject {
                 result: [String: Any], isError: Bool, now: Date = Date()) {
         guard let action = Self.describe(command, element: element, isError: isError) else { return }
         let body = result["result"] as? [String: Any] ?? [:]
-        let url = body["url"] as? String ?? runs.last(where: { $0.owner == owner && $0.scope == scope })?.latest?.url ?? ""
+        // A tab opened a moment ago can report an empty address; the address it was sent to is still right.
+        let reported = (body["url"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let requested: String? = {
+            switch command {
+            case .open(let target), .navigate(_, let target): return target.absoluteString
+            default: return nil
+            }
+        }()
+        let url = reported ?? requested ?? runs.last(where: { $0.owner == owner && $0.scope == scope })?.latest?.url ?? ""
         let title = body["title"] as? String ?? ""
         let tabID = (body["tabId"] as? Int) ?? command.tabID
         let image = (body["preview"] as? String).flatMap { Data(base64Encoded: $0) }.flatMap(NSImage.init(data:))
