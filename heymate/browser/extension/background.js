@@ -37,16 +37,40 @@ let connected = false;
 const popups = new Set();
 let barrier = Promise.resolve();
 
-function updateConnection(ready) {
-  if (connected === ready) return;
-  connected = ready;
+// What each mate is doing right now, for the toolbar popup: its group title, the last step and the page.
+const activity = new Map();
+
+function popupState() {
+  return { connected, version: chrome.runtime.getManifest().version,
+    activity: [...activity.values()].filter(entry => Date.now() - entry.at < 120000).sort((a, b) => b.at - a.at).slice(0, 4) };
+}
+
+function broadcast() {
+  const state = popupState();
   for (const popup of popups) {
     try {
-      popup.postMessage({ connected });
+      popup.postMessage(state);
     } catch {
       popups.delete(popup);
     }
   }
+}
+
+function noteActivity(owner, message, result) {
+  if (message.op === "end") { activity.delete(owner); broadcast(); return; }
+  if (["tabs", "keep", "open_handoff"].includes(message.op)) return;
+  const previous = activity.get(owner);
+  let url = typeof result?.url === "string" && result.url ? result.url : (typeof message.url === "string" ? message.url : previous?.url);
+  activity.set(owner, { title: String(message.groupTitle || GROUP_TITLE).replace(/^HeyMate · /, ""), op: message.op,
+    url: url || "", at: Date.now() });
+  broadcast();
+}
+
+function updateConnection(ready) {
+  if (connected === ready) return;
+  connected = ready;
+  if (!ready) activity.clear();
+  broadcast();
 }
 
 function connect() {
@@ -118,7 +142,9 @@ async function onMessage(message, connection) {
         if (cancelled.has(key)) throw Error("Browser turn cancelled; queued action was not run.");
       }
       if (!worker) { worker = { scope, task: crypto.randomUUID() }; workers.set(owner, worker); }
+      noteActivity(owner, message, null);
       const result = await run(message, owner, worker);
+      noteActivity(owner, message, result);
       if (Number.isInteger(result?.tabId)) result.owned = bridge.ownedTabs.get(result.tabId) === owner;
       if (message.preview === true && PREVIEW_OPS.has(message.op) && Number.isInteger(result?.tabId)) {
         const picture = await preview(worker.task, result.tabId);
@@ -326,7 +352,7 @@ chrome.runtime.onConnect.addListener(popup => {
   if (popup.name !== STATUS_PORT) return;
   popups.add(popup);
   popup.onDisconnect.addListener(() => popups.delete(popup));
-  popup.postMessage({ connected });
+  popup.postMessage(popupState());
   connect();
 });
 // The app may start after Chrome; try again every minute while disconnected.
