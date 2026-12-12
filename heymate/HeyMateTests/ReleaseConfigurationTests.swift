@@ -55,11 +55,10 @@ struct SupportLinksTests {
         #expect(SupportLinks.destinations.contains { $0.url.path.hasSuffix("/discussions") } == false)
     }
 
-    @Test func communityFeedbackAndSupportLinksUseThePublicAddresses() {
+    @Test func communityAndFeedbackLinksUseThePublicAddresses() {
         let urls = Dictionary(uniqueKeysWithValues: SupportLinks.destinations.map { ($0.id, $0.url) })
 
         #expect(urls["community-chat"]?.host == "chat.whatsapp.com")
-        #expect(urls["support"]?.absoluteString == "https://github.com/sponsors/UmarSiddiqui")
         #expect(urls["email-feedback"]?.scheme == "mailto")
         #expect(urls["email-feedback"]?.path == "hello@sayheymate.com")
         // Personal addresses stay out of the app; hello@ forwards to the inbox.
