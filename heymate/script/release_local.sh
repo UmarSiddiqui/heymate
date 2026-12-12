@@ -17,6 +17,10 @@
 #   3. HeyMate's Sparkle EdDSA private key in the login keychain (the key the
 #      app's SUPublicEDKey matches; the script checks it).
 #   4. brew install create-dmg
+#   5. Optional: Chrome Web Store API credentials in the keychain
+#        python3 -I heymate/script/chrome_store.py setup
+#      After publishing, a newer heymate/browser/extension version is then
+#      uploaded and submitted for review. Without them that step is skipped.
 #
 # Usage:
 #   heymate/script/release_local.sh              build, notarize, ask, publish
@@ -54,7 +58,7 @@ for ARG in "$@"; do
     --build-only) BUILD_ONLY=true; PUBLISH=no ;;
     --ref) NEXT_IS_REF=true ;;
     --ref=*) REF="${ARG#--ref=}" ;;
-    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
     *) echo "Unknown option: $ARG" >&2; exit 2 ;;
   esac
 done
@@ -374,4 +378,9 @@ gh release create "$TAG" \
 
 ASSETS=$(gh release view "$TAG" --repo "$REPO" --json assets -q '[.assets[].name] | sort | join(" ")')
 [ "$ASSETS" = "HeyMate.dmg HeyMate.dmg.sha256 appcast.xml" ] || fail "unexpected release assets: $ASSETS"
+
+# The app is out at this point, so a Store problem only warns.
+step "Chrome Web Store: submitting the extension if its version is newer"
+python3 -I heymate/script/chrome_store.py publish --dir heymate/browser/extension --if-configured \
+  || echo "warning: the Chrome extension was not submitted; run heymate/script/chrome_store.py publish after fixing the error above." >&2
 step "Released HeyMate $VERSION: https://github.com/$REPO/releases/tag/$TAG"
