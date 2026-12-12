@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Rather not post publicly? Email [umarsiddiqui3037+heymate@gmail.com](mailto:umarsiddiqui3037+heymate@gmail.com?subject=HeyMate) instead.
+      value: Rather not post publicly? Email [hello@sayheymate.com](mailto:hello@sayheymate.com?subject=HeyMate) instead.
   - type: checkboxes
     id: preflight
     attributes:
