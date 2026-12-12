@@ -52,6 +52,31 @@ number (`v1.0.103` → `v1.0.104`). The GitHub workflow numbers the same way.
 4. **Tools.** `brew install create-dmg`, `gh auth login`, and Rosetta (the
    Intel copy of the agent harness is prepared with Intel Node).
 
+5. **Chrome Web Store (optional).** Lets the release submit a newer Chrome
+   extension (`heymate/browser/extension`) for review without the Developer
+   Dashboard. In a Google Cloud project:
+   - Enable the **Chrome Web Store API**.
+   - On **Google Auth Platform**, set up the consent screen (External), add
+     your Google account as a test user, then **Publish app** so it is "In
+     production". A consent screen left in "Testing" makes the refresh token
+     expire after 7 days.
+   - Under **Clients**, create an OAuth client of type **Desktop app**.
+
+   Find the publisher ID in the Chrome Web Store Developer Dashboard under
+   Account. Then run this and paste the values when asked (the secret is
+   hidden; everything is stored in the login keychain under
+   `heymate-chrome-store`):
+
+   ```bash
+   python3 -I heymate/script/chrome_store.py setup
+   ```
+
+   Google warns that the app is unverified; that is expected for your own
+   client. After setup, `chrome_store.py status` shows the Store versions,
+   and `chrome_store.py publish` submits by hand. A release only uploads when
+   the manifest `version` is newer than the Store's, and it strips the
+   manifest `key` field first. Google still reviews every version.
+
 ## Fallback
 
 The GitHub Actions "Release" workflow still works. Run it by hand from the
