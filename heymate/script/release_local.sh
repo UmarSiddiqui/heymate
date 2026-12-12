@@ -23,6 +23,9 @@
 #   heymate/script/release_local.sh --yes        publish without asking
 #   heymate/script/release_local.sh --no-publish stop before uploading
 #   heymate/script/release_local.sh --build-only build and verify, no Apple calls
+#   heymate/script/release_local.sh --build-only --ref staging
+#                        build and verify origin/staging on this Mac before
+#                        merging it (only main is ever published)
 set -euo pipefail
 
 REPO="UmarSiddiqui/heymate"
@@ -41,15 +44,27 @@ WORK="$CACHE/work"
 
 PUBLISH=ask
 BUILD_ONLY=false
+REF=main
+NEXT_IS_REF=false
 for ARG in "$@"; do
+  if [ "$NEXT_IS_REF" = true ]; then REF="$ARG"; NEXT_IS_REF=false; continue; fi
   case "$ARG" in
     --yes) PUBLISH=yes ;;
     --no-publish) PUBLISH=no ;;
     --build-only) BUILD_ONLY=true; PUBLISH=no ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    --ref) NEXT_IS_REF=true ;;
+    --ref=*) REF="${ARG#--ref=}" ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) echo "Unknown option: $ARG" >&2; exit 2 ;;
   esac
 done
+[ "$NEXT_IS_REF" = false ] || { echo "--ref needs a branch name." >&2; exit 2; }
+[[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid --ref: $REF" >&2; exit 2; }
+# Only main is ever published; any other branch is a build check.
+if [ "$REF" != main ] && [ "$BUILD_ONLY" = false ]; then
+  echo "--ref $REF needs --build-only: releases always come from main." >&2
+  exit 2
+fi
 
 START=$SECONDS
 step() { printf '\n==> [%dm%02ds] %s\n' $(((SECONDS - START) / 60)) $(((SECONDS - START) % 60)) "$*"; }
@@ -84,20 +99,20 @@ if [ "$BUILD_ONLY" = false ]; then
 fi
 xcodebuild -version | sed -n 1p
 
-# ── Source: origin/main in the persistent clone ──────────────────────────────
-step "Checking out origin/main"
+# ── Source: origin/main (or --ref) in the persistent clone ───────────────────
+step "Checking out origin/$REF"
 if [ ! -d "$SRC/.git" ]; then
   git clone --quiet "https://github.com/$REPO.git" "$SRC"
 fi
-git -C "$SRC" fetch --quiet --force --tags origin main
-SHA=$(git -C "$SRC" rev-parse origin/main)
+git -C "$SRC" fetch --quiet --force --tags origin "+refs/heads/$REF:refs/remotes/origin/$REF"
+SHA=$(git -C "$SRC" rev-parse "origin/$REF")
 # A detached checkout only rewrites files that changed, so Xcode's cache stays valid.
 git -C "$SRC" checkout --quiet --force --detach "$SHA"
 git -C "$SRC" clean -ffdxq
 EXISTING=$(git -C "$SRC" tag --points-at "$SHA" --list 'v*' | sed -n 1p)
 if [ -n "$EXISTING" ]; then
-  [ "$BUILD_ONLY" = true ] || fail "origin/main ($(git -C "$SRC" rev-parse --short "$SHA")) is already released as $EXISTING."
-  echo "origin/main is already released as $EXISTING; building it anyway (--build-only)."
+  [ "$BUILD_ONLY" = true ] || fail "origin/$REF ($(git -C "$SRC" rev-parse --short "$SHA")) is already released as $EXISTING."
+  echo "origin/$REF is already released as $EXISTING; building it anyway (--build-only)."
 fi
 cd "$SRC"
 

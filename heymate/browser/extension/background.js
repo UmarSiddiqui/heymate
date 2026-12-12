@@ -37,16 +37,40 @@ let connected = false;
 const popups = new Set();
 let barrier = Promise.resolve();
 
-function updateConnection(ready) {
-  if (connected === ready) return;
-  connected = ready;
+// What each mate is doing right now, for the toolbar popup: its group title, the last step and the page.
+const activity = new Map();
+
+function popupState() {
+  return { connected, version: chrome.runtime.getManifest().version,
+    activity: [...activity.values()].filter(entry => Date.now() - entry.at < 120000).sort((a, b) => b.at - a.at).slice(0, 4) };
+}
+
+function broadcast() {
+  const state = popupState();
   for (const popup of popups) {
     try {
-      popup.postMessage({ connected });
+      popup.postMessage(state);
     } catch {
       popups.delete(popup);
     }
   }
+}
+
+function noteActivity(owner, message, result) {
+  if (message.op === "end") { activity.delete(owner); broadcast(); return; }
+  if (["tabs", "keep", "open_handoff"].includes(message.op)) return;
+  const previous = activity.get(owner);
+  let url = typeof result?.url === "string" && result.url ? result.url : (typeof message.url === "string" ? message.url : previous?.url);
+  activity.set(owner, { title: String(message.groupTitle || GROUP_TITLE).replace(/^HeyMate · /, ""), op: message.op,
+    url: url || "", at: Date.now() });
+  broadcast();
+}
+
+function updateConnection(ready) {
+  if (connected === ready) return;
+  connected = ready;
+  if (!ready) activity.clear();
+  broadcast();
 }
 
 function connect() {
@@ -78,6 +102,7 @@ async function onMessage(message, connection) {
   if (!message || port !== connection) return;
   if (message.type === "ready") {
     updateConnection(message.selected === true);
+    await reloadIfOutdated(message.extensionVersion);
     return;
   }
   if (!["command", "cancel"].includes(message.type)) return;
@@ -117,8 +142,14 @@ async function onMessage(message, connection) {
         if (cancelled.has(key)) throw Error("Browser turn cancelled; queued action was not run.");
       }
       if (!worker) { worker = { scope, task: crypto.randomUUID() }; workers.set(owner, worker); }
+      noteActivity(owner, message, null);
       const result = await run(message, owner, worker);
+      noteActivity(owner, message, result);
       if (Number.isInteger(result?.tabId)) result.owned = bridge.ownedTabs.get(result.tabId) === owner;
+      if (message.preview === true && PREVIEW_OPS.has(message.op) && Number.isInteger(result?.tabId)) {
+        const picture = await preview(worker.task, result.tabId);
+        if (picture) result.preview = picture;
+      }
       if (port === connection) connection.postMessage({ type: "result", id, ok: true, result });
     } catch (error) {
       if (port === connection) connection.postMessage({ type: "result", id, ok: false, error: String(error && error.message ? error.message : error) });
@@ -126,6 +157,23 @@ async function onMessage(message, connection) {
   });
   lanes.set(owner, lane);
   try { await lane; } finally { if (lanes.get(owner) === lane) lanes.delete(owner); }
+}
+
+// HeyMate copies a newer extension into the folder Chrome loads, then says its version here. Chrome keeps running the
+// old code until the extension reloads, so reload once per new version (never in a loop if the folder is elsewhere).
+function newer(a, b) {
+  const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); }
+  return false;
+}
+async function reloadIfOutdated(available) {
+  if (typeof available !== "string" || !/^[0-9.]+$/.test(available)) return;
+  if (!newer(available, chrome.runtime.getManifest().version)) return;
+  if (workers.size || lanes.size) return; // never cut off running work; the next ready tries again
+  const { heymateReloadedFor } = await chrome.storage.local.get("heymateReloadedFor");
+  if (heymateReloadedFor === available) return;
+  await chrome.storage.local.set({ heymateReloadedFor: available });
+  chrome.runtime.reload();
 }
 
 async function ownedHandoffTab(message, owner) {
@@ -137,6 +185,25 @@ async function ownedHandoffTab(message, owner) {
     throw Error("This task’s Chrome page changed.");
   }
   return tab;
+}
+
+// A small picture of the page after each step, for the live view in HeyMate's chat. It goes through the debugger the
+// engine already holds, so a background tab works and nothing is focused. Never blocks the step: a slow or failed
+// capture is simply left out.
+const PREVIEW_OPS = new Set(["open", "navigate", "read", "snapshot", "extract", "click", "type", "press", "scroll", "back", "wait_for", "dialog", "upload"]);
+const PREVIEW_WIDTH = 720, PREVIEW_MAX = 600000;
+async function preview(task, tabId) {
+  const capture = (async () => {
+    const metrics = await bridge.command(task, tabId, "Page.getLayoutMetrics");
+    const view = metrics.cssVisualViewport ?? metrics.visualViewport;
+    if (!view?.clientWidth || !view?.clientHeight) return null;
+    const scale = Math.min(1, PREVIEW_WIDTH / view.clientWidth);
+    const shot = await bridge.command(task, tabId, "Page.captureScreenshot", { format: "jpeg", quality: 55,
+      clip: { x: view.pageX ?? 0, y: view.pageY ?? 0, width: view.clientWidth, height: view.clientHeight, scale } });
+    return typeof shot?.data === "string" && shot.data.length < PREVIEW_MAX ? shot.data : null;
+  })().catch(() => null);
+  const late = new Promise(resolve => setTimeout(() => resolve(null), 1500));
+  return Promise.race([capture, late]);
 }
 
 const engineRef = (ref) => (typeof ref === "string" && /^e\d+$/.test(ref) ? ref : `e${Number(ref)}`);
@@ -285,7 +352,7 @@ chrome.runtime.onConnect.addListener(popup => {
   if (popup.name !== STATUS_PORT) return;
   popups.add(popup);
   popup.onDisconnect.addListener(() => popups.delete(popup));
-  popup.postMessage({ connected });
+  popup.postMessage(popupState());
   connect();
 });
 // The app may start after Chrome; try again every minute while disconnected.

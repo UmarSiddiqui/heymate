@@ -99,6 +99,12 @@ struct SettingsDetailView: View {
             SettingsVoicePane(companionManager: companionManager, navigation: navigation)
         case .notch:
             SettingsNotchPane(activityCenter: companionManager.notchActivityCenter, navigation: navigation)
+        case .utilities:
+            SettingsUtilitiesPane(navigation: navigation)
+        case .aiUsage:
+            SettingsAIUsagePane(companionManager: companionManager, navigation: navigation)
+        case .fileShelf:
+            SettingsFileShelfPane(navigation: navigation)
         case .brain:
             DesktopSettingsAccountsTab(companionManager: companionManager, navigation: navigation)
         case .permissions:

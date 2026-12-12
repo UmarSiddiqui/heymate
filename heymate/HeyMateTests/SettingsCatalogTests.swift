@@ -16,7 +16,8 @@ struct SettingsCatalogTests {
     // MARK: Catalog
 
     @Test func everySectionHasSearchableSettings() {
-        for tab in DesktopSettingsTab.allCases {
+        // The Utilities overview only links to each utility's own page.
+        for tab in DesktopSettingsTab.allCases where tab != .utilities {
             #expect(SettingsItem.allCases.contains { $0.tab == tab }, "No searchable settings in \(tab.title)")
         }
     }

@@ -726,6 +726,47 @@ struct UISnapshotTests {
                         size: CGSize(width: size.width, height: model.height), dark: false, name: "drop-shelf-light", settle: 1.0)
     }
 
+    /// The chat's live browser card mid-run, and folded up afterwards with
+    /// the filmstrip open and a sign-in waiting.
+    @Test(.enabled(if: outputDirectory != nil))
+    func chatBrowserRunCard() throws {
+        func page(_ title: String, _ color: NSColor) -> NSImage {
+            let image = NSImage(size: NSSize(width: 720, height: 450))
+            image.lockFocus()
+            NSColor.white.setFill(); NSRect(x: 0, y: 0, width: 720, height: 450).fill()
+            color.setFill(); NSRect(x: 0, y: 390, width: 720, height: 60).fill()
+            NSColor(white: 0.9, alpha: 1).setFill()
+            for row in 0..<5 { NSRect(x: 40, y: 320 - row * 56, width: 640 - row * 60, height: 30).fill() }
+            (title as NSString).draw(at: NSPoint(x: 40, y: 405), withAttributes: [.font: NSFont.boldSystemFont(ofSize: 24), .foregroundColor: NSColor.white])
+            image.unlockFocus()
+            return image
+        }
+        let start = Date().addingTimeInterval(-42)
+        func frame(_ action: String, _ url: String, _ title: String, _ image: NSImage?) -> ChatBrowserFrame {
+            ChatBrowserFrame(date: start, action: action, url: url, title: title, tabID: 3, image: image, failed: false)
+        }
+        let frames = [
+            frame("Opened github.com", "https://github.com/UmarSiddiqui/heymate/graphs/traffic", "Traffic", page("GitHub traffic", .darkGray)),
+            frame("Clicked “Clones”", "https://github.com/UmarSiddiqui/heymate/graphs/traffic", "Traffic", page("Git clones 1,494", .darkGray)),
+            frame("Opened search.google.com", "https://search.google.com/search-console", "Search Console", page("Search Console", .systemBlue)),
+            frame("Clicked “Performance”", "https://search.google.com/search-console/performance", "Performance", page("19 clicks · 1.29K impressions", .systemBlue))
+        ]
+        var live = ChatBrowserRun(chatID: UUID(), owner: "a/b", scope: "s", startedAt: start)
+        live.frames = frames
+        var done = ChatBrowserRun(chatID: UUID(), owner: "a/b", scope: "s2", startedAt: start, endedAt: Date())
+        done.frames = frames + [frame("Opened accounts.google.com", "https://accounts.google.com/signin", "Sign in", page("Sign in", .systemGray))]
+        try Self.render(
+            VStack(alignment: .leading, spacing: 18) {
+                ChatBrowserRunCard(run: live)
+                ChatBrowserRunCard(run: done, isLatest: true)
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color(white: 0.06)),
+            size: CGSize(width: 660, height: 760), dark: true, name: "chat-browser-run", settle: 1.2
+        )
+    }
+
     // MARK: Rendering
 
     static func render<V: View>(_ view: V, size: CGSize, dark: Bool, name: String, settle: TimeInterval = 0.8) throws {

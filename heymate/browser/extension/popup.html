@@ -7,18 +7,40 @@
   <link rel="stylesheet" href="popup.css">
   <script src="popup.js" defer></script>
 </head>
-<body>
+<body data-state="checking">
   <main>
-    <header>
-      <img src="icon-48.png" width="32" height="32" alt="">
-      <h1>HeyMate</h1>
-    </header>
-    <p id="connection" role="status">Checking Mac connection…</p>
-    <p id="next-step">Open HeyMate for Mac to use your mates in Chrome.</p>
-    <a id="download" href="https://sayheymate.com/" target="_blank" rel="noopener noreferrer" hidden>Get HeyMate for Mac</a>
+    <section class="hero">
+      <svg class="face" viewBox="0 0 64 64" aria-hidden="true">
+        <rect class="plate" x="2" y="2" width="60" height="60" rx="18"/>
+        <g class="eyes">
+          <rect class="eye" x="19" y="22" width="7" height="11" rx="3.5"/>
+          <rect class="eye" x="38" y="22" width="7" height="11" rx="3.5"/>
+        </g>
+        <path class="shut" d="M18 29 q4.5 3 9 0 M37 29 q4.5 3 9 0"/>
+        <path class="mouth" d="M24 42 q8 7 16 0"/>
+      </svg>
+      <span class="zzz" aria-hidden="true">z</span>
+      <div class="titles">
+        <h1>HeyMate</h1>
+        <p id="connection" role="status">Looking for your Mac…</p>
+      </div>
+    </section>
+
+    <section class="now" aria-live="polite">
+      <h2 id="now-title">Right now</h2>
+      <ul id="activity"></ul>
+      <p id="idle">Nothing running. Ask a mate in HeyMate to work in Chrome and you'll see it here.</p>
+      <p id="offline">Open HeyMate for Mac. If it stays disconnected, check Settings, then Permissions, then Chrome.</p>
+    </section>
+
+    <div class="actions">
+      <a id="open-app" class="primary" href="heymate://open/chat">Open HeyMate</a>
+      <a id="download" class="secondary" href="https://sayheymate.com/" target="_blank" rel="noopener noreferrer">Get HeyMate for Mac</a>
+    </div>
+
     <footer>
       <p>For browser tasks, HeyMate reads tab details and page content. Task context can go to your chosen AI provider.</p>
-      <a href="https://sayheymate.com/privacy#chrome-extension" target="_blank" rel="noopener noreferrer">Chrome extension privacy</a>
+      <p><a href="https://sayheymate.com/privacy#chrome-extension" target="_blank" rel="noopener noreferrer">Chrome extension privacy</a> · <span id="version"></span></p>
     </footer>
   </main>
 </body>

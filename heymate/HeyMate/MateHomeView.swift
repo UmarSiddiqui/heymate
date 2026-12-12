@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
 struct MateHomeView: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject private var mateInbox = MateInboxStore.shared
+    @ObservedObject private var browserRuns = ChatBrowserRuns.shared
     @State private var inboxApprovalMateID: UUID?
     var isCompactLayout: Bool
     var onOpenSection: (DesktopSection) -> Void
@@ -1287,13 +1288,23 @@ struct MateHomeView: View {
         }
         .foregroundColor(DS.Colors.textSecondary)
         .padding(.horizontal, usesCompactLayout ? 12 : 22)
+        // In the desktop window the rail sits under the close, minimise and
+        // zoom buttons. With the rail folded away (agent details open on a
+        // narrow window) the header starts at the window edge, so step past them.
+        .padding(.leading, headerClearsWindowButtons ? 66 : 0)
         .padding(.vertical, 10)
-        .frame(minHeight: usesCompactLayout ? nil : 64)
+        .frame(minHeight: usesCompactLayout ? nil : (liveStatus == nil ? 64 : 80))
         .overlay {
             if !usesCompactLayout {
                 centeredMateIdentity
             }
         }
+    }
+
+    /// True in the desktop window (no notch close button) when no rail sits
+    /// under the window's traffic lights.
+    private var headerClearsWindowButtons: Bool {
+        onClose == nil && !columns.contains(.rail)
     }
 
     private var compactHeaderIdentity: some View {
@@ -1384,7 +1395,20 @@ struct MateHomeView: View {
             .pointerCursor()
             .help(isDrawerOpen ? "Hide profile" : "Show profile")
             .accessibilityLabel(isDrawerOpen ? "Hide \(activeMate?.name ?? Mate.defaultName)'s profile" : "Show \(activeMate?.name ?? Mate.defaultName)'s profile")
+            if let liveStatus {
+                HStack(spacing: 5) {
+                    Circle().fill(DS.Colors.success).frame(width: 5, height: 5)
+                    Text(liveStatus).lineLimit(1).truncationMode(.tail)
+                }
+                .font(DS.Fonts.micro)
+                .foregroundStyle(DS.Colors.textSecondary)
+                .frame(maxWidth: 260)
+                .id(liveStatus)
+                .transition(.opacity)
+                .accessibilityLabel("Now: \(liveStatus)")
+            }
         }
+        .animation(.easeOut(duration: 0.2), value: liveStatus)
         .padding(.top, 6)
     }
 
@@ -1476,6 +1500,11 @@ struct MateHomeView: View {
                 if !companionManager.streamingAssistantText.isEmpty {
                     streamingRow
                         .id("mate-streaming")
+                }
+                ForEach(unplacedBrowserRuns) { run in
+                    browserCard(run)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .id("browser-\(run.id)")
                 }
                 if let activeWork = mateInbox.work.first(where: {
                     $0.chatID == companionManager.currentChat.id && $0.state == .running && $0.isVisible
@@ -1647,6 +1676,53 @@ struct MateHomeView: View {
         .frame(maxWidth: MateHomeLayout.readingMeasure, alignment: .trailing)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, usesCompactLayout ? 16 : 28)
+    }
+
+    // MARK: Browser runs
+
+    /// Each finished browser run sits above the first reply after it started.
+    private var browserRecaps: [UUID: [ChatBrowserRun]] {
+        let messages = companionManager.currentChat.messages
+        var placed: [UUID: [ChatBrowserRun]] = [:]
+        for run in browserRuns.runs(forChat: companionManager.currentChat.id) where !run.isLive {
+            if let reply = messages.first(where: { $0.role != .user && $0.createdAt >= run.startedAt }) {
+                placed[reply.id, default: []].append(run)
+            }
+        }
+        return placed
+    }
+
+    /// The live run, and finished runs whose reply hasn't arrived yet.
+    private var unplacedBrowserRuns: [ChatBrowserRun] {
+        let messages = companionManager.currentChat.messages
+        return browserRuns.runs(forChat: companionManager.currentChat.id).filter { run in
+            run.isLive || !messages.contains { $0.role != .user && $0.createdAt >= run.startedAt }
+        }
+    }
+
+    private func browserCard(_ run: ChatBrowserRun) -> some View {
+        let chatRuns = browserRuns.runs(forChat: companionManager.currentChat.id)
+        let answeredSince = companionManager.currentChat.messages.contains {
+            $0.role == .user && $0.createdAt > (run.endedAt ?? .distantFuture)
+        }
+        return ChatBrowserRunCard(
+            run: run,
+            isLatest: chatRuns.last?.id == run.id && !answeredSince,
+            onStop: { companionManager.cancelInFlightChatTurn() },
+            onTakeOver: { BrowserBridge.shared.takeOver(run: run) },
+            onReply: { _ = companionManager.sendTypedMessage($0) },
+            needsExtensionReload: BrowserBridge.shared.extensionSendsNoPictures,
+            onOpenExtensions: { BrowserBridge.shared.openSetup() }
+        )
+        .transition(.opacity.combined(with: .move(edge: .bottom)))
+    }
+
+    /// What the mate is doing right now, for the line under its name.
+    private var liveStatus: String? {
+        if let live = browserRuns.liveRun(forChat: companionManager.currentChat.id), let action = live.latest?.action {
+            return action
+        }
+        return companionManager.isComposerStopVisible ? "Working" : nil
     }
 
     /// Live progress while a turn runs; once it ends only failures, stops
@@ -1823,6 +1899,7 @@ struct MateHomeView: View {
     private func finishedTaskRow(_ run: AgentRun, message: ChatMessage) -> some View {
         ChatMessageHoverRow { hovered in
             VStack(alignment: .leading, spacing: 6) {
+                ForEach(browserRecaps[message.id] ?? []) { browserRun in browserCard(browserRun) }
                 ChatTaskCard(run: run, mateName: taskMateName(run), manager: companionManager,
                              artifactPaths: companionManager.harnessReplyChrome[message.id]?.artifactPaths ?? [])
                     .id("task-\(run.id)")
@@ -1910,6 +1987,7 @@ struct MateHomeView: View {
                         let work = message.taskResultKey.flatMap { key in
                             mateInbox.work.first { $0.resultKey == key && $0.chatID == companionManager.currentChat.id }
                         }
+                        ForEach(browserRecaps[message.id] ?? []) { run in browserCard(run) }
                         let report = AgentReplyBlocks.extract(from: message.visibleText)
                         let shown = work == nil ? message.visibleText : report.spokenText
                         CueWordReveal(text: shown, bornAt: message.createdAt) { visibleWords in
