@@ -325,6 +325,8 @@ kbd {
 .finale h2 { font-size: clamp(42px, 6vw, 88px); }
 .finale p { margin-top: 22px; color: #a6a8ad; font-size: 18px; max-width: 30em; }
 .cta-center { justify-content: center; }
+.finale .finale-talk { margin-top: 36px; font-size: 15px; color: #85878d; max-width: 34em; }
+.finale-talk a { color: #fff; text-underline-offset: 3px; }
 .stats { display: flex; gap: 22px; justify-content: center; margin-top: 34px; font: 400 13px/1.4 var(--mono); color: #85878d; }
 .stats strong { color: #fff; font-weight: 600; }
 .stats-status { flex-basis: 100%; }

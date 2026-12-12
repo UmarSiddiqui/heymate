@@ -22,7 +22,8 @@ nonisolated enum SupportLinks {
     static let repositoryURLString = "https://github.com/UmarSiddiqui/heymate"
     static let permissionsPageURLString = "https://sayheymate.com/permissions"
     static let changelogURLString = "https://sayheymate.com/changelog"
-    static let feedbackEmailAddress = "umarsiddiqui3037+heymate@gmail.com"
+    static let feedbackEmailAddress = "hello@sayheymate.com"
+    static let communityChatURLString = "https://chat.whatsapp.com/Klm4fLvHFE8DFq2HKkOY0k"
 
     /// Issue URLs name the forms in `.github/ISSUE_TEMPLATE/`; rename them together.
     static let destinations: [Destination] = [
@@ -37,6 +38,13 @@ nonisolated enum SupportLinks {
             title: "Request a feature",
             symbolName: "lightbulb",
             url: URL(string: "\(repositoryURLString)/issues/new?template=feature.yml")!
+        ),
+        Destination(
+            id: "community-chat",
+            title: "Join the WhatsApp group",
+            subtitle: "Ask questions and share what you built.",
+            symbolName: "bubble.left.and.bubble.right",
+            url: URL(string: communityChatURLString)!
         ),
         Destination(
             id: "email-feedback",

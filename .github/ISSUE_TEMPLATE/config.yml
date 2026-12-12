@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: HeyMate WhatsApp group
+    url: https://chat.whatsapp.com/Klm4fLvHFE8DFq2HKkOY0k
+    about: Questions, setup help, and sharing what you built.
   - name: Why HeyMate asks for each permission
     url: https://sayheymate.com/permissions
     about: What Microphone, Accessibility, Screen Recording, and the rest are used for.
