@@ -23,9 +23,9 @@ cleanup() {
   rm -rf "$TMP"
   if [ "$status" -ne 0 ]; then
     echo "" >&2
-    echo "HeyMate did not install. Stuck? Open an issue or email me:" >&2
+    echo "HeyMate did not install. Stuck? Open an issue or email:" >&2
     echo "  https://github.com/UmarSiddiqui/heymate/issues/new?template=install.yml" >&2
-    echo "  umarsiddiqui3037+heymate@gmail.com" >&2
+    echo "  hello@sayheymate.com" >&2
   fi
 }
 trap cleanup EXIT
