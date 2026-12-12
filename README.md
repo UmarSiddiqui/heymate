@@ -112,7 +112,7 @@ Chats and memory live on your Mac. Relevant questions and screen context go to y
 
 ## Get help or contribute
 
-Ask a question or share a workflow in the [HeyMate WhatsApp group](https://chat.whatsapp.com/Klm4fLvHFE8DFq2HKkOY0k) or [GitHub Discussions](https://github.com/UmarSiddiqui/heymate/discussions). If HeyMate saves you time, you can [support it on GitHub Sponsors](https://github.com/sponsors/UmarSiddiqui). [Report a bug](https://github.com/UmarSiddiqui/heymate/issues/new/choose) or find a place to start in the [contribution guide](CONTRIBUTING.md).
+Ask a question or share a workflow in the [HeyMate WhatsApp group](https://chat.whatsapp.com/Klm4fLvHFE8DFq2HKkOY0k) or [GitHub Discussions](https://github.com/UmarSiddiqui/heymate/discussions). [Report a bug](https://github.com/UmarSiddiqui/heymate/issues/new/choose) or find a place to start in the [contribution guide](CONTRIBUTING.md).
 
 <details>
 <summary><strong>Build and contribute</strong></summary>

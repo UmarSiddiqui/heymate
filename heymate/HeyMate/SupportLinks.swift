@@ -24,7 +24,6 @@ nonisolated enum SupportLinks {
     static let changelogURLString = "https://sayheymate.com/changelog"
     static let feedbackEmailAddress = "hello@sayheymate.com"
     static let communityChatURLString = "https://chat.whatsapp.com/Klm4fLvHFE8DFq2HKkOY0k"
-    static let sponsorURLString = "https://github.com/sponsors/UmarSiddiqui"
 
     /// Issue URLs name the forms in `.github/ISSUE_TEMPLATE/`; rename them together.
     static let destinations: [Destination] = [
@@ -53,13 +52,6 @@ nonisolated enum SupportLinks {
             subtitle: "Your version and Mac are filled in.",
             symbolName: "envelope",
             url: feedbackEmailURL
-        ),
-        Destination(
-            id: "support",
-            title: "Support HeyMate",
-            subtitle: "Chip in on GitHub Sponsors.",
-            symbolName: "heart",
-            url: URL(string: sponsorURLString)!
         ),
         Destination(
             id: "permissions",
