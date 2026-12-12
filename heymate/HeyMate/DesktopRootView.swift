@@ -78,7 +78,7 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
     /// of them lands on Settings, on that tab.
     var settingsTab: String? {
         switch self {
-        case .notch: return DesktopSettingsTab.notch.rawValue
+        case .notch: return DesktopSettingsTab.utilities.rawValue
         case .privacy: return DesktopSettingsTab.privacy.rawValue
         default: return nil
         }

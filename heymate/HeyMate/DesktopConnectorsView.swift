@@ -23,6 +23,7 @@ struct DesktopConnectorsView: View {
     static let composioGuideURL = URL(string: "https://sayheymate.com/blog/connect-gmail-slack-notion-composio")!
 
     @State private var searchText = ""
+    @State private var detail: IntegrationDetail?
     @State private var isShowingWebSetup = false
     @State private var webSetupSuggestion: ContextualConnectorSuggestion?
     @State private var connectorAwaitingKeyEntry: Connector?
@@ -53,19 +54,17 @@ struct DesktopConnectorsView: View {
                     Text(failure).font(DS.Fonts.caption).foregroundStyle(DS.Colors.warningText)
                 }
                 if !composioConnections.isConfigured { composioSetupCard() }
-                DisclosureGroup("Google accounts on this Mac") { googleAccountCard.padding(.top, 12) }
-                    .disclosureGroupStyle(.ds)
-                    .font(DS.Fonts.control)
-                DisclosureGroup("Custom tools") { customSection.padding(.top, 12) }
-                    .disclosureGroupStyle(.ds)
-                    .font(DS.Fonts.control)
-                composioKeySection
+                moreSection
             }
-            .frame(maxWidth: 680, alignment: .leading)
+            .frame(maxWidth: 900, alignment: .leading)
             .padding(32)
+            .padding(.trailing, detail == nil ? 0 : integrationDetailWidth)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
+        .environment(\.integrationTilesCompact, compactTiles)
         .background(WorkspaceBackground())
+        .overlay(alignment: .trailing) { detailOverlay }
+        .animation(.easeOut(duration: 0.22), value: detail)
         .onChange(of: companionManager.contextualConnectorSetup, initial: true) { _, suggestion in
             guard suggestion != nil else { return }
             webSetupSuggestion = companionManager.consumeContextualConnectorSetup()
@@ -159,54 +158,14 @@ struct DesktopConnectorsView: View {
                     .font(DS.Fonts.sectionLabel).tracking(1)
                     .foregroundStyle(DS.Colors.textTertiary)
                     .padding(.leading, 4)
-                LazyVStack(spacing: 0) {
+                LazyVGrid(columns: tileColumns, spacing: compactTiles ? 6 : 12) {
                     ForEach(native) { connector in
-                        if connector.transport == .appleNative {
-                            NativeAppConnectionCard(
-                                connector: connector, state: store.connectionState(for: connector.id),
-                                onConnect: { connect(connector) }, onDisconnect: { requestDisconnect(connector) }
-                            )
-                        } else {
-                            ConnectorCard(
-                                connector: connector, state: store.connectionState(for: connector.id),
-                                record: store.record(for: connector.id),
-                                onConnect: { connect(connector) }, onDisconnect: { requestDisconnect(connector) },
-                                onChangePolicy: { store.setApprovalPolicy($0, for: connector.id) },
-                                onAddKey: { beginKeyEntry(for: connector) },
-                                showsReplaceKey: showsReplaceKey(for: connector)
-                            )
-                        }
+                        nativeTile(connector)
                     }
                     ForEach(web) { toolkit in
-                        ComposioToolkitCard(
-                            toolkit: toolkit, state: composioConnections.state(for: toolkit.slug),
-                            onConnect: {
-                                if composioConnections.isConfigured {
-                                    Task { await composioConnections.connect(toolkit) }
-                                } else { isShowingWebSetup = true }
-                            },
-                            onDisconnect: { requestComposioDisconnect(toolkit) },
-                            accounts: composioConnections.availableAccounts[toolkit.slug] ?? [],
-                            selectedAccountID: composioConnections.records[toolkit.slug]?.connectedAccountID,
-                            onSelectAccount: { account in Task { await composioConnections.selectAccount(account) } },
-                            accountLabels: composioConnections.accountLabels,
-                            onLabelAccount: { account, label in composioConnections.setLabel(label, for: account) },
-                            onDisconnectAccount: { account in
-                                disconnectPrompt = .init(kind: .composio(slug: toolkit.slug,
-                                    name: "\(toolkit.name) · \(composioConnections.label(for: account))",
-                                    accountID: account.connectedAccountID))
-                            },
-                            onReconnect: {
-                                if composioConnections.isConfigured {
-                                    Task { await composioConnections.connect(toolkit, replacingAccount: true) }
-                                } else { isShowingWebSetup = true }
-                            }
-                        )
+                        webTile(toolkit)
                     }
                 }
-                .background(DS.Colors.surface1)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(DS.Colors.borderSubtle, lineWidth: 1))
             }
         } else if !connected {
             if composioToolkitDirectory.isLoading {
@@ -215,6 +174,157 @@ struct DesktopConnectorsView: View {
                       filteredConnectors(ConnectorCatalog.appleNativeConnectors + ConnectorCatalog.localCLIConnectors).isEmpty,
                       visibleComposioToolkits.isEmpty {
                 DesktopEmptyState(symbolName: "magnifyingglass", title: "No matches", message: "Try another app name.")
+            }
+        }
+    }
+
+    // MARK: Tiles and detail
+
+    private func nativeTile(_ connector: Connector) -> some View {
+        let state = store.connectionState(for: connector.id)
+        let record = store.record(for: connector.id)
+        let showsPolicy = state.isConnected && connector.transport != .appleNative
+        return IntegrationTile(
+            name: connector.displayName, summary: connector.summary,
+            status: IntegrationStatus.of(state),
+            policy: showsPolicy ? record.approvalPolicy.tileName : nil,
+            isSelected: detail == .native(connector.id),
+            onConnect: state.isConnected || state == .connecting ? nil : { connect(connector) },
+            open: { detail = .native(connector.id) }
+        ) {
+            IntegrationSymbolIcon(symbolName: connector.symbolName, size: tileIconSize)
+        }
+    }
+
+    private func webTile(_ toolkit: ComposioToolkit) -> some View {
+        let state = composioConnections.state(for: toolkit.slug)
+        return IntegrationTile(
+            name: toolkit.name,
+            summary: toolkit.description.isEmpty ? "Connect this app to HeyMate." : toolkit.description,
+            status: IntegrationStatus.of(state),
+            policy: nil,
+            isSelected: detail == .web(toolkit.slug),
+            onConnect: state.isConnected || state == .connecting ? nil : { connectWeb(toolkit) },
+            open: { detail = .web(toolkit.slug) }
+        ) {
+            ComposioToolkitLogoView(toolkit: toolkit, isConnected: state.isConnected)
+                .frame(width: tileIconSize, height: tileIconSize)
+        }
+    }
+
+    private func connectWeb(_ toolkit: ComposioToolkit, replacing: Bool = false) {
+        if composioConnections.isConfigured {
+            Task { await composioConnections.connect(toolkit, replacingAccount: replacing) }
+        } else { isShowingWebSetup = true }
+    }
+
+    /// With the detail panel open the page keeps only a narrow column, so
+    /// tiles become one-line rows instead of a squeezed single-column grid.
+    private var compactTiles: Bool { detail != nil }
+    private var tileIconSize: CGFloat { compactTiles ? 32 : 48 }
+    private var tileColumns: [GridItem] {
+        compactTiles ? [GridItem(.flexible())] : [GridItem(.adaptive(minimum: 196), spacing: 12)]
+    }
+
+    private var moreSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("MORE")
+                .font(DS.Fonts.sectionLabel).tracking(1)
+                .foregroundStyle(DS.Colors.textTertiary)
+                .padding(.leading, 4)
+            LazyVGrid(columns: tileColumns, spacing: compactTiles ? 6 : 12) {
+                IntegrationTile(name: "Google accounts on this Mac",
+                                summary: "Gmail and Google Calendar through Mail and Calendar, free.",
+                                status: nil, policy: nil, isSelected: detail == .google,
+                                onConnect: nil, open: { detail = .google }) {
+                    IntegrationSymbolIcon(symbolName: "person.crop.circle.badge.checkmark", size: tileIconSize)
+                }
+                IntegrationTile(name: "Custom tools", summary: "Your own MCP servers and commands.",
+                                status: nil, policy: nil, isSelected: detail == .custom,
+                                onConnect: nil, open: { detail = .custom }) {
+                    IntegrationSymbolIcon(symbolName: "hammer", size: tileIconSize)
+                }
+                IntegrationTile(name: "Composio key",
+                                summary: "Signs HeyMate in to apps like Gmail and Slack. The free tier is enough.",
+                                status: composioConnections.isConfigured ? .init(text: "Saved", color: DS.Colors.success) : .init(text: "Not set", color: DS.Colors.textTertiary),
+                                policy: nil, isSelected: detail == .composioKey,
+                                onConnect: nil, open: { detail = .composioKey }) {
+                    IntegrationSymbolIcon(symbolName: "key", size: tileIconSize)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detailOverlay: some View {
+        if let detail {
+            IntegrationDetailPanel(onClose: { self.detail = nil }) { detailContent(detail) }
+                .id(detail)
+                .transition(.move(edge: .trailing).combined(with: .opacity))
+        }
+    }
+
+    @ViewBuilder
+    private func detailContent(_ detail: IntegrationDetail) -> some View {
+        switch detail {
+        case .native(let id):
+            if let connector = (ConnectorCatalog.appleNativeConnectors + ConnectorCatalog.localCLIConnectors).first(where: { $0.id == id }) {
+                NativeIntegrationDetail(
+                    connector: connector, state: store.connectionState(for: connector.id),
+                    record: store.record(for: connector.id),
+                    onConnect: { connect(connector) }, onDisconnect: { requestDisconnect(connector) },
+                    onChangePolicy: { store.setApprovalPolicy($0, for: connector.id) },
+                    onAddKey: { beginKeyEntry(for: connector) },
+                    showsReplaceKey: showsReplaceKey(for: connector)
+                )
+            }
+        case .web(let slug):
+            if let toolkit = (visibleComposioToolkits + composioToolkitDirectory.toolkits).first(where: { $0.slug == slug }) {
+                VStack(alignment: .leading, spacing: 18) {
+                    IntegrationDetailHeader(name: toolkit.name,
+                                            status: IntegrationStatus.of(composioConnections.state(for: toolkit.slug))) {
+                        ComposioToolkitLogoView(toolkit: toolkit, isConnected: composioConnections.state(for: toolkit.slug).isConnected)
+                    }
+                    ComposioToolkitCard(
+                        toolkit: toolkit, state: composioConnections.state(for: toolkit.slug),
+                        onConnect: { connectWeb(toolkit) },
+                        onDisconnect: { requestComposioDisconnect(toolkit) },
+                        accounts: composioConnections.availableAccounts[toolkit.slug] ?? [],
+                        selectedAccountID: composioConnections.records[toolkit.slug]?.connectedAccountID,
+                        onSelectAccount: { account in Task { await composioConnections.selectAccount(account) } },
+                        accountLabels: composioConnections.accountLabels,
+                        onLabelAccount: { account, label in composioConnections.setLabel(label, for: account) },
+                        onDisconnectAccount: { account in
+                            disconnectPrompt = .init(kind: .composio(slug: toolkit.slug,
+                                name: "\(toolkit.name) · \(composioConnections.label(for: account))",
+                                accountID: account.connectedAccountID))
+                        },
+                        onReconnect: { connectWeb(toolkit, replacing: true) }
+                    )
+                    .background(DS.Colors.surface1, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    IntegrationFloorNote()
+                }
+            }
+        case .google:
+            VStack(alignment: .leading, spacing: 18) {
+                IntegrationDetailHeader(name: "Google accounts on this Mac", status: nil) {
+                    IntegrationSymbolIcon(symbolName: "person.crop.circle.badge.checkmark", size: 60)
+                }
+                googleAccountCard
+            }
+        case .custom:
+            VStack(alignment: .leading, spacing: 18) {
+                IntegrationDetailHeader(name: "Custom tools", status: nil) {
+                    IntegrationSymbolIcon(symbolName: "hammer", size: 60)
+                }
+                customSection
+            }
+        case .composioKey:
+            VStack(alignment: .leading, spacing: 18) {
+                IntegrationDetailHeader(name: "Composio key", status: nil) {
+                    IntegrationSymbolIcon(symbolName: "key", size: 60)
+                }
+                composioKeySection
             }
         }
     }
@@ -1292,5 +1402,430 @@ private struct CustomIntegrationChoiceCard: View {
                 .stroke(DS.Colors.borderSubtle, lineWidth: 1)
         )
         .onHover { isHovered = $0 }
+    }
+}
+
+
+// MARK: - Tiles and detail panel
+
+let integrationDetailWidth: CGFloat = 400
+
+enum IntegrationDetail: Hashable {
+    case native(String)
+    case web(String)
+    case google
+    case custom
+    case composioKey
+}
+
+struct IntegrationStatus: Equatable {
+    let text: String
+    let color: Color
+
+    static func of(_ state: ConnectorConnectionState) -> IntegrationStatus? {
+        switch state {
+        case .connected: return .init(text: "Connected", color: DS.Colors.success)
+        case .connecting: return .init(text: "Connecting", color: DS.Colors.textSecondary)
+        case .needsAttention: return .init(text: "Needs attention", color: DS.Colors.warningText)
+        case .notConnected: return nil
+        }
+    }
+
+    static func of(_ state: ComposioConnectionState) -> IntegrationStatus? {
+        if state.isConnected { return .init(text: "Connected", color: DS.Colors.success) }
+        if state == .connecting { return .init(text: "Connecting", color: DS.Colors.textSecondary) }
+        if state.needsAttention { return .init(text: "Needs attention", color: DS.Colors.warningText) }
+        return nil
+    }
+}
+
+private struct IntegrationSymbolIcon: View {
+    let symbolName: String
+    var size: CGFloat
+    var body: some View {
+        Image(systemName: symbolName)
+            .font(.system(size: size * 0.42, weight: .medium))
+            .foregroundStyle(DS.Colors.textPrimary)
+            .frame(width: size, height: size)
+            .background(
+                RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                    .fill(LinearGradient(colors: [DS.Colors.surface3, DS.Colors.surface2], startPoint: .top, endPoint: .bottom))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+                    .stroke(Color.white.opacity(0.06), lineWidth: 1)
+            )
+            .accessibilityHidden(true)
+    }
+}
+
+private struct IntegrationPill: View {
+    let status: IntegrationStatus
+    var showsDot = true
+    var body: some View {
+        HStack(spacing: 5) {
+            if showsDot { Circle().fill(status.color).frame(width: 6, height: 6) }
+            Text(status.text).lineLimit(1)
+        }
+        .font(DS.Fonts.statusWord)
+        .foregroundStyle(status.color)
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(Capsule().fill(status.color.opacity(0.13)))
+    }
+}
+
+private struct IntegrationTile<Icon: View>: View {
+    let name: String
+    let summary: String
+    let status: IntegrationStatus?
+    let policy: String?
+    let isSelected: Bool
+    let onConnect: (() -> Void)?
+    let open: () -> Void
+    @ViewBuilder var icon: () -> Icon
+    @State private var hovered = false
+
+    init(name: String, summary: String, status: IntegrationStatus?, policy: String?, isSelected: Bool,
+         onConnect: (() -> Void)?, open: @escaping () -> Void, @ViewBuilder icon: @escaping () -> Icon) {
+        self.name = name; self.summary = summary; self.status = status; self.policy = policy
+        self.isSelected = isSelected; self.onConnect = onConnect; self.open = open; self.icon = icon
+    }
+
+    @Environment(\.integrationTilesCompact) private var compact
+
+    var body: some View {
+        Button(action: open) {
+            if compact { row } else { card }
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .overlay(alignment: compact ? .trailing : .bottomTrailing) {
+            if let onConnect, !compact {
+                Button("Connect", action: onConnect)
+                    .buttonStyle(ToolkitCardButtonStyle(prominence: .primary))
+                    .padding(12)
+            }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: compact ? 10 : 14, style: .continuous)
+                .fill(isSelected && compact ? DS.Colors.surface2 : (hovered ? DS.Colors.surface2 : DS.Colors.surface1))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: compact ? 10 : 14, style: .continuous)
+                .stroke(isSelected ? DS.Colors.success : (hovered ? Color.white.opacity(0.14) : DS.Colors.borderSubtle),
+                        lineWidth: isSelected ? 1.5 : 1)
+        )
+        .offset(y: hovered && !compact ? -2 : 0)
+        .animation(.easeOut(duration: 0.15), value: hovered)
+        .onHover { hovered = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel([name, status?.text].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var row: some View {
+        HStack(spacing: 10) {
+            icon()
+            Text(name).font(DS.Fonts.control).foregroundStyle(DS.Colors.textPrimary).lineLimit(1)
+            Spacer(minLength: 4)
+            if let status {
+                Circle().fill(status.color).frame(width: 7, height: 7)
+                    .help(status.text)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private var card: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                icon()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).font(DS.Fonts.controlLarge).foregroundStyle(DS.Colors.textPrimary).lineLimit(1)
+                    Text(summary).font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
+                        .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    if let status { IntegrationPill(status: status) }
+                    if let policy {
+                        IntegrationPill(status: .init(text: policy, color: DS.Colors.textSecondary), showsDot: false)
+                    }
+                    if status == nil, onConnect == nil {
+                        Text("Open").font(DS.Fonts.statusWord).foregroundStyle(DS.Colors.textTertiary)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 168, alignment: .topLeading)
+            .contentShape(Rectangle())
+    }
+}
+
+private struct IntegrationTilesCompactKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var integrationTilesCompact: Bool {
+        get { self[IntegrationTilesCompactKey.self] }
+        set { self[IntegrationTilesCompactKey.self] = newValue }
+    }
+}
+
+private extension ConnectorApprovalPolicy {
+    /// Short enough to sit beside "Connected" on a tile without truncating.
+    var tileName: String {
+        switch self {
+        case .askAlways: return "Always asks"
+        case .askForWrites: return "Asks to write"
+        case .askForExternalEffects: return "Asks to send"
+        }
+    }
+}
+
+private struct IntegrationDetailPanel<Content: View>: View {
+    let onClose: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            content()
+                .padding(26)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: integrationDetailWidth)
+        .frame(maxHeight: .infinity)
+        .background(Color(white: 0.075))
+        .overlay(alignment: .leading) { Rectangle().fill(DS.Colors.borderSubtle).frame(width: 1) }
+        .overlay(alignment: .topTrailing) {
+            Button(action: onClose) {
+                Image(systemName: "xmark").font(DS.Glyph.small)
+            }
+            .dsToolbarIconButtonStyle()
+            .keyboardShortcut(.cancelAction)
+            .help("Close")
+            .accessibilityLabel("Close details")
+            .padding(14)
+        }
+        .shadow(color: .black.opacity(0.35), radius: 24, x: -8)
+    }
+}
+
+private struct IntegrationDetailHeader<Icon: View>: View {
+    let name: String
+    let status: IntegrationStatus?
+    @ViewBuilder var icon: () -> Icon
+    var body: some View {
+        HStack(spacing: 14) {
+            icon()
+            VStack(alignment: .leading, spacing: 6) {
+                Text(name).font(DS.Fonts.hero).foregroundStyle(DS.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let status { IntegrationPill(status: status) }
+            }
+        }
+        .padding(.trailing, 30)
+    }
+}
+
+private struct IntegrationFloorNote: View {
+    var body: some View {
+        Label("Sending, deleting, money and passwords always ask you, whatever you pick.", systemImage: "lock.shield")
+            .font(DS.Fonts.caption)
+            .foregroundStyle(DS.Colors.textTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct NativeIntegrationDetail: View {
+    let connector: Connector
+    let state: ConnectorConnectionState
+    let record: ConnectorRecord
+    let onConnect: () -> Void
+    let onDisconnect: () -> Void
+    let onChangePolicy: (ConnectorApprovalPolicy) -> Void
+    let onAddKey: () -> Void
+    let showsReplaceKey: Bool
+
+    private var showsPolicy: Bool { connector.transport != .appleNative }
+    @State private var copiedCommand = false
+
+    /// Why it needs attention, from the live state first, then the record.
+    private var problem: String? {
+        if case .needsAttention(let reason) = state, !reason.isEmpty { return reason }
+        if !state.isConnected, record.isEnabled, let message = record.lastErrorMessage, !message.isEmpty { return message }
+        return nil
+    }
+
+    /// The install hint, shown as a command only when the problem is that
+    /// the tool is missing.
+    private var fixCommand: String? {
+        guard let hint = connector.installHint, let problem,
+              problem.contains("not on your PATH") else { return nil }
+        return hint
+    }
+
+    private func problemCard(_ problem: String) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label {
+                Text(fixCommand != nil
+                     ? "\(connector.requiredExecutableName ?? "The tool") isn't installed on this Mac. Run this in Terminal, then check again."
+                     : problem.replacingOccurrences(of: "`", with: ""))
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .font(DS.Fonts.body)
+            .foregroundStyle(DS.Colors.warningText)
+
+            if let fixCommand {
+                HStack(alignment: .top, spacing: 8) {
+                    Text(fixCommand)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(DS.Colors.textPrimary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(copiedCommand ? "Copied" : "Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(fixCommand, forType: .string)
+                        copiedCommand = true
+                    }
+                    .buttonStyle(ToolkitCardButtonStyle(prominence: .secondary))
+                }
+                .padding(12)
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DS.Colors.warningText.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(DS.Colors.warningText.opacity(0.25), lineWidth: 1))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 22) {
+            IntegrationDetailHeader(name: connector.displayName, status: IntegrationStatus.of(state)) {
+                IntegrationSymbolIcon(symbolName: connector.symbolName, size: 60)
+            }
+            Text(connector.summary).font(DS.Fonts.bodyLarge).foregroundStyle(DS.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let problem { problemCard(problem) }
+
+            if !connector.capabilities.isEmpty {
+                block("WHAT YOUR MATES CAN DO") {
+                    VStack(spacing: 8) {
+                        ForEach(connector.capabilities, id: \.self) { capability in
+                            HStack(spacing: 10) {
+                                Image(systemName: "checkmark").font(DS.Glyph.small).foregroundStyle(DS.Colors.success)
+                                    .frame(width: 22, height: 22)
+                                    .background(DS.Colors.surface2, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                Text(capability).font(DS.Fonts.body).foregroundStyle(DS.Colors.textPrimary)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(10)
+                            .background(DS.Colors.surface1, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                    }
+                }
+            }
+
+            if showsPolicy && state.isConnected {
+                block("BEFORE IT CHANGES SOMETHING") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 4) {
+                            ForEach(ConnectorApprovalPolicy.allCases, id: \.self) { policy in
+                                policyButton(policy)
+                            }
+                        }
+                        .padding(4)
+                        .background(DS.Colors.surface1, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        Text(Self.explanation(record.approvalPolicy))
+                            .font(DS.Fonts.body).foregroundStyle(DS.Colors.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        IntegrationFloorNote()
+                    }
+                }
+            }
+
+            block("DETAILS") {
+                VStack(spacing: 0) {
+                    detailRow("Runs", connector.transport.displayName)
+                    detailRow("Riskiest action", connector.maximumRisk.displayName)
+                }
+            }
+
+            HStack(spacing: 8) {
+                if state.isConnected {
+                    if showsReplaceKey {
+                        Button("Replace key", action: onAddKey).buttonStyle(ToolkitCardButtonStyle(prominence: .secondary))
+                    }
+                    Spacer(minLength: 0)
+                    Button("Disconnect", action: onDisconnect).buttonStyle(ToolkitCardButtonStyle(prominence: .secondary))
+                } else if state == .connecting {
+                    ProgressView().controlSize(.small)
+                } else {
+                    if connector.transport == .apiKey {
+                        Button(ConnectorSecretStore.hasSecret(forConnectorID: connector.id) ? "Change key" : "Add key", action: onAddKey)
+                            .buttonStyle(ToolkitCardButtonStyle(prominence: .secondary))
+                    }
+                    if problem != nil, record.isEnabled {
+                        Button("Turn off", action: onDisconnect).buttonStyle(ToolkitCardButtonStyle(prominence: .secondary))
+                    }
+                    Spacer(minLength: 0)
+                    Button(state == .notConnected ? "Connect" : "Check again", action: onConnect)
+                        .buttonStyle(ToolkitCardButtonStyle(prominence: .primary))
+                }
+            }
+        }
+    }
+
+    static func explanation(_ policy: ConnectorApprovalPolicy) -> String {
+        switch policy {
+        case .askAlways: return "Your mates ask before every use, even reading."
+        case .askForWrites: return "Reading is free. Anything that writes or changes something asks you first."
+        case .askForExternalEffects: return "Reads and changes you can undo run without asking."
+        }
+    }
+
+    private func policyButton(_ policy: ConnectorApprovalPolicy) -> some View {
+        let isOn = record.approvalPolicy == policy
+        return Button { onChangePolicy(policy) } label: {
+            Text(policy.displayName)
+                .font(DS.Fonts.control)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(isOn ? DS.Colors.textPrimary : DS.Colors.textSecondary)
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .padding(.horizontal, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(isOn ? DS.Colors.surface3 : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerCursor()
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
+    private func block<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(DS.Fonts.sectionLabel).tracking(0.8).foregroundStyle(DS.Colors.textTertiary)
+            content()
+        }
+    }
+
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(DS.Colors.textSecondary)
+            Spacer()
+            Text(value).foregroundStyle(DS.Colors.textPrimary)
+        }
+        .font(DS.Fonts.body)
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) { Rectangle().fill(DS.Colors.borderSubtle).frame(height: 1) }
     }
 }
