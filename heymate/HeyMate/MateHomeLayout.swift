@@ -286,10 +286,12 @@ nonisolated struct MateRailPreview: Equatable {
             .max { $0.createdAt < $1.createdAt }
         guard let latest else { return MateRailPreview(text: mate.job, date: nil) }
         // Replies are Markdown; a one-line preview shows the words, not the marks.
+        // A reel or card reads as its words, never its ``` source.
+        let source = latest.text.contains("```") ? GuidedReplyParser.strippingMarkdownEmphasis(latest.text) : latest.text
         let plain = (try? AttributedString(
-            markdown: latest.text,
+            markdown: source,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        )).map { String($0.characters) } ?? latest.text
+        )).map { String($0.characters) } ?? source
         let flattened = plain
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }

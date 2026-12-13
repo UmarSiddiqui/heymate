@@ -717,6 +717,8 @@ struct ChatReelFold<Content: View>: View {
 /// a row of little polaroids. The last tile opens the whole reel in chat.
 struct NotchReelStrip: View {
     let reel: ChatReel
+    /// On the cream Mates paper rather than the black notch.
+    var onPaper = false
     var onOpen: () -> Void
 
     private var stops: [ChatReel.Stop] {
@@ -742,8 +744,10 @@ struct NotchReelStrip: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(DS.Colors.paper)
+                    // On the cream paper the note is a yellow sticky, so it still stands out.
+                    .background(onPaper ? DS.Colors.notepad : DS.Colors.paper)
                     .rotationEffect(.degrees(-1.2))
+                    .shadow(color: .black.opacity(onPaper ? 0.15 : 0), radius: 3, y: 2)
                     if let stamp = verdict.stamp {
                         VStack(spacing: -3) {
                             Text(stamp).font(DrawingHand.font(size: 17))
@@ -770,9 +774,9 @@ struct NotchReelStrip: View {
                             Text("See it all")
                                 .font(DrawingHand.font(size: 15))
                         }
-                        .foregroundStyle(DS.Colors.textSecondary)
+                        .foregroundStyle(onPaper ? DS.Colors.paperInkSecondary : DS.Colors.textSecondary)
                         .frame(width: 70, height: 96)
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(DS.Colors.textTertiary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [3, 4])))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke((onPaper ? DS.Colors.paperInkSecondary : DS.Colors.textTertiary).opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [3, 4])))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -782,6 +786,8 @@ struct NotchReelStrip: View {
                 .padding(.vertical, 4)
                 .padding(.horizontal, 2)
             }
+            // Tilted tiles and their shadows reach past the row.
+            .scrollClipDisabled()
         }
         .accessibilityElement(children: .contain)
     }
@@ -829,11 +835,45 @@ struct NotchReelStrip: View {
             .shadow(color: .black.opacity(0.4), radius: 5, y: 3)
             Text(stop.title)
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(DS.Colors.textPrimary)
+                .foregroundStyle(onPaper ? DS.Colors.paperInk : DS.Colors.textPrimary)
                 .lineLimit(1)
                 .frame(width: 132, alignment: .leading)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel([stop.badge, stop.title, stop.caption].compactMap { $0 }.joined(separator: ", "))
+    }
+}
+
+/// A reel reply in the Mates messenger: the strip on the cream paper, then
+/// the reply's words in a white bubble.
+struct MatesReelBubble: View {
+    let reel: ChatReel
+    let words: String
+    var onOpen: () -> Void
+
+    private var shape: UnevenRoundedRectangle {
+        UnevenRoundedRectangle(topLeadingRadius: 15, bottomLeadingRadius: 5,
+                               bottomTrailingRadius: 15, topTrailingRadius: 15, style: .continuous)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            NotchReelStrip(reel: reel, onPaper: true, onOpen: onOpen)
+            if !words.isEmpty {
+                HStack {
+                    Text(ChatReelView.inline(words))
+                        .font(DS.Fonts.caption)
+                        .foregroundStyle(DS.Colors.paperInk)
+                        .lineLimit(5)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 7)
+                        .background(shape.fill(Color.white))
+                        .overlay(shape.strokeBorder(DS.Colors.paperRule))
+                        .textSelection(.enabled)
+                    Spacer(minLength: 40)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
