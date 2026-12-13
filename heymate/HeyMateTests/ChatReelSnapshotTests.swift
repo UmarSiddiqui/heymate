@@ -96,6 +96,22 @@ struct ChatReelSnapshotTests {
     Those holes are normal: mature Monstera leaves grow them on purpose. Botanists still argue over why.
     """
 
+    /// Portrait photos: faces must stay in the frame, not a chin or a torso.
+    static let portraitReply = """
+    ```reel
+    {"verdict":"Augustus won","sub":"Caesar's heir, Rome's first emperor"}
+    {"stop":"Julius Caesar","badge":"44 BC","photo":"Julius Caesar","ink":["dictator for life"]}
+    {"stop":"Augustus","badge":"27 BC","photo":"Augustus of Prima Porta","ink":["first citizen"]}
+    ```
+    Caesar's adopted heir won the civil war and became Rome's first emperor.
+    """
+
+    @Test(.enabled(if: outputDirectory != nil))
+    func portraitReel() async throws {
+        await Self.prefetchPhotos(in: Self.portraitReply)
+        try Self.render(reply: Self.portraitReply, height: 1100, name: "chat-reel-portraits")
+    }
+
     @Test(.enabled(if: outputDirectory != nil))
     func websiteReels() async throws {
         for (reply, name) in [(Self.phoReply, "chat-reel-pho"), (Self.romeReply, "chat-reel-rome"), (Self.plantReply, "chat-reel-plant")] {
