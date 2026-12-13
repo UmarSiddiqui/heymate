@@ -19,6 +19,12 @@ struct ChatReelView: View {
 
     static let gutter: CGFloat = 58
 
+    /// A detail or note may carry a [link](url) or **bold**: show the link,
+    /// never its markdown.
+    static func inline(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if reel.verdict != nil || reel.runnerUp != nil {
@@ -105,7 +111,7 @@ struct ChatReelView: View {
                 // The line runs on past rows with no badge.
                 Color.clear.frame(width: 1, height: 1)
             } content: {
-                Text(note)
+                Text(Self.inline(note))
                     .font(DrawingHand.font(size: 20))
                     .foregroundStyle(DS.Colors.paperInk)
                     .padding(.horizontal, 14)
@@ -307,7 +313,8 @@ private struct ChatReelStopView: View {
                 .allowsHitTesting(stop.detail != nil)
                 .accessibilityLabel(stop.title + (stop.detail == nil ? "" : (isOpen ? ", hide details" : ", show details")))
             if isOpen, let detail = stop.detail {
-                Text(detail)
+                // Details may carry a [link](url): show it as a link, not its markdown.
+                Text(ChatReelView.inline(detail))
                     .font(DS.Fonts.body)
                     .foregroundStyle(DS.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
