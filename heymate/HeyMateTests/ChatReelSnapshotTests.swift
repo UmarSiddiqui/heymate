@@ -63,6 +63,16 @@ struct ChatReelSnapshotTests {
         try Self.render(reply: Self.recipeReply, height: 1500, name: "chat-reel-recipe")
     }
 
+    /// A real reply saved from chats.json, rendered as the chat draws it.
+    /// Pass its path as TEST_RUNNER_HEYMATE_REEL_REPLY_FILE.
+    @Test(.enabled(if: outputDirectory != nil && ProcessInfo.processInfo.environment["HEYMATE_REEL_REPLY_FILE"] != nil))
+    func savedReply() async throws {
+        let path = try #require(ProcessInfo.processInfo.environment["HEYMATE_REEL_REPLY_FILE"])
+        let reply = try String(contentsOfFile: path, encoding: .utf8)
+        await Self.prefetchPhotos(in: reply)
+        try Self.render(reply: reply, height: 2900, name: "chat-reel-saved")
+    }
+
     /// Finds every photo first, so the picture shows them rather than placeholders.
     private static func prefetchPhotos(in reply: String) async {
         for case .reel(let source) in ChatMarkdownParser.segments(from: reply) {
