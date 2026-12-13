@@ -86,6 +86,8 @@ nonisolated enum GuidedReplyParser {
     static func parse(_ responseText: String, trustedProgram: Bool = false) -> GuidedReply {
         // The json blocks are silent: lift them out before anything is spoken.
         // A drawing program is spoken through its say() lines instead.
+        // A reel is drawn in the chat, never spoken.
+        let responseText = ChatReelParser.liftingReels(from: responseText)
         let (withoutProgram, extracted, sayLines) = ExplainerParser.extract(from: responseText)
         let program = trustedProgram || responseText.contains(ExplanationProgram.fence) ? extracted : nil
         let (withoutModel, model3D) = Model3DParser.extract(from: withoutProgram)

@@ -110,6 +110,28 @@ nonisolated enum ChatReelParser {
 
     static let fenceLanguages: Set<String> = ["reel", "heymate-reel"]
 
+    /// The reply without its reel blocks, and what to say when nothing else
+    /// is left. A reel is drawn in the chat and never read aloud; if the
+    /// model wrote only a reel, its verdict is spoken instead.
+    static func liftingReels(from text: String) -> String {
+        guard text.contains("```") else { return text }
+        let pattern = #"```[ \t]*(?:reel|heymate-reel)[ \t]*\n([\s\S]*?)(?:```|$)"#
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return text }
+        let range = NSRange(text.startIndex..., in: text)
+        let matches = regex.matches(in: text, range: range)
+        guard !matches.isEmpty else { return text }
+        var verdict: String?
+        for match in matches {
+            guard verdict == nil, let body = Range(match.range(at: 1), in: text) else { continue }
+            if let found = parse(String(text[body])).verdict {
+                verdict = [found.title, found.sub].compactMap { $0 }.joined(separator: ". ")
+            }
+        }
+        let rest = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return rest.isEmpty ? (verdict ?? "") : rest
+    }
+
     static func parse(_ source: String) -> ChatReel {
         var reel = ChatReel()
         var objects = source

@@ -260,10 +260,19 @@ struct ChatMarkdownText: View {
             let prose = blocks.filter { if case .reel = $0 { return false } else { return true } }
             blockStack(prose, budgets: ChatWordReveal.budgets(for: prose, visibleWords: visibleWordCount))
         } else {
-            let prose = blocks.filter { if case .reel = $0 { return false } else { return true } }
+            // Code and cards they asked for stay in sight under the reel; only the written answer folds.
+            let shown = blocks.filter { block in
+                switch block { case .code, .ui: return true; default: return false }
+            }
+            let prose = blocks.filter { block in
+                switch block { case .code, .ui, .reel: return false; default: return true }
+            }
             VStack(alignment: .leading, spacing: 16) {
                 ForEach(Array(reels.enumerated()), id: \.offset) { _, reel in
                     ChatReelView(reel: reel)
+                }
+                if !shown.isEmpty {
+                    blockStack(shown, budgets: shown.map { _ in nil })
                 }
                 if !prose.isEmpty {
                     ChatReelFold(isOpen: $isProseOpen) {
