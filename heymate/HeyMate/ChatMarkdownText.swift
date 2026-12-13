@@ -20,6 +20,8 @@ nonisolated enum ChatMarkdownSegment: Equatable {
     case code(String)
     /// An ```openui block: OpenUI Lang source, drawn by `OpenUIView`.
     case ui(String)
+    /// A ```reel block: JSON lines, drawn by `ChatReelView`.
+    case reel(String)
 }
 
 nonisolated enum ChatProseBlock: Equatable {
@@ -40,6 +42,7 @@ nonisolated enum ChatMarkdownParser {
         var codeLines: [String] = []
         var isInsideCodeBlock = false
         var isInsideUIBlock = false
+        var isInsideReelBlock = false
 
         func flushProse() {
             let prose = proseLines.joined(separator: "\n").trimmingCharacters(in: .newlines)
@@ -49,7 +52,7 @@ nonisolated enum ChatMarkdownParser {
 
         func flushCode() {
             let body = codeLines.joined(separator: "\n")
-            segments.append(isInsideUIBlock ? .ui(body) : .code(body))
+            segments.append(isInsideReelBlock ? .reel(body) : isInsideUIBlock ? .ui(body) : .code(body))
             codeLines = []
         }
 
@@ -59,10 +62,12 @@ nonisolated enum ChatMarkdownParser {
                 if isInsideCodeBlock {
                     flushCode()
                     isInsideUIBlock = false
+                    isInsideReelBlock = false
                 } else {
                     flushProse()
                     let language = trimmed.dropFirst(3).trimmingCharacters(in: .whitespaces).lowercased()
                     isInsideUIBlock = OpenUILangParser.fenceLanguages.contains(language)
+                    isInsideReelBlock = ChatReelParser.fenceLanguages.contains(language)
                 }
                 isInsideCodeBlock.toggle()
                 continue
@@ -151,6 +156,7 @@ nonisolated enum ChatWordReveal {
         case quote(String)
         case code(String)
         case ui(String)
+        case reel(String)
     }
 
     static func blocks(from text: String) -> [Block] {
@@ -169,6 +175,8 @@ nonisolated enum ChatWordReveal {
                 return [.code(code)]
             case .ui(let source):
                 return [.ui(source)]
+            case .reel(let source):
+                return [.reel(source)]
             }
         }
     }
@@ -178,7 +186,7 @@ nonisolated enum ChatWordReveal {
         switch block {
         case .body(let text), .heading(let text), .listItem(_, let text), .quote(let text):
             return wordCount(in: String(ChatMarkdownParser.inlineAttributedString(from: text).characters))
-        case .code, .ui:
+        case .code, .ui, .reel:
             return 1
         }
     }
@@ -237,10 +245,38 @@ struct ChatMarkdownText: View {
     /// everything.
     var visibleWordCount: Int? = nil
     @Environment(\.dsInk) private var ink
+    /// Under a reel the written answer starts folded.
+    @State private var isProseOpen = false
 
     var body: some View {
         let blocks = ChatWordReveal.blocks(from: text)
-        let budgets = ChatWordReveal.budgets(for: blocks, visibleWords: visibleWordCount)
+        let reels = blocks.compactMap { block -> ChatReel? in
+            guard case .reel(let source) = block else { return nil }
+            let reel = ChatReelParser.parse(source)
+            return reel.isEmpty ? nil : reel
+        }
+        if reels.isEmpty {
+            // No reel, or one that didn't parse: the written answer is the fallback.
+            let prose = blocks.filter { if case .reel = $0 { return false } else { return true } }
+            blockStack(prose, budgets: ChatWordReveal.budgets(for: prose, visibleWords: visibleWordCount))
+        } else {
+            let prose = blocks.filter { if case .reel = $0 { return false } else { return true } }
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(Array(reels.enumerated()), id: \.offset) { _, reel in
+                    ChatReelView(reel: reel)
+                }
+                if !prose.isEmpty {
+                    ChatReelFold(isOpen: $isProseOpen) {
+                        blockStack(prose, budgets: prose.map { _ in nil })
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder
+    private func blockStack(_ blocks: [ChatWordReveal.Block], budgets: [Int?]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 let budget = budgets[index]
@@ -285,6 +321,8 @@ struct ChatMarkdownText: View {
                     OpenUIView(source: source)
                         .opacity(budget == 0 ? 0 : 1)
                         .animation(.easeOut(duration: DS.Animation.normal), value: budget == 0)
+                case .reel:
+                    EmptyView()
                 }
             }
         }

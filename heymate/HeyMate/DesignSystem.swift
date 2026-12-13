@@ -1566,6 +1566,16 @@ extension View {
             .padding(.vertical, 12)
             .background(ChatReplySurface())
     }
+
+    /// A reply drawn as a reel sits on the chat itself, not in a bubble.
+    @ViewBuilder
+    func chatReplyBubble(unlessReel text: String) -> some View {
+        if ChatReplyText.hasReel(text) {
+            padding(.vertical, 4)
+        } else {
+            chatReplyBubble()
+        }
+    }
 }
 
 struct MateSelectionSurface: View {
