@@ -51,6 +51,59 @@ struct ChatReelSnapshotTests {
     Char the aromatics, toast the spices, simmer bones three hours, then pour boiling broth over raw beef.
     """
 
+    /// Website examples: one recipe with photos, one history, one photo of a plant.
+    static let phoReply = """
+    ```reel
+    {"verdict":"Phở in 3½ hours","sub":"20 minutes of work, the rest is simmering","stamp":"4","stampSub":"bowls"}
+    {"stop":"Char onion + ginger","badge":"0:00","photo":"Onion","ink":["halve, then char"],"caption":"straight on the flame till black spots, 15 min"}
+    {"stop":"Toast the spices","badge":"0:15","photo":"Cinnamon","ink":["1 stick + star anise ×4"],"caption":"dry pan, 2 min, till you can smell it"}
+    {"stop":"Simmer with the bones","badge":"0:20","sketch":"pot","ink":["3 hours","skim the foam"],"caption":"barely bubbling, never boiling"}
+    {"bars":"time","rows":[["work","20 min",0.1,true],["waiting","3 h",1]]}
+    {"note":"freeze the beef 20 min, it slices paper-thin"}
+    {"stop":"Bowl it","badge":"3:30","sketch":"food","ink":["pour it boiling","lime at the table"],"caption":"the broth cooks the raw beef"}
+    {"next":"Start a 3 h timer","ask":"start a 3 hour timer for the broth"}
+    {"next":"Shopping list","ask":"make a shopping list for phở bò for 4"}
+    ```
+    Char the onion and ginger, toast the spices, simmer the bones for three hours, then pour the boiling broth over raw beef.
+    """
+
+    static let romeReply = """
+    ```reel
+    {"verdict":"Civil war broke it","sub":"Augustus kept the Senate, took the power","stamp":"27","stampSub":"BC"}
+    {"stop":"Kings out","badge":"509 BC","sketch":"crown","ink":["2 consuls, 1-year terms"],"caption":"the Republic starts"}
+    {"stop":"Caesar crosses the Rubicon","badge":"49 BC","sketch":"flag","ink":["army into Italy"],"caption":"civil war, then dictator for life"}
+    {"stop":"Caesar is killed","badge":"44 BC","photo":"Death of Caesar","ink":["Ides of March"],"caption":"60 senators, 23 stab wounds"}
+    {"stop":"Augustus, first emperor","badge":"27 BC","photo":"Ara Pacis","ink":["his altar of peace"],"caption":"calls himself first citizen, the Senate stays for show"}
+    {"bars":"how long each lasted","rows":[["Republic","~480 yrs",0.96],["Empire","~500 yrs",1,true]]}
+    {"stop":"The Colosseum opens","badge":"80 AD","photo":"Colosseum","ink":["≈ 50,000 seats"],"caption":"games keep the people happy"}
+    {"stop":"The West falls","badge":"476 AD","sketch":"column","ink":["the East lasts to 1453"]}
+    {"next":"Quiz me on this","ask":"quiz me on Rome going from republic to empire"}
+    {"next":"Zoom into the civil wars","ask":"draw the Roman civil wars"}
+    ```
+    A century of civil wars broke the Republic. Augustus won the last one in 27 BC and kept the Senate as a front while he held the power.
+    """
+
+    static let plantReply = """
+    ```reel
+    {"verdict":"It's growing up","sub":"a healthy Monstera, holes come with age","stamp":"OK","stampSub":"not a bug"}
+    {"stop":"Your leaf","tag":"Monstera deliciosa","photo":"Monstera","ink":["holes + splits"],"caption":"botanists call them fenestrations"}
+    {"stop":"Young leaves","badge":"baby","sketch":"leaf","ink":["solid heart"],"caption":"holes come once the plant climbs"}
+    {"stop":"Why holes? best guesses","badge":"why?","sketch":"wind","ink":["wind slips through","light reaches below"],"caption":"and rain drips down to the roots"}
+    {"note":"new leaves coming in solid? move it to brighter light"}
+    {"next":"Care card for this plant","ask":"make a care card for my Monstera"}
+    {"next":"Is my yellow leaf okay?","ask":"why is one Monstera leaf turning yellow?"}
+    ```
+    Those holes are normal: mature Monstera leaves grow them on purpose. Botanists still argue over why.
+    """
+
+    @Test(.enabled(if: outputDirectory != nil))
+    func websiteReels() async throws {
+        for (reply, name) in [(Self.phoReply, "chat-reel-pho"), (Self.romeReply, "chat-reel-rome"), (Self.plantReply, "chat-reel-plant")] {
+            await Self.prefetchPhotos(in: reply)
+            try Self.render(reply: reply, height: 2600, name: name)
+        }
+    }
+
     @Test(.enabled(if: outputDirectory != nil))
     func tripReel() async throws {
         await Self.prefetchPhotos(in: Self.tripReply)
