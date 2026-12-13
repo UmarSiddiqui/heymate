@@ -62,6 +62,13 @@ struct NotchCaptionCard: View {
                             .foregroundColor(DS.Colors.textSecondary)
                             .frame(height: NotchLayoutMath.captionProgressHeight, alignment: .top)
                     }
+                    if let reel = companionManager.cursorCaptionReel {
+                        NotchReelStrip(reel: reel) {
+                            companionManager.openDesktopWindow(section: .chat)
+                        }
+                        .frame(height: NotchLayoutMath.captionReelHeight - 8, alignment: .top)
+                        .padding(.bottom, 8)
+                    }
                     captionText
                 }
                 .frame(width: NotchLayoutMath.captionTextWidth, alignment: .leading)
@@ -95,6 +102,8 @@ struct NotchCaptionCard: View {
             .onChange(of: companionManager.cursorCaptionText) { _, _ in
                 proxy.scrollTo(Self.textAnchor, anchor: .bottom)
             }
+            // Words scrolled past stay under their own edge, never over a reel above them.
+            .clipped()
         }
     }
 

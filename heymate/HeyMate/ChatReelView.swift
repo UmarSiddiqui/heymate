@@ -710,3 +710,130 @@ struct ChatReelFold<Content: View>: View {
         .animation(.easeOut(duration: DS.Animation.fast), value: isOpen)
     }
 }
+
+// MARK: - The notch strip
+
+/// A reel small enough for the notch card: the verdict, then the stops as
+/// a row of little polaroids. The last tile opens the whole reel in chat.
+struct NotchReelStrip: View {
+    let reel: ChatReel
+    var onOpen: () -> Void
+
+    private var stops: [ChatReel.Stop] {
+        reel.items.compactMap { if case .stop(let stop) = $0 { return stop } else { return nil } }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let verdict = reel.verdict {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(verdict.title)
+                            .font(DrawingHand.font(size: 21))
+                            .foregroundStyle(DS.Colors.paperInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        if let sub = verdict.sub {
+                            Text(sub)
+                                .font(DrawingHand.font(size: 14))
+                                .foregroundStyle(DS.Colors.paperInkSecondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(DS.Colors.paper)
+                    .rotationEffect(.degrees(-1.2))
+                    if let stamp = verdict.stamp {
+                        VStack(spacing: -3) {
+                            Text(stamp).font(DrawingHand.font(size: 17))
+                            if let sub = verdict.stampSub { Text(sub).font(DrawingHand.font(size: 10)) }
+                        }
+                        .foregroundStyle(DS.Colors.accent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(width: 42, height: 42)
+                        .overlay(Circle().stroke(DS.Colors.accent, lineWidth: 2))
+                        .rotationEffect(.degrees(-12))
+                    }
+                }
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(Array(stops.enumerated()), id: \.offset) { index, stop in
+                        tile(stop, tilt: index.isMultiple(of: 2) ? -1.5 : 1.5)
+                    }
+                    Button(action: onOpen) {
+                        VStack(spacing: 6) {
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text("See it all")
+                                .font(DrawingHand.font(size: 15))
+                        }
+                        .foregroundStyle(DS.Colors.textSecondary)
+                        .frame(width: 70, height: 96)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(DS.Colors.textTertiary.opacity(0.6), style: StrokeStyle(lineWidth: 1.2, dash: [3, 4])))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("Open the whole reel in chat")
+                    .accessibilityLabel("Open the whole reel in chat")
+                }
+                .padding(.vertical, 4)
+                .padding(.horizontal, 2)
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func tile(_ stop: ChatReel.Stop, tilt: Double) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            ZStack(alignment: .topLeading) {
+                Group {
+                    if let photo = stop.photo {
+                        ChatReelPhoto(query: photo, fallbackIcon: stop.sketch, showsCredit: false)
+                    } else {
+                        ZStack {
+                            DS.Colors.paper
+                            ChatReelIcon(name: stop.sketch, size: 30, color: DS.Colors.paperInk)
+                        }
+                    }
+                }
+                .frame(width: 128, height: 84)
+                .clipped()
+                .overlay(alignment: .bottomLeading) {
+                    if let ink = stop.ink.first {
+                        Text(ink)
+                            .font(DrawingHand.font(size: 14))
+                            .foregroundStyle(stop.photo == nil ? ChatReelInk.paperGreen : ChatReelInk.yellow)
+                            .shadow(color: stop.photo == nil ? .clear : .black.opacity(0.85), radius: 2)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .padding(5)
+                    }
+                }
+                if let badge = stop.badge {
+                    Text(badge)
+                        .font(DrawingHand.font(size: 12))
+                        .foregroundStyle(DS.Colors.paperInk)
+                        .lineLimit(1)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(DS.Colors.paper))
+                        .padding(4)
+                }
+            }
+            .padding(4)
+            .background(Color(hex: "#FBF8F1"))
+            .rotationEffect(.degrees(tilt))
+            .shadow(color: .black.opacity(0.4), radius: 5, y: 3)
+            Text(stop.title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(DS.Colors.textPrimary)
+                .lineLimit(1)
+                .frame(width: 132, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel([stop.badge, stop.title, stop.caption].compactMap { $0 }.joined(separator: ", "))
+    }
+}
