@@ -45,6 +45,8 @@ struct NotchMatesInboxCard: View {
 
     /// One line of text without Markdown marks, for previews.
     static func plain(_ text: String) -> String {
+        // A reel or card previews as its words, never its ``` source.
+        let text = text.contains("```") ? GuidedReplyParser.strippingMarkdownEmphasis(text) : text
         let attributed = (try? AttributedString(markdown: text, options: .init(
             interpretedSyntax: .inlineOnlyPreservingWhitespace))).map { String($0.characters) } ?? text
         return attributed.replacingOccurrences(of: "\n", with: " ")
@@ -233,7 +235,7 @@ struct NotchMatesInboxCard: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.top, 30)
                         }
-                        ForEach(messages) { message in bubble(message) }
+                        ForEach(messages) { message in bubble(message, mate: mate) }
                         ForEach(asks) { item in answerCard(item, mate: mate) }
                         if let notice {
                             Text(notice).font(DS.Fonts.micro).foregroundStyle(DS.Colors.paperInkSecondary)
@@ -269,7 +271,25 @@ struct NotchMatesInboxCard: View {
         }
     }
 
-    private func bubble(_ message: ChatMessage) -> some View {
+    @ViewBuilder
+    private func bubble(_ message: ChatMessage, mate: Mate) -> some View {
+        if message.role == .assistant, message.taskSummary == nil,
+           let reel = ChatReelParser.firstReel(in: message.text) {
+            reelBubble(message, reel: reel, mate: mate)
+        } else {
+            textBubble(message)
+        }
+    }
+
+    /// A reel reply: the strip on the paper, then its words in a bubble.
+    private func reelBubble(_ message: ChatMessage, reel: ChatReel, mate: Mate) -> some View {
+        MatesReelBubble(reel: reel, words: ChatReelParser.liftingReels(from: GuidedReplyParser.chatText(message.text))) {
+            companionManager.openMate(id: mate.id)
+            companionManager.openDesktopWindow(section: .chat)
+        }
+    }
+
+    private func textBubble(_ message: ChatMessage) -> some View {
         let mine = message.role == .user
         return HStack {
             if mine { Spacer(minLength: 40) }

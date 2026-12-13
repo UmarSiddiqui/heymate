@@ -2134,6 +2134,8 @@ final class CompanionManager: ObservableObject {
     /// from a walkthrough this file does not own.
     @Published var cursorCaptionText: String = "" {
         didSet {
+            // The card's reel belongs to the words it came with.
+            if cursorCaptionText.isEmpty, cursorCaptionReel != nil { cursorCaptionReel = nil }
             guard QuietPolicy.shouldSilenceAnnouncements(), !cursorCaptionText.isEmpty else { return }
             cursorCaptionText = ""
             cursorCaptionProgress = nil
@@ -2143,6 +2145,8 @@ final class CompanionManager: ObservableObject {
     /// The pointer is on the notch caption; a finished reply waits for it
     /// to leave so the words are not pulled away mid-copy.
     var isCursorCaptionHeld = false
+    /// The reel of the reply the caption is playing, drawn above its words.
+    @Published var cursorCaptionReel: ChatReel?
     /// Small "2 of 4" / "step 2 of 5" line above the caption during guidance.
     @Published var cursorCaptionProgress: String?
 

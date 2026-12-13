@@ -127,7 +127,9 @@ nonisolated struct ChatSession: Codable, Equatable, Identifiable {
     }
 
     var previewText: String {
-        messages.last?.visibleText ?? ""
+        let text = messages.last?.visibleText ?? ""
+        // A reel or card reads as its words, never as its ``` source.
+        return text.contains("```") ? GuidedReplyParser.strippingMarkdownEmphasis(text) : text
     }
 
     /// Clipboard and on-device `.txt` export. Title first, then each message as `role: text`.
