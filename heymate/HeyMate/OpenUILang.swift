@@ -477,6 +477,15 @@ nonisolated enum OpenUIProgress {
 
 nonisolated enum ChatReplyText {
 
+    /// True when the reply carries a ```reel block with something to draw.
+    static func hasReel(_ reply: String) -> Bool {
+        guard reply.contains("```") else { return false }
+        return ChatMarkdownParser.segments(from: reply).contains { segment in
+            if case .reel(let source) = segment { return !ChatReelParser.parse(source).isEmpty }
+            return false
+        }
+    }
+
     /// The reply as markdown, with each OpenUI block written out as text.
     static func readableMarkdown(_ reply: String) -> String {
         ChatMarkdownParser.segments(from: reply).map { segment in
@@ -484,6 +493,7 @@ nonisolated enum ChatReplyText {
             case .prose(let prose): return prose
             case .code(let code): return "```\n" + code + "\n```"
             case .ui(let source): return OpenUIPlainText.markdown(for: source)
+            case .reel(let source): return ChatReelPlainText.markdown(for: source)
             }
         }
         .filter { !$0.isEmpty }
