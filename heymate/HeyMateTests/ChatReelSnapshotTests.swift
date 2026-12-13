@@ -116,6 +116,21 @@ struct ChatReelSnapshotTests {
         try bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("notch-reel.png"))
     }
 
+    /// A reel reply in the Mates messenger, on its cream paper.
+    @Test(.enabled(if: outputDirectory != nil))
+    func matesThreadReel() async throws {
+        await Self.prefetchPhotos(in: Self.tripReply)
+        let reel = try #require(ChatReelParser.firstReel(in: Self.tripReply))
+        let words = ChatReelParser.liftingReels(from: Self.tripReply)
+        try Self.render(
+            MatesReelBubble(reel: reel, words: words) {}
+                .padding(12)
+                .frame(width: 370)
+                .background(DS.Colors.paper)
+                .environment(\.colorScheme, .light),
+            size: CGSize(width: 370, height: 330), name: "mates-reel")
+    }
+
     /// Finds every photo first, so the picture shows them rather than placeholders.
     private static func prefetchPhotos(in reply: String) async {
         for case .reel(let source) in ChatMarkdownParser.segments(from: reply) {
@@ -126,6 +141,21 @@ struct ChatReelSnapshotTests {
                 }
             }
         }
+    }
+
+    private static func render<V: View>(_ view: V, size: CGSize, name: String) throws {
+        guard let directory = outputDirectory else { return }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height, alignment: .top))
+        hosting.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = hosting
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        hosting.display()
+        guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+        try bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(name).png"))
     }
 
     private static func render(reply: String, height: CGFloat, name: String) throws {

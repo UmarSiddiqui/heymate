@@ -66,10 +66,8 @@ struct OnboardingFirstTaskStep: View {
                     }.frame(maxHeight: 260)
                 } else if let answer {
                     ScrollView {
-                        Text(answer.visibleText)
-                            .font(DS.Fonts.bodyLarge)
-                            .foregroundColor(DS.Colors.textPrimary)
-                            .textSelection(.enabled)
+                        // The first answer is drawn as the chat draws it: a reel, not its source.
+                        ChatMarkdownText(text: answer.visibleText)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 240)
                     if manager.isResponseInFlight { ProgressView("Receiving your result…").controlSize(.small) }
