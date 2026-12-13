@@ -1993,7 +1993,7 @@ struct MateHomeView: View {
                         CueWordReveal(text: shown, bornAt: message.createdAt) { visibleWords in
                             ChatMarkdownText(text: shown, visibleWordCount: visibleWords)
                         }
-                        .chatReplyBubble()
+                        .chatReplyBubble(unlessReel: shown)
                         .chatReplyCopyMenu(shown)
                         .cueMotion(.messageReceived, bornAt: message.createdAt, anchor: .topLeading)
                         .cueMotion(.question, part: .item(0), bornAt: message.createdAt, anchor: .topLeading)
@@ -2086,7 +2086,7 @@ struct MateHomeView: View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
                 ChatMarkdownText(text: companionManager.streamingAssistantText)
-                    .chatReplyBubble()
+                    .chatReplyBubble(unlessReel: companionManager.streamingAssistantText)
                 Label("Replying", systemImage: "ellipsis")
                     .font(DS.Fonts.micro)
                     .foregroundColor(DS.Colors.textTertiary)

@@ -251,6 +251,17 @@ kbd {
 .recording video { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: #000; }
 .recording figcaption { padding: 10px 16px 12px; color: #7d7f85; font: 400 12px/1.4 var(--mono); }
 
+/* Reels: real answer views, dark chat reels beside the notch and Mates paper */
+.reels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(20px, 2.6vw, 36px); align-items: start; }
+.reel-shot img { display: block; width: 100%; height: auto; border-radius: 18px; background: var(--matte); box-shadow: 0 30px 70px -40px rgba(10, 12, 20, .55); }
+.reel-shot figcaption { margin-top: 14px; color: var(--ink-2); font-size: 15px; line-height: 1.5; }
+.reel-shot figcaption b { display: block; color: var(--ink); font-weight: 600; }
+.reel-side { display: grid; gap: clamp(28px, 4vh, 44px); }
+.reel-notch img { border-radius: 0 0 22px 22px; background: transparent; }
+.reel-mates img { border-radius: 22px; background: #f4f0e5; box-shadow: inset 0 0 0 1px var(--line), 0 24px 50px -36px rgba(10, 12, 20, .45); }
+.reel-credits { margin-top: clamp(28px, 4vh, 40px); font-size: 12.5px; line-height: 1.6; max-width: 70em; }
+.reel-credits a { color: inherit; }
+
 /* Computer control */
 .window img { width: 100%; aspect-ratio: 3024 / 1964; object-fit: cover; opacity: .82; }
 .consent {
@@ -519,6 +530,8 @@ kbd {
 @media (max-width: 980px) {
   .hero, .split, .split-flip, .split-narrow, .duo { grid-template-columns: 1fr; }
   .split-flip .window { order: 2; }
+  .reels { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .reel-side { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .mac { margin-right: 0; }
   .crew { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nav nav { display: none; }
@@ -529,6 +542,7 @@ kbd {
   .section-head p:not(.eyebrow), .lede, .duo-col > p:not(.eyebrow) { font-size: 16.5px; }
   .btn:not(.btn-sm) { height: 48px; padding: 0 20px; }
   .crew, .trio { grid-template-columns: 1fr; }
+  .reels, .reel-side { grid-template-columns: 1fr; }
   .apps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .release { grid-template-columns: 1fr; gap: 10px; }
   .consent { left: 4%; right: 4%; width: auto; bottom: 5%; padding: 12px 14px; }

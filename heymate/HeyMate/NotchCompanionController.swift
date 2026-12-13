@@ -473,9 +473,10 @@ final class NotchCompanionController {
             .store(in: &cancellables)
 
         // Main-queue hop: @Published emits before the property is stored.
-        Publishers.Merge(
+        Publishers.Merge3(
             companionManager.$cursorCaptionText.removeDuplicates().map { _ in () },
-            companionManager.$cursorCaptionProgress.removeDuplicates().map { _ in () }
+            companionManager.$cursorCaptionProgress.removeDuplicates().map { _ in () },
+            companionManager.$cursorCaptionReel.removeDuplicates().map { _ in () }
         )
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in
@@ -978,7 +979,8 @@ final class NotchCompanionController {
     private func captionFrame(for screen: NSScreen) -> CGRect? {
         let height = NotchLayoutMath.captionHeight(
             textHeight: captionTextHeight(CaptionText.display(companionManager?.cursorCaptionText ?? "")),
-            hasProgress: companionManager?.cursorCaptionProgress != nil
+            hasProgress: companionManager?.cursorCaptionProgress != nil,
+            hasReel: companionManager?.cursorCaptionReel != nil
         )
         if let housing = notchHousing(for: screen),
            let hardwareFrame = NotchLayoutMath.compactChatFrame(

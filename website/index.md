@@ -19,6 +19,7 @@
 - Screen guidance requires a vision-capable provider. The optional Apple Intelligence brain is text-only, requires a supported Mac running macOS 26 or later, and cannot see the screen.
 - Open-source companion using your existing AI subscription. Provider limits still apply.
 - Claude Code, Codex, OpenCode, and a custom Anthropic-compatible API are supported routes. Capabilities differ by provider. HeyMate is MIT licensed, adds no subscription fee, and does not meter model use; provider limits and optional API/voice/connector charges apply.
+- Answers come as a reel: a timeline of real photos (from Wikipedia) and hand-drawn sketches, a verdict on top and one useful note per stop, with the full written answer folded below. The same reel shows in the chat, the notch card while HeyMate speaks, and the Mates messenger. The reel is shown, never read aloud.
 - HeyMate is the main agent you talk to. Other agents are made from one sentence: the user's own AI drafts a name, personality, habits, what the agent must ask before doing, and a first task. Habits are saved in the agent's AGENTS.md. Agents can have scheduled routines.
 - Agents show a read-only plan before approved execution. Workspace snapshots support local undo. Undo cannot reverse sent messages or remote service changes. Approved work can continue in a background helper after the app quits.
 - Optional notch tools include music controls, file shelf with AirDrop, timers, clipboard history, calendar, battery, volume and brightness controls, camera mirror, and downloads.

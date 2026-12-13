@@ -1424,15 +1424,24 @@ nonisolated enum ExplainerPhotoFinder {
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
     }
 
-    private static func wikipediaPicture(_ name: String) async -> URL? {
+    /// The lead picture of the Wikipedia article that best matches the name.
+    /// With more than one candidate, a lower-ranked article counts only when
+    /// its title shares the name's first word (a disambiguation page often
+    /// ranks first with no picture).
+    static func wikipediaPicture(_ name: String, candidates: Int = 1) async -> URL? {
         var parts = URLComponents(string: "https://en.wikipedia.org/w/api.php")!
         parts.queryItems = [.init(name: "action", value: "query"), .init(name: "generator", value: "search"),
-                            .init(name: "gsrsearch", value: name), .init(name: "gsrlimit", value: "1"),
+                            .init(name: "gsrsearch", value: name), .init(name: "gsrlimit", value: String(max(1, candidates))),
                             .init(name: "prop", value: "pageimages"), .init(name: "piprop", value: "thumbnail"),
                             .init(name: "pithumbsize", value: "800"), .init(name: "format", value: "json")]
         guard let url = parts.url, let body = await json(url), let query = body["query"] as? [String: Any],
               let pages = query["pages"] as? [String: Any] else { return nil }
-        for case let page as [String: Any] in pages.values {
+        let fold = { (text: String) in text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let firstWord = fold(name).split(separator: " ").first.map(String.init) ?? ""
+        let ranked = pages.values.compactMap { $0 as? [String: Any] }
+            .sorted { ($0["index"] as? Int ?? .max) < ($1["index"] as? Int ?? .max) }
+        for (rank, page) in ranked.enumerated() {
+            if rank > 0, !fold(page["title"] as? String ?? "").contains(firstWord) { continue }
             if let thumbnail = page["thumbnail"] as? [String: Any], let source = thumbnail["source"] as? String { return URL(string: source) }
         }
         return nil

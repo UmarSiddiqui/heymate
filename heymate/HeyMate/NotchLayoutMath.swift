@@ -350,6 +350,8 @@ enum NotchLayoutMath {
     nonisolated static let captionLineHeight: CGFloat = 20
     nonisolated static let captionProgressHeight: CGFloat = 16
     nonisolated static let captionMinimumHeight: CGFloat = 44
+    /// The reel strip above a caption's words: verdict note and a row of stops.
+    nonisolated static let captionReelHeight: CGFloat = 194
     /// About five lines; longer replies scroll to the newest words.
     nonisolated static let captionMaximumHeight: CGFloat = 132
 
@@ -360,10 +362,12 @@ enum NotchLayoutMath {
 
     /// Visible caption height below the housing for text that lays out
     /// `textHeight` tall at `captionTextWidth`.
-    nonisolated static func captionHeight(textHeight: CGFloat, hasProgress: Bool) -> CGFloat {
+    nonisolated static func captionHeight(textHeight: CGFloat, hasProgress: Bool, hasReel: Bool = false) -> CGFloat {
         let body = captionTopPadding + max(textHeight, captionLineHeight) + captionBottomPadding
             + (hasProgress ? captionProgressHeight : 0)
-        return min(max(body.rounded(.up), captionMinimumHeight), captionMaximumHeight)
+        let text = min(max(body.rounded(.up), captionMinimumHeight), captionMaximumHeight)
+        // A reel sits above the words; they keep at least two lines under it.
+        return hasReel ? max(text, captionMinimumHeight + captionLineHeight) + captionReelHeight : text
     }
 
     /// Assumed menu-bar strip height when placing the software-notch fallback
