@@ -582,6 +582,7 @@ extension CompanionManager {
                     : nil)
             if !words.isEmpty {
                 cursorCaptionText = words
+                if let reel = reply.reel, cursorCaptionReel != reel { cursorCaptionReel = reel }
             }
 
             var stepStartedAt = Date()

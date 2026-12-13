@@ -474,6 +474,14 @@ struct NotchLayoutMathTests {
             == threeLines + NotchLayoutMath.captionProgressHeight)
     }
 
+    @Test func aReelAddsItsStripAboveTheWords() {
+        let short = NotchLayoutMath.captionHeight(textHeight: 18, hasProgress: false, hasReel: true)
+        let essay = NotchLayoutMath.captionHeight(textHeight: 900, hasProgress: false, hasReel: true)
+        // Two lines of words always fit under the strip.
+        #expect(short == NotchLayoutMath.captionMinimumHeight + NotchLayoutMath.captionLineHeight + NotchLayoutMath.captionReelHeight)
+        #expect(essay == NotchLayoutMath.captionMaximumHeight + NotchLayoutMath.captionReelHeight)
+    }
+
     @Test func captionHangsFromTheNotchAtItsOwnWidth() throws {
         let height = NotchLayoutMath.captionHeight(textHeight: 40, hasProgress: false)
         let frame = try #require(NotchLayoutMath.compactChatFrame(

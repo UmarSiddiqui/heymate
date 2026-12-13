@@ -73,6 +73,49 @@ struct ChatReelSnapshotTests {
         try Self.render(reply: reply, height: 2900, name: "chat-reel-saved")
     }
 
+    /// The notch card with a reel: the strip above the words it is playing.
+    @Test(.enabled(if: outputDirectory != nil))
+    func notchCardReel() async throws {
+        guard let directory = Self.outputDirectory else { return }
+        await Self.prefetchPhotos(in: Self.tripReply)
+        let reel = try #require(ChatReelParser.firstReel(in: Self.tripReply))
+        let words = "I'd go with Route A: Hanoi, an overnight Hạ Long Bay cruise, a flight to Huế, then Hội An."
+        let height = NotchLayoutMath.captionHeight(textHeight: 40, hasProgress: false, hasReel: true)
+        let card = HStack(alignment: .top, spacing: NotchLayoutMath.captionColumnSpacing) {
+            Image(systemName: "text.bubble").font(.system(size: 11)).foregroundStyle(DS.Colors.accent)
+                .frame(width: NotchLayoutMath.captionGlyphWidth, height: NotchLayoutMath.captionLineHeight)
+            VStack(alignment: .leading, spacing: 0) {
+                NotchReelStrip(reel: reel) {}
+                    .frame(height: NotchLayoutMath.captionReelHeight - 8, alignment: .top)
+                    .padding(.bottom, 8)
+                Text(words).font(DS.Fonts.reading).foregroundStyle(DS.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: NotchLayoutMath.captionTextWidth, alignment: .leading)
+            Color.clear.frame(width: NotchLayoutMath.captionControlsWidth, height: 1)
+        }
+        .padding(.horizontal, NotchLayoutMath.captionHorizontalPadding)
+        .padding(.top, NotchLayoutMath.captionTopPadding)
+        .frame(width: NotchLayoutMath.captionWidth, height: height, alignment: .top)
+        .background(Color.black)
+        .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: 22, bottomTrailingRadius: 22))
+        .padding(30)
+        .background(Color(white: 0.35))
+        let size = CGSize(width: NotchLayoutMath.captionWidth + 60, height: height + 60)
+        let hosting = NSHostingView(rootView: card.frame(width: size.width, height: size.height))
+        hosting.frame = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: hosting.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = hosting
+        window.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        hosting.display()
+        guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }
+        hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("notch-reel.png"))
+    }
+
     /// Finds every photo first, so the picture shows them rather than placeholders.
     private static func prefetchPhotos(in reply: String) async {
         for case .reel(let source) in ChatMarkdownParser.segments(from: reply) {

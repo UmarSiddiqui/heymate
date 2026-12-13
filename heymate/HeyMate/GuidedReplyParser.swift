@@ -54,6 +54,8 @@ nonisolated struct GuidedReply: Equatable {
     /// `explainerLineCount` steps.
     var explainerProgram: String?
     var explainerLineCount = 0
+    /// The reply's reel, shown in the notch card while the words play.
+    var reel: ChatReel?
 
     /// The reply as one passage, visual and walkthrough tags removed.
     /// Other directives ([ACT], [WORK], handoffs) stay for their own parsers.
@@ -86,7 +88,8 @@ nonisolated enum GuidedReplyParser {
     static func parse(_ responseText: String, trustedProgram: Bool = false) -> GuidedReply {
         // The json blocks are silent: lift them out before anything is spoken.
         // A drawing program is spoken through its say() lines instead.
-        // A reel is drawn in the chat, never spoken.
+        // A reel is drawn, never spoken.
+        let reel = ChatReelParser.firstReel(in: responseText)
         let responseText = ChatReelParser.liftingReels(from: responseText)
         let (withoutProgram, extracted, sayLines) = ExplainerParser.extract(from: responseText)
         let program = trustedProgram || responseText.contains(ExplanationProgram.fence) ? extracted : nil
@@ -101,7 +104,8 @@ nonisolated enum GuidedReplyParser {
             model3D: model3D,
             modelPatch: modelPatch,
             explainerProgram: program,
-            explainerLineCount: sayLines.count
+            explainerLineCount: sayLines.count,
+            reel: reel
         )
     }
 

@@ -110,6 +110,16 @@ nonisolated enum ChatReelParser {
 
     static let fenceLanguages: Set<String> = ["reel", "heymate-reel"]
 
+    /// The first reel in a reply that has something to draw.
+    static func firstReel(in text: String) -> ChatReel? {
+        guard text.contains("```") else { return nil }
+        for case .reel(let source) in ChatMarkdownParser.segments(from: text) {
+            let reel = parse(source)
+            if !reel.isEmpty { return reel }
+        }
+        return nil
+    }
+
     /// The reply without its reel blocks, and what to say when nothing else
     /// is left. A reel is drawn in the chat and never read aloud; if the
     /// model wrote only a reel, its verdict is spoken instead.
