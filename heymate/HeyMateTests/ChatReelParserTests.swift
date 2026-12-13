@@ -99,11 +99,25 @@ struct ChatReelParserTests {
         #expect(ChatReelSketch.symbol(for: nil) == "scribble")
     }
 
-    @Test func theReadingPromptMakesTheReelTheDefault() {
-        let prompt = CompanionPrompts.readingStyle
-        #expect(prompt.contains("your answer is a reel by default"))
-        #expect(prompt.contains("```reel"))
-        #expect(prompt.contains("the fallback, only when a reel truly can't carry the answer"))
-        #expect(!CompanionPrompts.voiceStyle.contains("```reel"))
+    @Test func everyQuestionIsAReelWhetherReadOrHeard() {
+        for prompt in [CompanionPrompts.readingStyle, CompanionPrompts.voiceStyle] {
+            #expect(prompt.contains("every answer to a question is a reel"))
+            #expect(prompt.contains("```reel"))
+            #expect(prompt.contains("a single fact, a yes or no, an opinion or a word's meaning is a small reel"))
+        }
+        #expect(CompanionPrompts.readingStyle.contains("the fallback, only when a reel truly can't carry the answer"))
+        #expect(CompanionPrompts.readingStyle.contains("it is folded under the reel"))
+        #expect(CompanionPrompts.voiceStyle.contains("never read aloud"))
+        #expect(!CompanionPrompts.voiceStyle.contains("it is folded under the reel"))
+    }
+
+    @Test func aReelIsNeverSpoken() {
+        let reply = "```reel\n{\"verdict\":\"Go with Route A\",\"sub\":\"fly south\"}\n{\"stop\":\"Hanoi\"}\n```\ni'd go with route a, it saves a day."
+        #expect(ChatReelParser.liftingReels(from: reply) == "i'd go with route a, it saves a day.")
+        // Only a reel: its verdict is what gets said.
+        #expect(ChatReelParser.liftingReels(from: "```reel\n{\"verdict\":\"Go with Route A\",\"sub\":\"fly south\"}\n```") == "Go with Route A. fly south")
+        // Still streaming, the half-written block is not read out either.
+        #expect(ChatReelParser.liftingReels(from: "Sure.\n```reel\n{\"verdict\":\"Go") == "Sure.")
+        #expect(ChatReelParser.liftingReels(from: "no reel here") == "no reel here")
     }
 }
