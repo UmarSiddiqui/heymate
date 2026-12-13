@@ -360,10 +360,12 @@ private struct ChatReelStopView: View {
             .overlay { ChatReelInk(labels: stop.ink, onPaper: stop.photo == nil) }
             if stop.caption != nil || stop.photo != nil {
                 HStack(alignment: .firstTextBaseline) {
+                    // The caption is the stop's insight, so it reads as print, not ink.
                     Text(stop.caption ?? "")
-                        .font(DrawingHand.font(size: 17))
+                        .font(.system(size: 13.5, weight: .medium))
                         .foregroundStyle(DS.Colors.paperInk)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 6)
                     if stop.detail != nil {
                         Image(systemName: isOpen ? "chevron.up" : "chevron.down")

@@ -108,6 +108,8 @@ struct ChatReelParserTests {
         #expect(CompanionPrompts.readingStyle.contains("the fallback, only when a reel truly can't carry the answer"))
         #expect(CompanionPrompts.readingStyle.contains("it is folded under the reel"))
         #expect(CompanionPrompts.voiceStyle.contains("never read aloud"))
+        // The little text a reel carries must add something, not restate it.
+        #expect(CompanionPrompts.readingStyle.contains("\"caption\" is the line that earns the reel"))
         #expect(!CompanionPrompts.voiceStyle.contains("it is folded under the reel"))
     }
 
