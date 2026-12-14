@@ -26,6 +26,9 @@
     "typescript": "5.8.3"
   },
   "overrides": {
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "cross-spawn": "7.1.2",
+    "ws": "8.23.0",
+    "terser": "5.51.3"
   }
 }
