@@ -699,10 +699,15 @@ struct UISnapshotTests {
         let now = Date()
         let mate = Mate(id: UUID(), name: "Milo", job: "Main", pinned: false, archived: false, unreadCount: 0,
                         createdAt: now, updatedAt: now, memoryNote: "")
-        let size = FileDropMouthController.panelSize
+        // Hangs from a 14-inch notch.
+        let inset: CGFloat = 38
+        let size = CGSize(width: FileDropMouthController.panelSize.width,
+                          height: FileDropMouthController.panelHeight(files: 0, hasNotice: false, topInset: inset))
         for targeted in [false, true] {
             let model = FileDropMouthModel()
             model.isTargeted = targeted
+            model.topInset = inset
+            model.height = size.height
             try Self.render(FileDropMouthView(model: model, mate: { mate }, shareAnchor: ShareAnchor(), onDrop: { _ in true },
                                               onRemove: { _ in }, onChat: {}, onShare: {}, onClose: {}),
                             size: size, dark: true, name: targeted ? "drop-mouth-targeted" : "drop-mouth", settle: 1.0)
@@ -716,7 +721,8 @@ struct UISnapshotTests {
         model.files = files
         model.phase = .swallowed
         model.shelfOpen = true
-        model.height = FileDropMouthController.panelHeight(files: files.count, hasNotice: false)
+        model.topInset = inset
+        model.height = FileDropMouthController.panelHeight(files: files.count, hasNotice: false, topInset: inset)
         try Self.render(FileDropMouthView(model: model, mate: { mate }, shareAnchor: ShareAnchor(), onDrop: { _ in true },
                                           onRemove: { _ in }, onChat: {}, onShare: {}, onClose: {}),
                         size: CGSize(width: size.width, height: model.height), dark: true, name: "drop-shelf", settle: 1.0)

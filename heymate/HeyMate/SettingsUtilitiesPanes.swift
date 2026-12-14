@@ -338,7 +338,7 @@ struct SettingsFileShelfPane: View {
 
     var body: some View {
         SettingsPage(tab: .fileShelf, navigation: navigation) {
-            Text("Drag a file and give it a quick shake. HeyMate opens its mouth beside the pointer; drop the file in to chat about it or share it. Files dropped on the notch land on the shelf, ready to drag back out.")
+            Text("Drag a file and give it a quick shake. The notch drops open into HeyMate's mouth; drag the file up and drop it in to chat about it or share it. Files dropped on the notch land on the shelf, ready to drag back out.")
                 .font(DS.Fonts.bodyLarge)
                 .foregroundStyle(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)

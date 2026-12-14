@@ -17,6 +17,9 @@ struct ComposioToolkitLogoView: View {
     /// Compact mode is for the notch suggestion card: flat white tile so
     /// dark brand marks (GitHub, Notion) stay legible on the matte surface.
     var compactSize: CGFloat?
+    /// Side of the full tile. Rows and headers pass their own icon size;
+    /// a fixed 50pt tile overflowed the 32pt slot in compact rows.
+    var size: CGFloat = 50
 
     @State private var loadedLogo: (slug: String, image: NSImage?)?
 
@@ -77,7 +80,7 @@ struct ComposioToolkitLogoView: View {
 
     private var fullBody: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .fill(
                     LinearGradient(
                         colors: [toolkit.visualAccent.opacity(0.24), DS.Colors.surface3],
@@ -88,14 +91,14 @@ struct ComposioToolkitLogoView: View {
 
             Circle()
                 .fill(toolkit.visualAccent.opacity(0.18))
-                .frame(width: 32, height: 32)
-                .blur(radius: 7)
+                .frame(width: size * 0.64, height: size * 0.64)
+                .blur(radius: size * 0.14)
 
             if let image = logoImage {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-                    .padding(9)
+                    .padding(size * 0.18)
             } else if loadedLogo?.slug == toolkit.slug {
                 Text(toolkit.logoMonogram)
                     .font(DS.Fonts.title)
@@ -106,12 +109,12 @@ struct ComposioToolkitLogoView: View {
                     .tint(toolkit.visualAccent)
             }
         }
-        .frame(width: 50, height: 50)
+        .frame(width: size, height: size)
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                 .stroke(toolkit.visualAccent.opacity(0.34), lineWidth: 1)
         )
-        .shadow(color: toolkit.visualAccent.opacity(0.18), radius: 8, y: 3)
+        .shadow(color: toolkit.visualAccent.opacity(0.18), radius: size * 0.16, y: size * 0.06)
         .overlay(alignment: .bottomTrailing) {
             if isConnected {
                 Circle()

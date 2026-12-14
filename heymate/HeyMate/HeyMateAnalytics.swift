@@ -230,6 +230,10 @@ final class UsageAnalytics: ObservableObject {
     static let identityKey = "heymate.analytics.installID.v1"
     static let disclosure = "Share usage counts and return visits with HeyMate via PostHog, linked by a random install ID. No messages, screenshots, files, or account details. Off by default; change this any time in Privacy & Data."
 
+    /// Lets other components mirror consent (the MCP script re-reads a file
+    /// derived from it). Called after configure() and every consent change.
+    static var onConsentChange: ((UserDefaults) -> Void)?
+
     @Published private(set) var isOptedIn: Bool
     var isAvailable: Bool { apiKey != nil && endpoint != nil }
     private let defaults: UserDefaults
@@ -267,12 +271,14 @@ final class UsageAnalytics: ObservableObject {
         // No initialization, identifier creation, or network traffic until an event
         // follows consent. Also forget any identity left by a previous opt-out.
         if !isOptedIn { defaults.removeObject(forKey: Self.identityKey) }
+        Self.onConsentChange?(defaults)
     }
 
     func setOptedIn(_ enabled: Bool) {
         guard !enabled || !isOptedIn else { return }
         isOptedIn = enabled
         defaults.set(enabled, forKey: Self.consentKey)
+        Self.onConsentChange?(defaults)
         if !enabled {
             generation = UUID()
             worker?.cancel()

@@ -264,7 +264,7 @@ enum ConnectorCatalog {
             summary: "Fetch a video or its transcript for the agent to read.",
             category: .webAndResearch,
             transport: .localCLI,
-            symbolName: "arrow.down.video",
+            symbolName: "play.rectangle",
             maximumRisk: .reversibleWrite,
             capabilities: ["Download media", "Pull captions"],
             requiredExecutableName: "yt-dlp",
