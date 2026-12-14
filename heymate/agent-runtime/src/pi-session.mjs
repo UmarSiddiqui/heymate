@@ -191,8 +191,8 @@ export async function createPiSession({ home, record, access, tools, approve, em
     turn.nudged = true;
     session.steer(wrapUpNote, undefined, { source: 'extension' }).catch(() => {});
   };
-  // The turn's clock, without the time spent waiting on the user: an approval or a question holds it (heyMate's
-  // harness subtracts its question waits the same way), so a slow answer never runs a turn out of time.
+  // The turn's clock, without the time spent waiting on the user: an approval or a question holds it,
+  // so a slow answer never runs a turn out of time.
   const armStall = () => {
     if (!turn) return;
     if (turn.stallTimer) { clearTimeout(turn.stallTimer); turn.stallTimer = null; }

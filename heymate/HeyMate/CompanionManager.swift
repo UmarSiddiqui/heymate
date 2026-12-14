@@ -215,7 +215,7 @@ final class CompanionManager: ObservableObject {
     /// Injectable so tests can point chats at a temp file.
     let chatHistoryStore: FileChatHistoryStore
 
-    /// Notes: HeyMate's own notes canvas (modeled on heyMate's MateInk).
+    /// Notes: HeyMate's notes canvas.
     let noteStore: NoteStore
 
     /// Mates and their routines. Chats stay in `chatHistoryStore`.
@@ -3537,7 +3537,7 @@ final class CompanionManager: ObservableObject {
         explainerWindowController.onAction = { [weak self] role, text, point, validate, focused in
             self?.runDrawingAction(role: role, text: text, at: point, validate: validate, focused: focused)
         }
-        // A drawing's point, target and hover: HeyMate's cursor flies there and names it, as heyMate's pointer does.
+        // A drawing's point, target and hover: HeyMate's cursor flies there and names it.
         explainerWindowController.onPoint = { [weak self] point, label, display in
             guard let self else { return }
             if !self.overlayWindowManager.isShowingOverlay() {
@@ -5066,7 +5066,7 @@ final class CompanionManager: ObservableObject {
                 if userActedWhileThinking || (ownsCurrentResponse(completion) && guidedClickLandedDuringTurn) {
                     turnContext.append("The user acted while you were thinking.")
                 }
-                // heyMate's canvas says what its drawing holds, so a follow-up can build on it or change it.
+                // The canvas says what its drawing holds, so a follow-up can build on it or change it.
                 if ownsCurrentResponse(completion) {
                     explainerWindowController.holdForTurn(ObjectIdentifier(completion))
                     if let drawing = await explainerWindowController.drawingState() {
@@ -6783,8 +6783,8 @@ extension CompanionManager {
                               requestingMateID: sourceMateID, requestingChatID: source.id)
     }
 
-    /// A drawing's handOff({task, label, mate | newMate: {name, role, description}}) (heyMate gives the work to
-    /// one of the user's Mates). Here a Mate is a mate: the job goes to its chat as a handoff, after the drawing's
+    /// A drawing's handOff({task, label, mate | newMate: {name, role, description}}) gives the work to
+    /// one of the user's mates: the job goes to its chat as a handoff, after the drawing's
     /// reply finishes, under the same consent and approval rules as any message there. newMate makes the mate first.
     @discardableResult
     func handOffFromDrawing(_ payload: [String: Any], requester explicitRequester: AgentChatOwner? = nil) -> Bool {

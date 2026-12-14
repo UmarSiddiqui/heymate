@@ -55,7 +55,7 @@ const a=paper(300,100,680,460,{title:'Keep card'});text(a.x+30,a.y+60,'KEEP CARD
  await page.evaluate(()=>{
   HeyMateCanvas.clear();
   HeyMateCanvas.begin({w:1280,h:800,width:1280});
-  const analysis=JSON.parse(HeyMateCanvas.feed(`step(1);say("This piston is real geometry built by the engine.");
+  const analysis=JSON.parse(HeyMateCanvas.feed(`step(1);say("This piston is real geometry built by the drawing engine.");
 const f=figure(200,100,760,560,{spin:0.1});
 const piston=f.lathe({profile:[[0,-0.3],[0.5,-0.3],[0.5,0.3],[0,0.3]],at:[0,1,0],mat:'alu',name:'piston'});f.label(piston,'piston');
 step(2);say("The connecting rod and crank move beneath the piston.");

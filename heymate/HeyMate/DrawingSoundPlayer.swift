@@ -2,7 +2,7 @@
 //  DrawingSoundPlayer.swift
 //  HeyMate
 //
-//  The sound of a drawing as it is painted. heyMate's canvas says what each
+//  The sound of a drawing as it is painted. The canvas says what each
 //  mark sounds like (markSound: a texture under the stroke and a few moments);
 //  this plays HeyMate's own sounds for them (Draw* assets, synthesized by
 //  scripts/generate_ui_sounds.py --drawing). A texture loops while any stroke

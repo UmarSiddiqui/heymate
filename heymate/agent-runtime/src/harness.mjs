@@ -155,7 +155,7 @@ export class HeyMateHarness {
         else if (browserRead) batchReads.push({ tool: adapted, allows: browserRead });
       }
     }
-    // heyMate's note tools (notes.mjs): one note per chat, kept as markdown in HeyMate's Notes folder, which the
+    // Note tools (notes.mjs): one note per chat, kept as markdown in HeyMate's Notes folder, which the
     // app watches, so the user sees the page change as each edit lands.
     for (const definition of noteToolDefinitions) {
       tools.push({ name: definition.name, label: definition.name, description: definition.description,

@@ -217,7 +217,7 @@ extension CompanionManager {
 
     // MARK: - A drawing told as it streams in
 
-    /// A reply drawing an explanation is drawn and told while it is still arriving, as heyMate does: the overlay
+    /// A reply drawing an explanation is drawn and told while it is still arriving: the overlay
     /// opens at its first say() line, takes the program as it grows, and each line is spoken as soon as it is complete,
     /// its strokes drawn while it is heard.
     func streamExplainer(_ replySoFar: String, owner: ObjectIdentifier, screenCaptures: [ScreenSnapshot], trustedLegacy: Bool = false, isFinal: Bool = false) {
@@ -395,7 +395,7 @@ extension CompanionManager {
         }
     }
 
-    /// A button the drawing put up was pressed (heyMate's ScreenDrawingActionButtons): open a page, copy, or ask.
+    /// A button the drawing put up was pressed: open a page, copy, or ask.
     func runDrawingButton(kind: String, value: Any?) {
         switch kind {
         case "open": openDrawingPage(value as? String)
@@ -413,9 +413,9 @@ extension CompanionManager {
         }
     }
 
-    /// A line's action, as it is heard. typeText is heyMate's drive for one step: with computer use on it goes
+    /// A line's action, as it is heard. typeText is a one-step drive: with computer use on it goes
     /// through HeyMate's own drive (its approval rules, and the user can take the screen back): click the field, type.
-    /// Without it, the text goes on the clipboard to paste, as heyMate does when a field refuses it.
+    /// Without it, the text goes on the clipboard to paste.
     func runDrawingAction(role: String, text: String, at point: CGPoint?,
                           validate: (() -> Bool)? = nil, focused: (() -> Bool)? = nil) {
         switch role {

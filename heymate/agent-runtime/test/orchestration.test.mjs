@@ -4,7 +4,7 @@ import { readFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import { runRecoveredScript, scriptTool } from '../src/script-tools.mjs';
+import { runToolProgram, scriptTool } from '../src/script-tools.mjs';
 import { earlyReads } from '../src/early-reads.mjs';
 import { createModelAccess, createPiSession } from '../src/pi-session.mjs';
 import { HeyMateHarness } from '../src/harness.mjs';
@@ -15,9 +15,9 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 const parameters = { type: 'object', properties: { value: { type: 'number' } }, required: ['value'], additionalProperties: false };
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-test('original H1 script runner overlaps reads, parses results and prints bounded output', async () => {
+test('script runner overlaps reads, parses results and prints bounded output', async () => {
   let active = 0, peak = 0;
-  const result = await runRecoveredScript('text(await Promise.all([tools.read({}), tools.read({})])); text("x".repeat(25000));', {
+  const result = await runToolProgram('text(await Promise.all([tools.read({}), tools.read({})])); text("x".repeat(25000));', {
     hasTool: name => name === 'read', callTool: async () => {
       active++; peak = Math.max(peak, active); await delay(15); active--;
       return { text: '{"value":1}', ok: true };
@@ -29,22 +29,22 @@ test('original H1 script runner overlaps reads, parses results and prints bounde
 
 test('script heap has no host filesystem/network and preserves tool errors', async () => {
   const options = { hasTool: name => name === 'failed', callTool: async () => ({ ok: false, text: 'Fixture refused' }) };
-  const globals = await runRecoveredScript('return [typeof process, typeof require, typeof fetch, typeof Bun, typeof globalThis, typeof ({}).constructor.constructor("return this")().process];', options);
+  const globals = await runToolProgram('return [typeof process, typeof require, typeof fetch, typeof Bun, typeof globalThis, typeof ({}).constructor.constructor("return this")().process];', options);
   assert.equal(globals.ok, true); assert.equal(JSON.parse(globals.output).every(value => value === 'undefined'), true);
-  const failed = await runRecoveredScript('await tools.failed({})', options);
+  const failed = await runToolProgram('await tools.failed({})', options);
   assert.equal(failed.ok, false); assert.match(failed.output, /Fixture refused/);
-  const unknown = await runRecoveredScript('await tools.missing({})', options);
+  const unknown = await runToolProgram('await tools.missing({})', options);
   assert.equal(unknown.ok, false); assert.match(unknown.output, /There is no tool/);
 });
 
 test('script cancellation and CPU limits stop programs; fresh execution recovers', async () => {
-  const spinning = await runRecoveredScript('while (true) {}', { hasTool: () => false, timeoutMs: 30 });
+  const spinning = await runToolProgram('while (true) {}', { hasTool: () => false, timeoutMs: 30 });
   assert.equal(spinning.ok, false); assert.match(spinning.output, /interrupted/);
   const abort = new AbortController();
-  const waiting = runRecoveredScript('await new Promise(() => {})', { signal: abort.signal, hasTool: () => false });
+  const waiting = runToolProgram('await new Promise(() => {})', { signal: abort.signal, hasTool: () => false });
   setTimeout(() => abort.abort(), 20);
   await assert.rejects(waiting, /cancelled/);
-  assert.equal((await runRecoveredScript('return 7', { hasTool: () => false })).output, '7');
+  assert.equal((await runToolProgram('return 7', { hasTool: () => false })).output, '7');
 });
 
 test('script adapter serializes writes and rejects invalid nested arguments', async () => {
@@ -62,7 +62,7 @@ test('script adapter serializes writes and rejects invalid nested arguments', as
 
 test('unawaited script tools cancel and drain before reporting incomplete execution', async () => {
   let cancelled = false;
-  const result = await runRecoveredScript('tools.read({}); return "too early";', {
+  const result = await runToolProgram('tools.read({}); return "too early";', {
     hasTool: () => true,
     callTool: (_name, _args, signal) => new Promise((_, reject) => {
       signal.addEventListener('abort', () => { cancelled = true; reject(new Error('fixture cancelled')); }, { once: true });
@@ -73,14 +73,14 @@ test('unawaited script tools cancel and drain before reporting incomplete execut
 
 test('script timeout bounds non-cooperative tool cleanup and reports unknown outcome', async () => {
   const started = Date.now();
-  await assert.rejects(runRecoveredScript('await tools.read({})', {
+  await assert.rejects(runToolProgram('await tools.read({})', {
     hasTool: () => true, timeoutMs: 15,
     callTool: async () => { await delay(1400); return { ok: true, text: 'late' }; }
   }), /outcome is unknown/);
   assert.ok(Date.now() - started < 1350);
   // A late tool reply cannot touch its disposed interpreter.
   await delay(450);
-  assert.equal((await runRecoveredScript('return 9', { hasTool: () => false })).output, '9');
+  assert.equal((await runToolProgram('return 9', { hasTool: () => false })).output, '9');
 });
 
 test('H1 early reads start before stream end, run once and refuse inactive/browser/write tools', async () => {
@@ -113,7 +113,7 @@ test('real Pi streams early reads then executes script through approved write an
     streamSimple: model => {
       rounds++;
       const content = rounds === 1 ? [{ type: 'toolCall', id: 'early1', name: 'fixture_read', arguments: { value: 1 } }]
-        : rounds === 2 ? [{ type: 'toolCall', id: 'script1', name: 'exec', arguments: { code: `text(await Promise.all([tools.fixture_read({value:2}),tools.fixture_read({value:3})])); await tools.write({path:${JSON.stringify(artifact)},content:"through recovered H1"});` } }]
+        : rounds === 2 ? [{ type: 'toolCall', id: 'script1', name: 'exec', arguments: { code: `text(await Promise.all([tools.fixture_read({value:2}),tools.fixture_read({value:3})])); await tools.write({path:${JSON.stringify(artifact)},content:"through the script runner"});` } }]
         : [{ type: 'text', text: 'Verified fixture final.' }];
       const message = { role: 'assistant', api: 'openai-completions', provider: 'anthropic', model: model.id, content,
         usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
@@ -142,13 +142,13 @@ test('real Pi streams early reads then executes script through approved write an
   await harness.dispatch(peer, 'prompt.submit', { session_id: id, text: 'Run fixture' });
   const state = await harness.get(id); await state.run;
   assert.equal(state.record.rows.at(-1).content, 'Verified fixture final.');
-  assert.equal(await readFile(artifact, 'utf8'), 'through recovered H1');
+  assert.equal(await readFile(artifact, 'utf8'), 'through the script runner');
   assert.equal(approvals, 1); assert.equal(reads, 3); assert.equal(startedDuringStream, true);
   const journal = new StepJournal({ home, sessionID: id });
   assert.equal(journal.modelResults(state.record.activeTurnID).length, 3);
   assert.equal(journal.completedAnswer(state.record.activeTurnID), 'Verified fixture final.');
   const stats = await readFile(path.join(home, 'logs/request-stats.jsonl'), 'utf8');
-  assert.match(stats, /"name":"write"/); assert.doesNotMatch(stats, /through recovered H1/);
+  assert.match(stats, /"name":"write"/); assert.doesNotMatch(stats, /through the script runner/);
   const readsLogged = stats.trim().split('\n').map(JSON.parse).filter(row => row.kind === 'tool_call' && row.name === 'fixture_read');
   assert.equal(readsLogged.length, 3);
   assert.equal(readsLogged.filter(row => row.early).length, 1);

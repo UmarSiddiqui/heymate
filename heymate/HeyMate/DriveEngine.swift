@@ -11,12 +11,6 @@
 //  anything acts on it, and the loop re-snapshots after every action, so
 //  the model never reasons about a screen it has not just seen.
 //
-//  The shape follows the drive loop designed for heyMate
-//  (goal, never-press labels enforced in code before and after the model
-//  answers, typed values, a step cap, a deterministic done check, and a
-//  typed status when control comes back). Only the contract was specified;
-//  everything here is HeyMate's own implementation.
-//
 
 import CoreGraphics
 import Foundation
@@ -77,8 +71,7 @@ nonisolated enum DriveDecision: Equatable, Sendable {
     case blocked(reason: String)
 }
 
-/// How a drive ended. Mirrors the typed statuses the contract
-/// hands back, so a caller can tell "finished" from "your turn".
+/// How a drive ended, so a caller can tell "finished" from "your turn".
 nonisolated enum DriveStatus: Equatable, Sendable {
     case done(summary: String)
     case successContainsMatched

@@ -5,8 +5,7 @@
 //  Card content colors and fonts for the notes canvas. These color the paper
 //  cards and marks only; app chrome stays on DS tokens.
 //
-//  Fonts: heyMate names Patrick Hand (cards) and Barlow (library cards),
-//  both OFL. They are not bundled in this build, so each falls back to a
+//  Fonts: Patrick Hand (cards) and Barlow (library cards), both OFL. They are not bundled in this build, so each falls back to a
 //  system face (see `NoteFont`). If they are installed on the Mac they are used.
 //
 

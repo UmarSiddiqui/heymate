@@ -2,8 +2,7 @@
 //  CuaDriveAppDriver.swift
 //  HeyMate
 //
-//  The drive engine's hands, through Cua's driver: the same driver
-//  heyMate drives with. Cua reads the window (element tokens that survive
+//  The drive engine's hands, through Cua's driver. Cua reads the window (element tokens that survive
 //  backgrounded and off-Space windows, menu items included), presses and
 //  types without stealing focus where macOS allows it, and drags with a
 //  human-paced gesture. HeyMate keeps everything that decides and guards:

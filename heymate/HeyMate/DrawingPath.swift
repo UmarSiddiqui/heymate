@@ -3,9 +3,7 @@
 //  HeyMate
 //
 //  Path builders for hand-drawn marks: tapered strokes, Catmull-Rom splines,
-//  and dashed polylines. HeyMate's own Swift implementation — modelled on the
-//  capabilities heyMate's drawing engine exposes (tapered pen strokes,
-//  smooth spline curves, dash patterns) but not copied from heyMate's code.
+//  and dashed polylines.
 //
 
 import CoreGraphics
@@ -54,7 +52,6 @@ struct TaperedStrokeBuilder {
         for (a, b) in zip(points, points.dropFirst()) {
             distances.append(distances.last! + hypot(b.x - a.x, b.y - a.y))
         }
-        // drawing parameter: outline swell 0.94 + 0.06 * sin(u / 7).
         let modulatedWidths = widths.enumerated().map { index, width in
             let u = distances[index] / max(distances.last!, 0.001)
             return width * (0.94 + 0.06 * sin(u / 7))
@@ -172,7 +169,6 @@ struct CatmullRomSpline {
 }
 
 /// Dash runs remain separate so renderers never connect across an off interval.
-/// drawing parameter: dash 8 / gap 5.
 func drawingDashedRuns(points: [CGPoint], dash: DrawingDash = [8, 5]) -> [[CGPoint]] {
     guard points.count > 1, !dash.isEmpty, dash.allSatisfy({ $0.isFinite && $0 > 0 }) else { return [points] }
     let pattern = dash.count.isMultiple(of: 2) ? dash : dash + dash

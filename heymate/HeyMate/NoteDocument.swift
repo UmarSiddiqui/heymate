@@ -2,9 +2,7 @@
 //  NoteDocument.swift
 //  HeyMate
 //
-//  The notes canvas model: Document -> Page -> Block -> Item. HeyMate's own
-//  Swift, shaped by the contract designed for heyMate 1.1.1's ClickyInk
-//  (field names and card vocabulary only; no code was recovered or copied).
+//  The notes canvas model: Document -> Page -> Block -> Item.
 //  Every type decodes tolerantly: missing fields take defaults and unknown
 //  block kinds survive a round trip.
 //
@@ -71,7 +69,7 @@ nonisolated struct BlockKind: RawRepresentable, Codable, Hashable {
     static let routine = BlockKind("routine")
     static let dashboard = BlockKind("dashboard")
     static let divider = BlockKind("divider")
-    // Canvas cards (heyMate's draw pieces)
+    // Canvas cards
     static let paper = BlockKind("paper")
     static let photo = BlockKind("photo")
     static let receipt = BlockKind("receipt")
@@ -389,7 +387,7 @@ nonisolated enum NoteCanvas {
         return Block(kind: kind, attributes: a, items: items)
     }
 
-    // The six piece constructors, named for heyMate's draw-pieces contract.
+    // The six card constructors.
     static func paper(x: Double, y: Double, w: Double = 320, h: Double = 220,
                       title: String = "", heading: String = "", subtitle: String = "", board: String = "") -> Block {
         place(.paper, x: x, y: y, w: w, h: h, attributes: ["title": title, "heading": heading, "subtitle": subtitle, "board": board])

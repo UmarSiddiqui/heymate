@@ -4,8 +4,7 @@
 //
 //  Renders the resolved visual-action annotations belonging to this screen.
 //  Supports tapered strokes, brush varieties, colour, glow, dash, wash and
-//  deterministic wobble — HeyMate's own Swift implementation of the 2D
-//  drawing capabilities heyMate's drawing engine exposes.
+//  deterministic wobble.
 //  Everything here is click-through; it lives inside the screen overlay.
 //
 
@@ -105,7 +104,6 @@ private struct AnnotationShapeView: View {
                         seed: AnnotationCanvasView.seed(for: annotation.id),
                         wobble: style.dash == nil && !style.wash
                     )
-                    // drawing parameter: fillAlpha 0.07.
                     .fill(markColor.opacity(0.07 * ink))
                     WobbledPolylineShape(
                         points: annotation.points, close: true,
@@ -282,7 +280,6 @@ struct InkLoopShape: Shape {
     /// The loop as ordered points; the drawing choreographer rides these so
     /// the pen tip and the inked trim follow the identical wobble.
     static func sampledPoints(center: CGPoint, radius: CGSize, seed: Double, wobble: Bool = true) -> [CGPoint] {
-        // drawing parameter: ring pts.concat([pts[0], pts[1]]) and bow: pen.
         let points = (0..<samples).map { index in
             let angle = -1.9 + Double(index) / Double(samples) * 2 * .pi
             return CGPoint(x: center.x + CGFloat(cos(angle)) * radius.width,
@@ -333,7 +330,6 @@ private struct ArrowShape: Shape {
         path.addLine(to: end)
 
         let angle = atan2(end.y - start.y, end.x - start.x)
-        // drawing parameter: head/headAngle.
         let headLength: CGFloat = 16
         let headSpread: CGFloat = .pi / 7
 
@@ -354,7 +350,6 @@ private struct ArrowShape: Shape {
 /// Applies brush width, colour, dash, taper and glow per `DrawingStyle`.
 private extension Shape {
     func strokedOverlay(style: DrawingStyle) -> some View {
-        // drawing parameter: outline swell and __GLOW radius 12.
         let base = DrawingStrokeShape(source: self, brush: style.brush, dash: style.dash)
             .fill(style.swiftUIColor.opacity(style.brush.alpha))
 
@@ -374,7 +369,6 @@ struct SpatialDraftView: View {
         PolylineShape(points: points, close: false)
             .stroke(
                 DS.Colors.warning,
-                // drawing parameter: dash 8 / gap 5.
                 style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [8, 5])
             )
             .shadow(color: DS.Colors.warning.opacity(0.5), radius: 4)
@@ -398,7 +392,6 @@ private struct PolylineShape: Shape {
     }
 }
 
-// drawing parameter: FONT.hand.
 enum DrawingHand {
     private static let registered: Void = {
         if let url = Bundle.main.url(forResource: "PatrickHand-Regular", withExtension: "ttf") {
@@ -415,7 +408,6 @@ enum DrawingHand {
     }
 }
 
-// drawing parameter: penDur, arrow offset, circle length and text duration.
 nonisolated enum DrawingInkTiming {
     static func duration(for annotation: ResolvedAnnotation) -> Double {
         if annotation.kind == .caption { return 0.4 + Double(annotation.label?.count ?? 0) * 0.015 }
@@ -460,7 +452,6 @@ private struct DrawingStrokeShape<Source: Shape>: Shape {
                                                       lineJoin: .round, dash: dash ?? []))
         }
         if let dash, !dash.isEmpty {
-            // drawing parameter: dash 8, gap 5, wobble 0.
             return sourcePath.strokedPath(StrokeStyle(lineWidth: brush.width, lineCap: .round, lineJoin: .round, dash: dash))
         }
         var output = Path(), points: [CGPoint] = []

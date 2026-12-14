@@ -537,7 +537,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     var activeFrame: CGRect? { panel?.frame }
     var activeCanvasSize: CGSize? { isShowing ? canvasSize : nil }
 
-    // A drawing that arrives while the reply streams in (heyMate feeds its canvas the same way): the response it
+    // A drawing that arrives while the reply streams in: the response it
     // belongs to, the program fed so far, its say() lines so far, whether it is complete, and the voice telling it.
     private(set) var streamOwner: ObjectIdentifier?
     private(set) var dismissedStreamOwner: ObjectIdentifier?
@@ -562,7 +562,7 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     }
 
     /// Starts a drawing for a reply still streaming in; feed() adds to it. A drawing already showing is
-    /// continued instead (heyMate's continueStream): it stays, and the new turn draws on.
+    /// continued instead: it stays, and the new turn draws on.
     func beginStream(owner: ObjectIdentifier, on screenFrame: CGRect, canvas: CGSize? = nil, screenshot: Data? = nil) {
         if isShowing, panel?.frame == screenFrame,
            Self.canReuseCanvas(current: canvasSize, requested: canvas, frame: screenFrame) {
@@ -662,9 +662,9 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
     /// `canvas` is the screenshot the model saw, in pixels: its coordinates are the drawing's.
     func show(program: String?, on screenFrame: CGRect, canvas: CGSize? = nil, screenshot: Data? = nil, replay: Bool = false) {
         close()
-        // heyMate's native canvas runs as it does in its app (mate-draw-native.js over the engine and pieces,
-        // handed over as text); mate-host.js paints 2D. Three.js supplies scene math and
-        // the 3D kernel supplies meshes; native Metal paints the 3D stages.
+        // The drawing canvas (mate-draw-native.js over the engine and pieces, handed over as text);
+        // mate-host.js paints 2D. Three.js supplies scene math, mate-three-parts.js builds the
+        // meshes, and native Metal paints the 3D stages.
         let scripts = ["three-r159.min", "mate-three", "mate-three-parts", "mate-metal-bridge", "mate-stage3d", "mate-host"].map(Self.resource)
         guard let native = Self.resource("mate-draw-native"), let engine = Self.resource("mate-draw-engine"),
               let pieces = Self.resource("mate-draw-pieces"), !scripts.contains(nil) else { return }
@@ -1396,7 +1396,7 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// Finds the picture for a drawing's photo(), as heyMate's app does for its query, from free sources with no key:
+/// Finds the picture for a drawing's photo() from free sources with no key:
 /// a news or profile page's own preview picture ("page: url :: name"), else Wikipedia's picture for the thing (skipped for
 /// "web:", something new), else Openverse's openly licensed images.
 nonisolated enum ExplainerPhotoFinder {

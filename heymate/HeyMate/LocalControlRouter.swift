@@ -24,7 +24,7 @@ nonisolated enum LocalControlCommand: Equatable {
     /// Draws the same visual actions a reply can emit; the pen cursor builds
     /// them stroke by stroke on the matching display.
     case draw(actionsJSON: String)
-    /// Runs heyMate drawing pieces (ring, ink, write, frame, etc.)
+    /// Runs drawing pieces (ring, ink, write, frame, etc.)
     /// as Swift-native drawing actions on screen.
     case drawPieces(commandsJSON: String)
     /// Shows a 3D model in a floating SceneKit window.
@@ -36,7 +36,7 @@ nonisolated enum LocalControlCommand: Equatable {
     case drawingState
     /// Runs a typed question as a Talk turn, as if it had been spoken.
     case ask(text: String, newChat: Bool, captureScreen: Bool = true, asHeyMateTalk: Bool = false)
-    /// The welcome tour's drawn "show me" step, run outside the tour (heyMate's developer test of the drawn tour).
+    /// The welcome tour's drawn "show me" step, run outside the tour, for testing the drawn tour.
     case drawnTour(text: String, interview: String)
     case clear
     /// Every tool the connected accounts expose, so a child CLI can offer

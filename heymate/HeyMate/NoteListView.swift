@@ -3,8 +3,7 @@
 //  HeyMate
 //
 //  HeyMate's own notes list: shows all notes, lets you open one, create a new
-//  one, or delete one. HeyMate's own SwiftUI — modeled on heyMate's notes
-//  list but not copied from it.
+//  one, or delete one.
 //
 
 import SwiftUI

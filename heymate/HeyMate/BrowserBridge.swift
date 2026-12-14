@@ -4,8 +4,8 @@
 //
 //  The app side of the Chrome extension. HeyMate listens on a local socket;
 //  Chrome starts the bundled helper (HeyMateAgentRunner) as a native-messaging
-//  host, which relays that socket to the extension. The extension runs
-//  heyMate's browser engine through Chrome's debugger: pages are read as
+//  host, which relays that socket to the extension. The extension works
+//  through Chrome's debugger: pages are read as
 //  accessibility snapshots, clicks and keys are real input, HeyMate's tabs
 //  stay in a "HeyMate" tab group and a tab of the user's it works in goes back
 //  where it was afterwards. The model never sends JavaScript.
@@ -251,7 +251,7 @@ struct BrowserElement: Equatable {
     }
 }
 
-/// How to work in the user's Chrome with use_chrome (heyMate's browser skill, in HeyMate's ops and approval
+/// How to work in the user's Chrome with use_chrome (HeyMate's ops and approval
 /// rules). Added to a turn's instructions only when use_chrome is offered.
 enum BrowserGuide {
     static let text = """

@@ -166,10 +166,9 @@ extension CompanionManager {
         return .ok(["drawn": actions.count])
     }
 
-    /// Runs heyMate drawing pieces (ring, ink, write, frame, etc.)
+    /// Runs drawing pieces (ring, ink, write, frame, etc.)
     /// as Swift-native drawing actions on screen.
     private func drawPieces(_ commands: [[String: Any]]) -> LocalControlResponse {
-        // drawing parameter: screen pen, ink, dash 8/5 and fillAlpha 0.07.
         var actions: [VisualAction] = []
         for cmd in commands {
             guard let type = cmd["type"] as? String else { continue }
@@ -196,7 +195,6 @@ extension CompanionManager {
             case "target", "hover":
                 guard let x = cmd["x"] as? Double, let y = cmd["y"] as? Double else { continue }
                 guard let w = cmd["w"] as? Double, let h = cmd["h"] as? Double else {
-                    // drawing parameter: center-dot screen pointer.
                     actions.append(VisualAction(type: .point, screenId: nil, x: x, y: y,
                                                points: nil, center: nil, radius: nil, rect: nil,
                                                label: label, ttlMs: nil, style: .screenPen))

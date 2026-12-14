@@ -3,8 +3,7 @@
 //  HeyMate
 //
 //  HeyMate's own notes store: persists notes as individual JSON files in a
-//  private application-support folder. HeyMate's own Swift — modeled on
-//  heyMate's MateInkNoteStore but not copied from it.
+//  private application-support folder.
 //
 
 import Combine

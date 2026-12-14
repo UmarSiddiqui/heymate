@@ -28,7 +28,7 @@ const result = await runRecoveredScript('text(await tools.fixture({value:7}))', 
   callTool: async () => ({text:'{"value":7}',ok:true})
 });
 if (!result.ok || result.calls !== 1 || !result.output.includes('7')) throw Error('Packaged H1 runner failed');
-console.log('PASS: packaged recovered H1 runner and QuickJS WASM execute isolated tool program.');
+console.log('PASS: packaged script runner and QuickJS WASM execute isolated tool program.');
 '''
         subprocess.run([str(root / 'bin/node'), '--input-type=module', '-e', probe,
                         (root / 'src/script-tools.mjs').as_uri()], cwd=scratch,

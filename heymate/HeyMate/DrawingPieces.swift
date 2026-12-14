@@ -2,10 +2,10 @@
 //  DrawingPieces.swift
 //  HeyMate
 //
-//  heyMate pieces for drawing on the screen: point, target, hover,
+//  Pieces for drawing on the screen: point, target, hover,
 //  frame, ring, ink, write, num, underline, connect, trace. Each piece builds
 //  one or more VisualAction(s) that the annotation resolver renders onto
-//  overlays. HeyMate's own Swift — same capabilities, HeyMate's code.
+//  overlays.
 //
 //  All coordinates are screen points in the overlay's local space (top-left
 //  origin, y down), matching CompanionCursorView and VisualActionResolver.

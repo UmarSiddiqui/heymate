@@ -2,7 +2,7 @@
 //  NoteMarkdownView.swift
 //  HeyMate
 //
-//  A note the agent keeps with heyMate's note tools, shown as a page: its
+//  A note the agent keeps with its note tools, shown as a page: its
 //  title, the answer line with its one big number, the plan boxes (the one
 //  it is on now marked), options it ruled out crossed through with the
 //  reason, tables and text. HeyMate's own SwiftUI; read-only, and it

@@ -33,7 +33,6 @@ nonisolated struct DrawingStroke: Equatable, Identifiable {
     /// Pen speed in points/second; a stroke never runs shorter than the
     /// minimum (it would feel like a pop) or longer than the maximum (it
     /// would feel like it stalled).
-    // drawing parameter: penDur speed and clamp.
     static let pointsPerSecond: CGFloat = 600
     static let minimumSeconds: TimeInterval = 0.14
     static let maximumSeconds: TimeInterval = 0.7
@@ -112,7 +111,6 @@ nonisolated enum DrawingStrokeSampler {
             guard annotation.points.count >= 2 else { return annotation.points }
             let start = annotation.points[0], end = annotation.points[1]
             let angle = atan2(end.y - start.y, end.x - start.x)
-            // drawing parameter: head/headAngle.
             let headLength: CGFloat = 16, headSpread: CGFloat = .pi / 7
             let barbA = CGPoint(x: end.x - headLength * cos(angle - headSpread),
                                 y: end.y - headLength * sin(angle - headSpread))

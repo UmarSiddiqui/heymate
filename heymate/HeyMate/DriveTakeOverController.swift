@@ -11,10 +11,6 @@
 //  person's own mouse, click, or key ends the drive at once. A step cap and
 //  a deadline bound every drive.
 //
-//  Field names follow the takeover controller designed for heyMate
-//  notes (phase, actuatingUntil, userPointerMoveStart, actionLog,
-//  lastCallResults, driveTakenBackBy, …). The behavior is HeyMate's own.
-//
 
 import AppKit
 import Combine
@@ -152,7 +148,7 @@ final class DriveTakeOverController: ObservableObject {
             await overlay.requestConsent(goal: request.goal, applicationName: applicationName, origin: request.origin)
         }
         self.watchesInput = watchesInput
-        // Cua's driver when it is installed (what heyMate drives with);
+        // Cua's driver when it is installed;
         // HeyMate's own AX driver otherwise.
         self.makeDriver = makeDriver ?? {
             if let executable = CuaDriverClient.installedExecutable { return CuaDriveAppDriver(executable: executable) }

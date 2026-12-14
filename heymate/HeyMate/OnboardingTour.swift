@@ -623,7 +623,7 @@ final class OnboardingTour: ObservableObject {
 
     // MARK: Show me
 
-    /// heyMate's drawn "here's how I'd help you" step: one real drawing turn on their screen, built from the
+    /// The drawn "here's how I'd help you" step: one real drawing turn on their screen, built from the
     /// interview. A second press while it draws stays in the tour.
     private func showMe(_ request: String) {
         guard !isAnswering else {

@@ -321,7 +321,7 @@ final class MateAgentServeSession {
                 try Task.checkCancellation()
                 return try await withCheckedThrowingContinuation { continuation in
                     // Time spent waiting on the user (an approval or a question is pending) does not count
-                    // against the turn, as in heyMate's harness.
+                    // against the turn.
                     let timer = Task { [weak self] in
                         var left = timeout
                         let tick: Duration = .milliseconds(500)

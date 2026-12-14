@@ -2,9 +2,8 @@
 //  DrawingNoise.swift
 //  HeyMate
 //
-//  Deterministic pseudo-random noise for hand-drawn wobble, modelled on
-//  heyMate's drawing-engine seeded noise (same seed → same stroke every
-//  time) but implemented in HeyMate's own Swift. No heyMate code is copied.
+//  Deterministic pseudo-random noise for hand-drawn wobble: the same seed
+//  gives the same stroke every time.
 //
 //  A seed derived from the annotation id makes wobble stable across redraws
 //  so the pen tip and the inked trim always follow the identical path.
@@ -69,7 +68,6 @@ func drawingWobbledPolyline(
 
     for (a, b) in zip(vertices, vertices.dropFirst()) {
         let length = hypot(b.x - a.x, b.y - a.y)
-        // drawing parameter: penBow: short segments use 3%, long segments clamp to 2–7 pt.
         let bow = (length < 24 ? length * 0.03 : min(max(length * 0.03, 2), 7)) * amplitude
         let sign: CGFloat = noise.next() < 0 ? -1 : 1
         let steps = max(2, Int((length / max(maxSegment, 0.1)).rounded(.up)))

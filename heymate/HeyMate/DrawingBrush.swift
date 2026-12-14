@@ -2,10 +2,8 @@
 //  DrawingBrush.swift
 //  HeyMate
 //
-//  Brush varieties and mark styles for 2D drawing on screen, modelled on
-//  heyMate's drawing-engine capabilities (tapered strokes, multiple
-//  brushes, colour, glow, dash, wash) but implemented in HeyMate's own
-//  Swift and design system. Parameters match heyMate; implementation remains Swift-native.
+//  Brush varieties and mark styles for 2D drawing on screen: tapered strokes,
+//  multiple brushes, colour, glow, dash and wash.
 //
 //  A brush describes how a mark is laid down: its width, opacity, whether
 //  the line tapers at the ends, whether it is dashed, and whether it is a
@@ -79,7 +77,6 @@ enum DrawingBrush: Equatable, Sendable {
     }
 
     /// Default brushes for each tool, tuned so drawings read as one family.
-    // drawing parameter: __SCREEN_PEN.size/taper/alpha and BRUSH sizes.
     static let screenPen = DrawingBrush.screenPen(width: 3.5, alpha: 1.0)
     static let pen = DrawingBrush.pen(width: 2.8, alpha: 1.0)
     static let marker = DrawingBrush.marker(width: 8.0, alpha: 0.9)
@@ -92,7 +89,7 @@ enum DrawingBrush: Equatable, Sendable {
 /// Optional dash pattern: [on, off, on, off, ...] in points. Nil = solid.
 typealias DrawingDash = [CGFloat]
 
-/// Screen ink matches heyMate; theme ink and other swatches remain available.
+/// Screen ink; theme ink and other swatches remain available.
 enum DrawingColor: Equatable, Sendable {
     case mateInk
     case ink          // primary marking colour (the buddy's accent)
@@ -143,7 +140,6 @@ enum DrawingColor: Equatable, Sendable {
 
     /// The colour used for soft glows behind marks (lower opacity than the mark itself).
     var glow: Color {
-        // drawing parameter: __GLOW opacity.
         color.opacity(0.65)
     }
 }

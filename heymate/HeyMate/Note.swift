@@ -3,8 +3,7 @@
 //  HeyMate
 //
 //  HeyMate's own notes model: a note is a title plus an ordered list of
-//  blocks (text, ink drawing, todo, table). HeyMate's own Swift — modeled on
-//  heyMate's MateInk notes canvas but not copied from it.
+//  blocks (text, ink drawing, todo, table).
 //
 
 import Foundation
@@ -54,7 +53,7 @@ nonisolated struct Note: Equatable, Codable, Identifiable {
     let id: UUID
     var title: String
     var blocks: [NoteBlock]
-    /// A note the agent keeps (heyMate's note tools) is markdown instead of blocks, and read-only here.
+    /// A note the agent keeps with its note tools is markdown instead of blocks, and read-only here.
     var markdown: String?
     var isPreview: Bool?
     /// 2 once the note is a canvas document. Older files carry no version and only `blocks`.

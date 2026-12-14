@@ -144,7 +144,7 @@ extension CompanionManager {
         }
     }
 
-    /// heyMate's drawn "here's how I'd help you" step: one real turn, drawn on their screen, carrying the tour's note
+    /// The drawn "here's how I'd help you" step: one real turn, drawn on their screen, carrying the tour's note
     /// and what they said in the interview. Returns once it has been drawn and said, or false when it never started.
     func runDrawnTourStep(_ request: String, interview: [OnboardingInterviewLine], name: String?,
                           analyticsContext: AnalyticsInteractionContext? = nil) async -> Bool {
