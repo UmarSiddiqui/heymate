@@ -207,8 +207,8 @@ struct DesktopConnectorsView: View {
             onConnect: state.isConnected || state == .connecting ? nil : { connectWeb(toolkit) },
             open: { detail = .web(toolkit.slug) }
         ) {
-            ComposioToolkitLogoView(toolkit: toolkit, isConnected: state.isConnected)
-                .frame(width: tileIconSize, height: tileIconSize)
+            // The tile already shows the status, so no second dot on the logo.
+            ComposioToolkitLogoView(toolkit: toolkit, size: tileIconSize)
         }
     }
 
@@ -283,7 +283,7 @@ struct DesktopConnectorsView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     IntegrationDetailHeader(name: toolkit.name,
                                             status: IntegrationStatus.of(composioConnections.state(for: toolkit.slug))) {
-                        ComposioToolkitLogoView(toolkit: toolkit, isConnected: composioConnections.state(for: toolkit.slug).isConnected)
+                        ComposioToolkitLogoView(toolkit: toolkit, size: 60)
                     }
                     ComposioToolkitCard(
                         toolkit: toolkit, state: composioConnections.state(for: toolkit.slug),
@@ -472,8 +472,7 @@ struct DesktopConnectorsView: View {
     private var composioKeySection: some View {
         if composioConnections.isConfigured {
             VStack(alignment: .leading, spacing: 10) {
-                sectionHeader(title: "Composio key")
-                ComposioKeyRow(companionManager: companionManager)
+                ComposioKeyRow(companionManager: companionManager, stacksField: true)
                     .dsSurface(.row)
             }
         }
@@ -548,7 +547,9 @@ struct DesktopConnectorsView: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeader(title: "Custom")
 
-            HStack(alignment: .top, spacing: 10) {
+            // Stacked: the detail panel is too narrow for two cards side by
+            // side (the HTTP API badge wrapped one letter group per line).
+            VStack(alignment: .leading, spacing: 10) {
                 if customMCPConnector != nil {
                     CustomIntegrationChoiceCard(
                         symbolName: "cable.connector",
@@ -1365,12 +1366,15 @@ private struct CustomIntegrationChoiceCard: View {
                 Text(title)
                     .font(DS.Fonts.titleCompact)
                     .foregroundColor(DS.Colors.textPrimary)
+                    .lineLimit(1)
 
                 Spacer(minLength: 6)
 
                 if !isEnabled {
                     Text("Schema required")
                         .font(DS.Fonts.micro)
+                        .lineLimit(1)
+                        .fixedSize()
                         .foregroundColor(DS.Colors.warningText)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 4)

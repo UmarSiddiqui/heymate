@@ -12,13 +12,16 @@ import SwiftUI
 struct ComposioKeyRow: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject private var composioConnections: ComposioConnectionsRuntime
+    /// Field above its buttons, for narrow columns like the detail panel.
+    private let stacksField: Bool
 
     @State private var composioStatusMessage: String?
     @State private var composioStatusTone: SettingsStatusTone = .neutral
     @State private var isSavingComposioAPIKey = false
 
-    init(companionManager: CompanionManager) {
+    init(companionManager: CompanionManager, stacksField: Bool = false) {
         self.companionManager = companionManager
+        self.stacksField = stacksField
         self.composioConnections = companionManager.composioConnections
     }
 
@@ -31,6 +34,7 @@ struct ComposioKeyRow: View {
                 placeholder: "Composio API key",
                 isStored: composioConnections.isConfigured,
                 isBusy: isSavingComposioAPIKey,
+                stacksField: stacksField,
                 removalTitle: "Remove the Composio key?",
                 removalMessage: "HeyMate deletes it from this Mac and signs out of Composio here. Apps connected through Composio stop working until you add a key again.",
                 onSave: saveComposioAPIKey,
