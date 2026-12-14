@@ -1,6 +1,6 @@
 # Opt-in usage analytics
 
-Analytics requires both a public PostHog project token in the build and explicit user consent. Existing installs default to off. The onboarding checkbox and Settings → Privacy & Data control the same persisted preference. No identity or analytics network session exists before consent. Opt-out cancels requests, drops the memory-only queue, and removes the random install ID; opting in again creates a new ID. Already received events cannot be recalled. Erase HeyMate data also withdraws consent.
+Analytics requires both a public PostHog project token in the build and explicit user consent. Existing installs default to off. The onboarding checkbox, a one-time prompt under the chat composer after the first answer to the user's own question (`AnalyticsConsentNudge.swift`; either button retires it), and Settings → Privacy & Data control the same persisted preference. No identity or analytics network session exists before consent. Opt-out cancels requests, drops the memory-only queue, and removes the random install ID; opting in again creates a new ID. Already received events cannot be recalled. Erase HeyMate data also withdraws consent.
 
 ## Release configuration
 

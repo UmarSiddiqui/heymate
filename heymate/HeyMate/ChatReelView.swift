@@ -583,7 +583,12 @@ struct ChatReelPhoto: View {
         ZStack(alignment: .bottomTrailing) {
             if let photo {
                 Color.clear.overlay {
-                    Image(nsImage: photo.image).resizable().scaledToFill()
+                    GeometryReader { frame in
+                        let fill = ChatReelPhotoFraming.fill(image: photo.image.size, in: frame.size)
+                        Image(nsImage: photo.image).resizable()
+                            .frame(width: fill.size.width, height: fill.size.height)
+                            .offset(x: fill.origin.x, y: fill.origin.y)
+                    }
                 }
                 .clipped()
                 if showsCredit {
@@ -619,6 +624,28 @@ struct ChatReelPhoto: View {
                 ChatReelIcon(name: fallbackIcon ?? "camera", size: 34, color: DS.Colors.paperInkSecondary)
             }
         }
+    }
+}
+
+/// Where a photo sits in its frame. It fills the frame like scaledToFill, but
+/// a photo taller than its frame keeps its upper part: portraits and statues
+/// have their faces there, and a centre crop shows a chin or a torso.
+nonisolated enum ChatReelPhotoFraming {
+    /// The height, as a share of the photo, that lands in the middle of the
+    /// frame when the photo is cut top and bottom.
+    static let focus: CGFloat = 0.2
+
+    static func fill(image: CGSize, in frame: CGSize) -> CGRect {
+        guard image.width > 0, image.height > 0, frame.width > 0, frame.height > 0 else {
+            return CGRect(origin: .zero, size: frame)
+        }
+        let scale = max(frame.width / image.width, frame.height / image.height)
+        let size = CGSize(width: image.width * scale, height: image.height * scale)
+        let x = (frame.width - size.width) / 2
+        let y = size.height > frame.height
+            ? min(0, max(frame.height - size.height, frame.height / 2 - size.height * focus))
+            : (frame.height - size.height) / 2
+        return CGRect(origin: CGPoint(x: x, y: y), size: size)
     }
 }
 

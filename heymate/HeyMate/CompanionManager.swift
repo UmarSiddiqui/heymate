@@ -622,14 +622,40 @@ final class CompanionManager: ObservableObject {
         StarNudgePreferences.isResolved = true
     }
 
-    /// Counts an answer to a question the user asked (not a routine or a
-    /// mate handoff) and shows the ask once the count is reached.
-    private func recordAnsweredQuestionForStarNudge() {
-        guard !QuietPolicy.shouldSilenceAnnouncements() else { return }
-        guard !StarNudgePreferences.isResolved else { return }
+    /// The one-time second ask to share usage analytics, shown under the
+    /// chat composer after the first answered question. See
+    /// AnalyticsConsentNudge.swift.
+    @Published var isAnalyticsConsentNudgeVisible = false
+
+    func acceptAnalyticsConsentNudge() {
+        isAnalyticsConsentNudgeVisible = false
+        AnalyticsConsentNudgePreferences.isResolved = true
+        HeyMateAnalytics.shared.setOptedIn(true)
+    }
+
+    func dismissAnalyticsConsentNudge() {
+        isAnalyticsConsentNudgeVisible = false
+        AnalyticsConsentNudgePreferences.isResolved = true
+    }
+
+    /// Counts an answer to a question the user asked (not a routine, a mate
+    /// handoff or inbox work) and shows at most one pending ask: analytics
+    /// consent first, then the GitHub star. Answers still count while
+    /// announcements are silenced, so a due ask waits for the next answer.
+    private func recordAnsweredQuestionForNudges() {
         StarNudgePreferences.answeredQuestionCount += 1
-        if StarNudgePreferences.shouldOffer(
-            answeredQuestionCount: StarNudgePreferences.answeredQuestionCount,
+        guard !QuietPolicy.shouldSilenceAnnouncements() else { return }
+        let count = StarNudgePreferences.answeredQuestionCount
+        let analytics = HeyMateAnalytics.shared
+        if AnalyticsConsentNudgePreferences.shouldOffer(
+            answeredQuestionCount: count,
+            isResolved: AnalyticsConsentNudgePreferences.isResolved,
+            isAnalyticsAvailable: analytics.isAvailable,
+            isOptedIn: analytics.isOptedIn
+        ) {
+            isAnalyticsConsentNudgeVisible = true
+        } else if !isAnalyticsConsentNudgeVisible, StarNudgePreferences.shouldOffer(
+            answeredQuestionCount: count,
             isResolved: StarNudgePreferences.isResolved
         ) {
             isStarNudgeVisible = true
@@ -5314,6 +5340,10 @@ final class CompanionManager: ObservableObject {
                     if activeRoutineTurn == nil,
                        !shownText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         HeyMateAnalytics.track(.aiResponseReceived(characterCount: shownText.count))
+                        // The user's own question got an answer: the moment for a one-time ask.
+                        if activeHandoffMateID == nil, inboxWorkID == nil {
+                            recordAnsweredQuestionForNudges()
+                        }
                     }
                     if let activeDocumentExcerpt { rememberActiveDocument(activeDocumentExcerpt, for: turnSession.id) }
                     if independentChat && !ownsCurrentResponse(completion) {
