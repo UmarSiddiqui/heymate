@@ -625,6 +625,9 @@ struct SettingsSecretKeyRow: View {
     let placeholder: String
     let isStored: Bool
     var isBusy = false
+    /// Puts the buttons under the field, for columns too narrow for the
+    /// field's minimum width plus Replace and Remove on one line.
+    var stacksField = false
     let removalTitle: String
     let removalMessage: String
     let onSave: (String) -> Void
@@ -649,20 +652,17 @@ struct SettingsSecretKeyRow: View {
                 }
             }
 
-            HStack(spacing: DS.Spacing.sm) {
-                SecureField(isStored ? "Paste a new key to replace the saved one" : placeholder, text: $draft)
-                    .settingsFieldChrome()
-                    .onSubmit(save)
-                    .accessibilityLabel(title)
-
-                Button(isStored ? "Replace" : "Save", action: save)
-                    .dsCapsuleButtonStyle(.primary)
-                    .disabled(trimmedDraft.isEmpty || isBusy)
-
-                if isStored {
-                    Button("Remove") { isConfirmingRemoval = true }
-                        .dsCapsuleButtonStyle(.destructive)
-                        .disabled(isBusy)
+            Group {
+                if stacksField {
+                    VStack(alignment: .leading, spacing: DS.Spacing.sm) {
+                        keyField
+                        HStack(spacing: DS.Spacing.sm) { keyButtons }
+                    }
+                } else {
+                    HStack(spacing: DS.Spacing.sm) {
+                        keyField
+                        keyButtons
+                    }
                 }
             }
             .settingsRowContentInsets()
@@ -673,6 +673,26 @@ struct SettingsSecretKeyRow: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text(removalMessage)
+        }
+    }
+
+    private var keyField: some View {
+        SecureField(isStored ? "Paste a new key to replace the saved one" : placeholder, text: $draft)
+            .settingsFieldChrome()
+            .onSubmit(save)
+            .accessibilityLabel(title)
+    }
+
+    @ViewBuilder
+    private var keyButtons: some View {
+        Button(isStored ? "Replace" : "Save", action: save)
+            .dsCapsuleButtonStyle(.primary)
+            .disabled(trimmedDraft.isEmpty || isBusy)
+
+        if isStored {
+            Button("Remove") { isConfirmingRemoval = true }
+                .dsCapsuleButtonStyle(.destructive)
+                .disabled(isBusy)
         }
     }
 

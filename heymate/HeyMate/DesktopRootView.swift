@@ -194,6 +194,7 @@ struct DesktopRootView: View {
                     .background(CelestialWorkspaceBackground(accent: companionManager.themeColor))
             }
             .navigationTitle(selectedSection.displayName)
+            .hidingToolbarTitle()
         }
     }
 
@@ -495,5 +496,19 @@ struct DesktopEmptyState: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 36)
+    }
+}
+
+private extension View {
+    /// Every page draws its own title. The toolbar copy of the navigation
+    /// title floated over the scrolled content ("Integrations" ghosted
+    /// across the first rows), so keep it for the window only.
+    @ViewBuilder
+    func hidingToolbarTitle() -> some View {
+        if #available(macOS 15.0, *) {
+            toolbar(removing: .title)
+        } else {
+            self
+        }
     }
 }
