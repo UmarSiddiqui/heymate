@@ -55,7 +55,8 @@ struct MateHomeLayoutTests {
 
     @Test func notchAppsAndPrivacyDeepLinksLandOnSettingsTabs() {
         #expect(DesktopSection.notch.landingSection == .settings)
-        #expect(DesktopSection.notch.settingsTab == "notch")
+        // Notch Apps moved into the Utilities tab (148c2bf7).
+        #expect(DesktopSection.notch.settingsTab == "utilities")
         #expect(DesktopSection.privacy.landingSection == .settings)
         #expect(DesktopSection.privacy.settingsTab == "privacy")
         #expect(DesktopSection.settings.settingsTab == nil)
