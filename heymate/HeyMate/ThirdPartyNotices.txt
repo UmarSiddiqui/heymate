@@ -1,8 +1,7 @@
 # Third-Party Notices
 
 HeyMate includes work from the MIT-licensed projects listed below. Their
-copyright notices and license terms are retained. These notices do not clear
-that review remains unresolved and is not cleared by publication.
+copyright notices and license terms are retained.
 
 ## Historical companion code — Farza
 
@@ -137,4 +136,3 @@ THE SOFTWARE.
 Patrick Hand is distributed under the SIL Open Font License, Version 1.1.
 The complete notice and license ship alongside the font as
 `HeyMate/PatrickHand-OFL.txt`.
-

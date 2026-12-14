@@ -86,8 +86,7 @@ injects drawing source. Local app installs must still use
 `script/build_and_run.sh --verify` as documented in `local-development.md`.
 
 Retina and negative display offsets have coordinate tests. Physical Sidecar
-acceptance is recorded below. heyMate's private renderer and speech
-implementation remain unknown.
+acceptance is recorded below.
 
 ## Physical microphone check — 2026-11-07
 

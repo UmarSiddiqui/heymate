@@ -237,8 +237,7 @@ parts and `extrude` for flat profiles with constant depth.
 For the native explanation renderer, `./scripts/verify_native_metal.sh` runs bridge
 regressions and renders production Metal pipelines on the local GPU with API
 validation, without installing or launching HeyMate. Gallery PNGs are written to
-`../output/metal/`. See `native-metal-renderer.md` for source provenance and
-remaining reference-calibration limits.
+`../output/metal/`. See `native-metal-renderer.md` for the render passes.
 
 ## Cua driver comparisons
 

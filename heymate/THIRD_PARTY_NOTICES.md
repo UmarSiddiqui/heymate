@@ -1,8 +1,7 @@
 # Third-Party Notices
 
 HeyMate includes work from the MIT-licensed projects listed below. Their
-copyright notices and license terms are retained. These notices do not clear
-that review remains unresolved and is not cleared by publication.
+copyright notices and license terms are retained.
 
 ## Historical companion code — Farza
 
