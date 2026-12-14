@@ -2204,6 +2204,9 @@ struct MateHomeView: View {
             } else if companionManager.isSilentModeSuggestionVisible {
                 silentModeSuggestion
             }
+            else if companionManager.isAnalyticsConsentNudgeVisible {
+                analyticsConsentNudge
+            }
             else if companionManager.isStarNudgeVisible {
                 starNudge
             }
@@ -2483,6 +2486,29 @@ struct MateHomeView: View {
                     .foregroundColor(DS.Colors.textSecondary)
                     .pointerCursor()
                 Button("Go silent") { companionManager.acceptSilentModeSuggestion() }
+                    .buttonStyle(.plain)
+                    .font(DS.Fonts.caption.weight(.semibold))
+                    .foregroundColor(companionManager.themeColor)
+                    .pointerCursor()
+            }
+        }
+    }
+
+    /// Shown once, after HeyMate answers the user's first question. Analytics
+    /// stays off unless the user taps Share.
+    private var analyticsConsentNudge: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Help improve HeyMate? Share usage counts, linked by a random install ID. Never your messages, screenshots, or files. You can turn it off any time in Privacy & Data.")
+                .font(DS.Fonts.micro)
+                .foregroundColor(DS.Colors.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 12) {
+                Button("No thanks") { companionManager.dismissAnalyticsConsentNudge() }
+                    .buttonStyle(.plain)
+                    .font(DS.Fonts.micro)
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .pointerCursor()
+                Button("Share usage counts") { companionManager.acceptAnalyticsConsentNudge() }
                     .buttonStyle(.plain)
                     .font(DS.Fonts.caption.weight(.semibold))
                     .foregroundColor(companionManager.themeColor)
