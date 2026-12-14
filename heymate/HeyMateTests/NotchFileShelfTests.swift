@@ -112,13 +112,24 @@ struct FileDropMouthTests {
         #expect(value == 7)
     }
 
-    @Test func panelOpensBesideThePointerAndStaysOnScreen() {
-        let screen = CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let right = FileDropMouthController.frame(near: CGPoint(x: 400, y: 450), visible: screen)
-        #expect(right.minX > 400)
-        let left = FileDropMouthController.frame(near: CGPoint(x: 1420, y: 20), visible: screen)
-        #expect(left.maxX < 1420)
-        #expect(screen.contains(left))
+    @Test func panelHangsFromTheNotchFlushWithTheTopEdge() {
+        let screen = CGRect(x: 0, y: 0, width: 1512, height: 982)
+        let frame = FileDropMouthController.frame(notchMidX: 756, screen: screen, height: 300)
+        #expect(frame.midX == 756)
+        #expect(frame.maxY == screen.maxY)
+        #expect(frame.height == 300)
+        // A second display to the left: still on that display's top edge.
+        let side = CGRect(x: -1920, y: 200, width: 1920, height: 1080)
+        let other = FileDropMouthController.frame(notchMidX: side.midX, screen: side, height: 300)
+        #expect(other.maxY == side.maxY)
+        #expect(side.contains(other))
+    }
+
+    @Test func panelHeightMakesRoomForTheNotch() {
+        let plain = FileDropMouthController.panelHeight(files: 2, hasNotice: false)
+        #expect(FileDropMouthController.panelHeight(files: 2, hasNotice: false, topInset: 38) == plain + 38)
+        #expect(FileDropMouthController.panelHeight(files: 0, hasNotice: false, topInset: 38)
+                == FileDropMouthController.panelSize.height + 38)
     }
 
     @Test func shelfKeepsEachFileOnceUpToTheLimit() {

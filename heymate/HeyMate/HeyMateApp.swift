@@ -99,6 +99,9 @@ final class CompanionAppDelegate: NSObject, NSApplicationDelegate {
 
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 0])
 
+        UsageAnalytics.onConsentChange = { defaults in
+            HeyMateMCPServer.syncAnalyticsConfiguration(defaults: defaults)
+        }
         HeyMateAnalytics.configure()
         HeyMateAnalytics.trackAppOpened()
 

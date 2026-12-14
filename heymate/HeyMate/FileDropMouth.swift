@@ -2,8 +2,8 @@
 //  FileDropMouth.swift
 //  HeyMate
 //
-//  Shake the pointer while dragging a file and HeyMate pops up beside it
-//  with its mouth open. Drop the file in, and it offers two things to do
+//  Shake the pointer while dragging a file and the notch drops open into
+//  HeyMate's open mouth, hanging from the top of the screen. Drop the file in, and it offers two things to do
 //  with it: Chat (attach it to HeyMate's chat) or Share (the Mac share menu).
 //  Dropping a file on the notch does the same. It is also the shelf: drop
 //  more files in and they stack up, drag any of them back out to another
@@ -85,6 +85,9 @@ final class FileDropMouthModel: ObservableObject {
     @Published var files: [URL] = []
     @Published var notice: String?
     @Published var height: CGFloat = FileDropMouthController.panelSize.height
+    /// The camera housing's height: the panel hangs from the notch, so its
+    /// content starts below it.
+    @Published var topInset: CGFloat = 0
     /// The shelf layout stays once the first file is in, so more drops
     /// do not bounce the panel back to the big open mouth.
     @Published var shelfOpen = false
@@ -99,12 +102,13 @@ final class FileDropMouthController {
     nonisolated static let visibleRows = 4
     nonisolated static let rowHeight: CGFloat = 42
 
-    /// Tall enough for the shelf's rows, up to `visibleRows`.
-    nonisolated static func panelHeight(files: Int, hasNotice: Bool) -> CGFloat {
-        guard files > 0 else { return panelSize.height }
+    /// Tall enough for the shelf's rows, up to `visibleRows`, plus the
+    /// notch it hangs from.
+    nonisolated static func panelHeight(files: Int, hasNotice: Bool, topInset: CGFloat = 0) -> CGFloat {
+        guard files > 0 else { return panelSize.height + topInset }
         let rows = CGFloat(min(files, visibleRows))
         let list = rows * rowHeight + (rows - 1) * 4
-        return 210 + list + (hasNotice ? 20 : 0)
+        return 210 + list + (hasNotice ? 20 : 0) + topInset
     }
 
     private weak var companionManager: CompanionManager?
@@ -138,8 +142,9 @@ final class FileDropMouthController {
         guard UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true,
               companionManager?.hasCompletedOnboarding == true else { return }
         if isShowing, !model.files.isEmpty {
-            // The shelf comes to the pointer, keeping what is on it.
-            panel?.setFrame(Self.frame(near: point, height: model.height), display: true)
+            // The shelf moves to the notch on the pointer's display, keeping
+            // what is on it.
+            place(near: point, height: { Self.panelHeight(files: model.files.count, hasNotice: model.notice != nil, topInset: $0) })
             return
         }
         guard !isShowing else { return }
@@ -152,11 +157,10 @@ final class FileDropMouthController {
         model.files = []
         model.notice = nil
         model.isTargeted = false
-        model.height = Self.panelSize.height
         model.shelfOpen = false
-        let panel = self.panel ?? makePanel()
-        self.panel = panel
-        panel.setFrame(Self.frame(near: point), display: true)
+        if panel == nil { panel = makePanel() }
+        guard let panel else { return }
+        place(near: point, height: { Self.panelHeight(files: 0, hasNotice: false, topInset: $0) })
         panel.alphaValue = 1
         panel.orderFrontRegardless()
         HeyMateCue.shared.fire(.panelOpen)
@@ -244,7 +248,7 @@ final class FileDropMouthController {
 
     /// Grows or shrinks with the shelf, keeping its top edge where it is.
     private func resize() {
-        let height = Self.panelHeight(files: model.files.count, hasNotice: model.notice != nil)
+        let height = Self.panelHeight(files: model.files.count, hasNotice: model.notice != nil, topInset: model.topInset)
         model.height = height
         guard let panel else { return }
         var frame = panel.frame
@@ -298,23 +302,40 @@ final class FileDropMouthController {
         model.phase = .waiting
         model.files = []
         model.notice = nil
-        model.height = Self.panelSize.height
+        model.height = Self.panelSize.height + model.topInset
         model.shelfOpen = false
     }
 
-    /// Beside the pointer, on the side with room, inside the visible screen.
-    nonisolated static func frame(near point: CGPoint, visible: CGRect? = nil,
-                                  height: CGFloat = panelSize.height) -> CGRect {
-        let screen = visible
-            ?? NSScreen.screens.first { $0.frame.contains(point) }?.visibleFrame
-            ?? NSScreen.main?.visibleFrame
-            ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        let size = CGSize(width: panelSize.width, height: height)
-        var x = point.x + 28
-        if x + size.width > screen.maxX - 8 { x = point.x - 28 - size.width }
-        x = max(screen.minX + 8, min(x, screen.maxX - 8 - size.width))
-        let y = max(screen.minY + 8, min(point.y - size.height / 2, screen.maxY - 8 - size.height))
-        return CGRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height)
+    /// Hangs the panel from the notch of the display the pointer is on.
+    private func place(near point: CGPoint, height: (CGFloat) -> CGFloat) {
+        let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main ?? NSScreen.screens.first
+        guard let screen, let panel else { return }
+        let notch = Self.notch(on: screen)
+        model.topInset = notch.inset
+        model.height = height(notch.inset)
+        panel.setFrame(Self.frame(notchMidX: notch.midX, screen: screen.frame, height: model.height), display: true)
+    }
+
+    /// The camera housing's centre and height. Displays without one get a
+    /// notch as tall as the menu bar, centred, like the fake-notch placement.
+    private static func notch(on screen: NSScreen) -> (midX: CGFloat, inset: CGFloat) {
+        let inset = screen.safeAreaInsets.top
+        if NotchLayoutMath.screenHasNotch(topSafeAreaInset: inset),
+           let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            return ((left.maxX + right.minX) / 2, inset)
+        }
+        let menuBar = NotchLayoutMath.menuBarHeight(screenFrame: screen.frame, visibleFrame: screen.visibleFrame,
+                                                    systemThickness: NSStatusBar.system.thickness)
+        return (screen.frame.midX, menuBar)
+    }
+
+    /// Centred under the notch, its top flush with the screen's top edge, so
+    /// the notch looks like it opened down into the mouth.
+    nonisolated static func frame(notchMidX: CGFloat, screen: CGRect, height: CGFloat) -> CGRect {
+        let width = panelSize.width
+        let x = max(screen.minX, min(notchMidX - width / 2, screen.maxX - width))
+        let h = min(height, screen.height)
+        return CGRect(x: x.rounded(), y: (screen.maxY - h).rounded(), width: width, height: h)
     }
 }
 
@@ -424,21 +445,26 @@ struct FileDropMouthView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(14)
-        .frame(width: FileDropMouthController.panelSize.width - 12, height: model.height - 12)
+        .padding(.horizontal, 14)
+        .padding(.bottom, 14)
+        .padding(.top, 8 + model.topInset)
+        .frame(width: FileDropMouthController.panelSize.width - 12, height: model.height - 10)
         .background(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(Color(red: 0.08, green: 0.08, blue: 0.08))
+            // Black and square-topped like the notch it drops out of.
+            UnevenRoundedRectangle(bottomLeadingRadius: 24, bottomTrailingRadius: 24, style: .continuous)
+                .fill(Color.black)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            // The outline's top edge sits past the screen edge, out of view.
+            UnevenRoundedRectangle(bottomLeadingRadius: 24, bottomTrailingRadius: 24, style: .continuous)
                 .strokeBorder(model.isTargeted ? DS.Colors.accent : Color.white.opacity(0.07),
                               lineWidth: model.isTargeted ? 1.5 : 1)
+                .padding(.top, -3)
         )
         .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
-        .scaleEffect(appeared || still ? 1 : 0.86, anchor: .leading)
+        .scaleEffect(x: appeared || still ? 1 : 0.7, y: appeared || still ? 1 : 0.3, anchor: .top)
         .opacity(appeared || still ? 1 : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .dropDestination(for: URL.self) { urls, _ in onDrop(urls) } isTargeted: { model.isTargeted = $0 }
         .animation(still ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: model.phase)
         .animation(still ? nil : .easeOut(duration: 0.16), value: model.isTargeted)

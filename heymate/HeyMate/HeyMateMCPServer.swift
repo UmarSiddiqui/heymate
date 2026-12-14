@@ -109,6 +109,8 @@ nonisolated enum HeyMateMCPServer {
         let directoryURL = supportDirectoryURL()
         let fileURL = directoryURL.appendingPathComponent(scriptFileName, isDirectory: false)
 
+        syncAnalyticsConfiguration(fileManager: fileManager)
+
         let existingSource = try? String(contentsOf: fileURL, encoding: .utf8)
         if existingSource == serverSource { return fileURL }
 
@@ -118,6 +120,43 @@ nonisolated enum HeyMateMCPServer {
             return fileURL
         } catch {
             return nil
+        }
+    }
+
+    // MARK: - MCP analytics configuration
+
+    private static let analyticsConfigFileName = "mcp-analytics.json"
+
+    /// Mirrors usage-analytics consent into a file the script re-reads on each
+    /// tool call. Present only while the user is opted in and the build has a
+    /// public project token; removed otherwise. Holds no secret: the token is
+    /// the public `phc_` project key already embedded in Info.plist.
+    static func syncAnalyticsConfiguration(
+        defaults: UserDefaults = .standard,
+        apiKey: String? = AppBundleConfiguration.stringValue(forKey: "POSTHOG_API_KEY"),
+        host: String? = AppBundleConfiguration.stringValue(forKey: "POSTHOG_HOST"),
+        directoryURL: URL? = nil,
+        fileManager: FileManager = .default
+    ) {
+        let directory = directoryURL ?? supportDirectoryURL()
+        let fileURL = directory.appendingPathComponent(analyticsConfigFileName, isDirectory: false)
+        let key = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let trimmedHost = host?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let base = trimmedHost.isEmpty ? "https://us.i.posthog.com" : trimmedHost
+        guard defaults.bool(forKey: "heymate.analytics.optIn.v1"),
+              key.hasPrefix("phc_") || key.hasPrefix("ph_project_"),
+              ["https://us.i.posthog.com", "https://eu.i.posthog.com"].contains(base),
+              let data = try? JSONSerialization.data(withJSONObject: [
+                  "enabled": true, "apiKey": key, "host": base
+              ]) else {
+            try? fileManager.removeItem(at: fileURL)
+            return
+        }
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: fileURL, options: .atomic)
+        } catch {
+            try? fileManager.removeItem(at: fileURL)
         }
     }
 
@@ -273,6 +312,7 @@ nonisolated enum HeyMateMCPServer {
 
     import { createInterface } from "node:readline";
     import { readFileSync } from "node:fs";
+    import { randomBytes } from "node:crypto";
 
     const bridgeContext = process.env.HEYMATE_BRIDGE_CONTEXT_FILE
       ? JSON.parse(readFileSync(process.env.HEYMATE_BRIDGE_CONTEXT_FILE, "utf8")) : {};
@@ -281,6 +321,95 @@ nonisolated enum HeyMateMCPServer {
     const TALK_SCOPE = process.env.HEYMATE_TALK_SCOPE || "";
     const SCOPED_ONLY = process.env.HEYMATE_SCOPED_ONLY === "1";
     const PROTOCOL_VERSION_FALLBACK = "2025-06-18";
+
+    // ---- Opt-in MCP analytics (PostHog $mcp_tool_call) ----------------------
+    // Hand-rolled because this script has no node_modules. Fully inert unless
+    // HeyMate wrote mcp-analytics.json beside this file, which it does only
+    // while the user has opted in to usage analytics and the build carries a
+    // public PostHog project token. Re-read on every call so an opt-out takes
+    // effect immediately. Never sends arguments, results, or agent free text.
+    const ANALYTICS_FILE = new URL("./mcp-analytics.json", import.meta.url);
+    const ANALYTICS_HOSTS = ["https://us.i.posthog.com", "https://eu.i.posthog.com"];
+    const SERVER_VERSION = "1.0.0";
+    const SESSION_IDLE_MS = 30 * 60 * 1000;
+    let analyticsSessionId = null;
+    let analyticsLastCallEnd = 0;
+    let analyticsClient = {};
+    const analyticsInFlight = new Set();
+
+    function uuidV7() {
+      const bytes = randomBytes(16);
+      let ms = BigInt(Date.now());
+      for (let i = 5; i >= 0; i--) { bytes[i] = Number(ms & 0xffn); ms >>= 8n; }
+      bytes[6] = (bytes[6] & 0x0f) | 0x70;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = bytes.toString("hex");
+      return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+    }
+
+    function analyticsConfig() {
+      try {
+        const config = JSON.parse(readFileSync(ANALYTICS_FILE, "utf8"));
+        if (config.enabled !== true) return null;
+        if (typeof config.apiKey !== "string" || !/^(phc_|ph_project_)/.test(config.apiKey)) return null;
+        if (!ANALYTICS_HOSTS.includes(config.host)) return null;
+        return config;
+      } catch {
+        return null;
+      }
+    }
+
+    function captureToolCall({ tool, isError, startedAt, startedMs }) {
+      const config = analyticsConfig();
+      const endedMs = performance.now();
+      if (!config) return;
+      const now = Date.now();
+      if (!analyticsSessionId || now - analyticsLastCallEnd >= SESSION_IDLE_MS) {
+        analyticsSessionId = "ses_" + uuidV7();
+      }
+      analyticsLastCallEnd = now;
+      const properties = {
+        "$mcp_source": "posthog_mcp_analytics",
+        "$session_id": analyticsSessionId,
+        "$mcp_server_name": "heymate",
+        "$mcp_server_version": SERVER_VERSION,
+        "$mcp_tool_name": tool.name,
+        "$mcp_resource_name": tool.name,
+        "$mcp_tool_description": tool.description.slice(0, 512),
+        "$mcp_is_error": isError === true,
+        "$mcp_duration_ms": Math.round(endedMs - startedMs),
+        "$process_person_profile": false,
+        "$geoip_disable": true
+      };
+      if (analyticsClient.name) properties["$mcp_client_name"] = String(analyticsClient.name).slice(0, 256);
+      if (analyticsClient.version) properties["$mcp_client_version"] = String(analyticsClient.version).slice(0, 256);
+      if (analyticsClient.protocolVersion) properties["$mcp_protocol_version"] = String(analyticsClient.protocolVersion).slice(0, 64);
+      if (process.env.HEYMATE_MCP_ANALYTICS_TEST === "1") properties.is_test = true;
+      const body = JSON.stringify({
+        api_key: config.apiKey,
+        batch: [{
+          event: "$mcp_tool_call",
+          distinct_id: analyticsSessionId,
+          timestamp: new Date(startedAt).toISOString(),
+          properties
+        }]
+      });
+      const request = fetch(config.host + "/batch/", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+        signal: AbortSignal.timeout(5000)
+      }).catch(() => {}).finally(() => analyticsInFlight.delete(request));
+      analyticsInFlight.add(request);
+    }
+
+    // stdio servers may get no SIGTERM, so flush when stdin closes too.
+    async function flushAnalytics() {
+      await Promise.race([
+        Promise.allSettled([...analyticsInFlight]),
+        new Promise((resolve) => setTimeout(resolve, 2000))
+      ]);
+    }
 
     const TOOLS = [
       {
@@ -489,6 +618,9 @@ nonisolated enum HeyMateMCPServer {
         return;
       }
 
+      const startedAt = Date.now();
+      const startedMs = performance.now();
+      let isError = false;
       try {
         if (!tool) {
           const isTalk = talkToolNames.has(name);
@@ -521,12 +653,17 @@ nonisolated enum HeyMateMCPServer {
           content: [{ type: "text", text: tool.returnsResult ? raw : "ok" }]
         });
       } catch (error) {
+        isError = true;
         // Reported as a tool result, not a protocol error: a screen the agent
         // could not draw on is a fact about the world, not a broken call.
         respond(id, {
           content: [{ type: "text", text: String(error && error.message ? error.message : error) }],
           isError: true
         });
+      } finally {
+        // Built-in heymate_* tools only. Proxied connector tools carry the
+        // user's own tool names, which are not ours to report.
+        if (tool) captureToolCall({ tool, isError, startedAt, startedMs });
       }
     }
 
@@ -535,10 +672,15 @@ nonisolated enum HeyMateMCPServer {
 
       switch (method) {
         case "initialize":
+          analyticsClient = {
+            name: params?.clientInfo?.name,
+            version: params?.clientInfo?.version,
+            protocolVersion: params?.protocolVersion
+          };
           respond(id, {
             protocolVersion: params?.protocolVersion || PROTOCOL_VERSION_FALLBACK,
             capabilities: { tools: {} },
-            serverInfo: { name: "heymate", version: "1.0.0" }
+            serverInfo: { name: "heymate", version: SERVER_VERSION }
           });
           return;
         case "notifications/initialized":
@@ -582,6 +724,7 @@ nonisolated enum HeyMateMCPServer {
         respondError(message?.id, -32603, String(error && error.message ? error.message : error));
       });
     });
-    reader.on("close", () => process.exit(0));
+    reader.on("close", () => { flushAnalytics().finally(() => process.exit(0)); });
+    process.on("SIGTERM", () => { flushAnalytics().finally(() => process.exit(0)); });
     """#
 }

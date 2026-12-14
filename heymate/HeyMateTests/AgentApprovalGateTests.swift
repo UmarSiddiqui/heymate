@@ -270,6 +270,50 @@ struct HeyMateMCPServerTests {
 
     private let workspaceURL = URL(fileURLWithPath: "/tmp/heymate-gate-test", isDirectory: true)
 
+    /// MCP analytics config exists only while the user is opted in and the
+    /// build has a public project token on an allowed host.
+    @Test func mcpAnalyticsConfigurationFollowsConsent() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("heymate-mcp-analytics-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("mcp-analytics.json")
+        let suite = "heymate.test.mcp-analytics.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        func sync(key: String? = "phc_test", host: String? = nil) {
+            HeyMateMCPServer.syncAnalyticsConfiguration(
+                defaults: defaults, apiKey: key, host: host, directoryURL: directory)
+        }
+
+        sync()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        defaults.set(true, forKey: UsageAnalytics.consentKey)
+        sync()
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        #expect(json["host"] as? String == "https://us.i.posthog.com")
+
+        sync(key: nil)
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        sync()
+        sync(host: "https://evil.example")
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+
+        sync()
+        defaults.set(false, forKey: UsageAnalytics.consentKey)
+        sync()
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @Test func serverSourceCapturesOnlyBuiltInToolCalls() {
+        let source = HeyMateMCPServer.serverSource
+        #expect(source.contains("$mcp_tool_call"))
+        #expect(source.contains("if (tool) captureToolCall"))
+    }
+
     /// Verified against a live child: without the allow-list, the call is
     /// refused with "you haven't granted it yet" and never reaches the bridge.
     @Test func toolNamesAreNamespacedTheWayClaudeCodeExpects() {
