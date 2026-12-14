@@ -71,3 +71,7 @@ If using the free single-project plan, flag synthetic events `is_test: true` and
 Run `bash script/test_usage_analytics.sh` from `heymate/` to exercise the production analytics code with disposable defaults and injected transport, without launching the app or sending production events. Tests cover unchanged consent and identity behavior, unchanged base/derived event counts, every bounded context value, unknown fallbacks, overlapping response tasks, child-task context and content exclusion. `./scripts/typecheck.sh --tests` checks full app/test integration in scratch DerivedData without installing or launching its output.
 
 Sources: https://posthog.com/docs/api/capture and https://posthog.com/docs/product-analytics/retention
+
+## MCP tool calls
+
+While the user is opted in and the build carries a public project token, HeyMate writes `mcp-analytics.json` beside its MCP server script (`HeyMateMCPServer.syncAnalyticsConfiguration`, re-run on every consent change) and removes it otherwise. The script re-reads the file on each call and sends one PostHog `$mcp_tool_call` per call to a built-in `heymate_*` tool: tool name and description, error flag, duration, MCP client name/version and protocol version, a 30-minute session ID used as the distinct ID, `$process_person_profile: false` and `$geoip_disable: true`. It never sends arguments, results or agent text, and proxied connector tools are not reported.
