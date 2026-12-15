@@ -116,7 +116,7 @@ extension CompanionManager {
         case .driveStatus(let identifier):
             return .ok(driveController.status(for: identifier))
         case .driveCancel(let identifier):
-            driveController.cancel(driveIdentifier: identifier)
+            driveController.cancel(controlID: identifier)
             return .ok(driveController.status(for: identifier))
         @unknown default:
             return .error(400, "Unknown command")

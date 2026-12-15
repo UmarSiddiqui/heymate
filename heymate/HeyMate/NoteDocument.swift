@@ -417,25 +417,25 @@ nonisolated enum NoteCanvas {
     static func cards(_ page: Page) -> [Block] { page.blocks.filter { $0.kind.isCard } }
 
     /// Drops everything but sticky notes and paper; ties to a removed card go too.
-    static func keepNotesOnly(_ page: Page) -> Page {
+    static func notesOnly(_ page: Page) -> Page {
         var page = page
         let keep: Set<BlockKind> = [.sticky, .paper]
         page.blocks.removeAll { $0.kind.isCard && $0.kind != .tie && !keep.contains($0.kind) }
         return dropDanglingTies(page)
     }
 
-    static func closeCard(_ page: Page, id: UUID) -> Page {
+    static func removingCard(_ page: Page, id: UUID) -> Page {
         var page = page
         page.blocks.removeAll { $0.id == id }
         return dropDanglingTies(page)
     }
 
-    static func moveCard(_ page: Page, id: UUID, to point: (x: Double, y: Double)) -> Page {
+    static func movingCard(_ page: Page, id: UUID, to point: (x: Double, y: Double)) -> Page {
         update(page, id: id) { $0.attributes["x"] = fmt(point.x); $0.attributes["y"] = fmt(point.y) }
     }
 
     /// Zoom is a 0.5...3 multiplier on the card's drawn size.
-    static func zoomCard(_ page: Page, id: UUID, to zoom: Double) -> Page {
+    static func zoomingCard(_ page: Page, id: UUID, to zoom: Double) -> Page {
         update(page, id: id) { $0.attributes["zoom"] = fmt(min(3, max(0.5, zoom))) }
     }
     static func zoom(of block: Block) -> Double { block.attributes["zoom"].flatMap(Double.init) ?? 1 }

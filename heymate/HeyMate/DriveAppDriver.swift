@@ -19,7 +19,7 @@ import Foundation
 @MainActor
 protocol DriveAppDriving: AnyObject {
     var lastPoint: CGPoint? { get }
-    var userTookOver: Bool { get set }
+    var userReclaimed: Bool { get set }
     var onWillAct: ((CGPoint) -> Void)? { get set }
     func snapshot(processIdentifier: pid_t) async -> DriveSnapshot?
     func perform(_ decision: DriveDecision, in snapshot: DriveSnapshot, request: DriveRequest, screenshot: ScreenSnapshot?) async throws -> String
@@ -30,7 +30,7 @@ final class DriveAppDriver: DriveAppDriving {
     /// Where HeyMate last acted, in AppKit global coordinates.
     private(set) var lastPoint: CGPoint?
     /// Set the moment the person takes the wheel. Nothing acts after that.
-    var userTookOver = false
+    var userReclaimed = false
     /// Called with the target just before acting, so the overlay can show it.
     var onWillAct: ((CGPoint) -> Void)?
 
@@ -113,7 +113,7 @@ final class DriveAppDriver: DriveAppDriving {
     // MARK: Acting
 
     func perform(_ decision: DriveDecision, in snapshot: DriveSnapshot, request: DriveRequest, screenshot: ScreenSnapshot?) async throws -> String {
-        guard !userTookOver else { throw CancellationError() }
+        guard !userReclaimed else { throw CancellationError() }
         try Task.checkCancellation()
         switch decision {
         case .press(let token):
@@ -199,7 +199,7 @@ final class DriveAppDriver: DriveAppDriving {
     /// The drive's own yes covers each step it takes; the executor still
     /// refuses credential-shaped text on its own.
     private func run(_ action: ComputerUseAction) async throws -> ComputerUseOutcome {
-        guard !userTookOver else { throw CancellationError() }
+        guard !userReclaimed else { throw CancellationError() }
         let request = ComputerUseRequest(action: action, statedReason: "drive step")
         return try await executor.execute(request, approval: .grantedByUser(forRequestID: request.id))
     }

@@ -84,14 +84,14 @@ struct ReplyFollowUpsTests {
         let reply = ReplyFollowUps.split("""
             Click Export to save the file.
 
-            <NEXT_ACTIONS>
+            <FOLLOW_UPS>
             - Show me the export settings
             - /help
             - Show me the export settings
             - Compare PDF and SVG
             - Walk me through exporting
             - Explain transparency
-            </NEXT_ACTIONS>
+            </FOLLOW_UPS>
             """)
         #expect(reply.text == "Click Export to save the file.")
         #expect(reply.suggestions == ["Show me the export settings", "Compare PDF and SVG", "Walk me through exporting"])
@@ -100,25 +100,25 @@ struct ReplyFollowUpsTests {
     @Test func partialMetadataNeverAppearsInLiveReply() {
         #expect(ReplyFollowUps.withoutStreamingBlock("An answer.\n<NEXT_AC") == "An answer.")
         #expect(ReplyFollowUps.withoutStreamingBlock("An answer.\n<-- keep this") == "An answer.\n<-- keep this")
-        #expect(ReplyFollowUps.split("An answer.\n<NEXT_ACTIONS>\nA suggestion").text == "An answer.")
+        #expect(ReplyFollowUps.split("An answer.\n<FOLLOW_UPS>\nA suggestion").text == "An answer.")
     }
 
     @Test func drawingFollowUpsPreserveKindAndRequestWithoutLeakingMetadata() {
         let reply = ReplyFollowUps.split("""
             A visual explanation.
-            <NEXT_ACTIONS>
+            <FOLLOW_UPS>
             ask | Show another example | Show a second example using the same diagram.
             task | Draft a checklist | Draft a checklist in chat based on the steps above.
             task | Duplicate | Draft a checklist in chat based on the steps above.
             open | Invalid | Open settings
             ask | Command | /help
-            </NEXT_ACTIONS>
+            </FOLLOW_UPS>
             """)
         #expect(reply.text == "A visual explanation.")
         #expect(reply.actions.map(\.kind) == [.ask, .task])
         #expect(reply.actions.map(\.label) == ["Show another example", "Draft a checklist"])
         #expect(reply.suggestions == ["Show a second example using the same diagram.", "Draft a checklist in chat based on the steps above."])
-        #expect(ReplyFollowUps.withoutStreamingBlock("A visual explanation.\n<NEXT_ACTIONS>\ntask | Draft") == "A visual explanation.")
+        #expect(ReplyFollowUps.withoutStreamingBlock("A visual explanation.\n<FOLLOW_UPS>\ntask | Draft") == "A visual explanation.")
     }
 
     @Test func standaloneModelReplyKeepsModelAndScopedFollowUpsSeparate() throws {
@@ -127,10 +127,10 @@ struct ReplyFollowUpsTests {
             ```json
             {"model3d":{"title":"Fixture","parts":[{"name":"Knob","shape":"sphere","size":[0.5]}]}}
             ```
-            <NEXT_ACTIONS>
+            <FOLLOW_UPS>
             ask | Explain the knob | Explain what the knob does.
             task | Draft instructions | Draft inspection instructions in chat.
-            </NEXT_ACTIONS>
+            </FOLLOW_UPS>
             """)
         let extracted = Model3DParser.extract(from: reply.text)
         let model = try #require(extracted.model)

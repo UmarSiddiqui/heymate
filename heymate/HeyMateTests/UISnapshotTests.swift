@@ -115,7 +115,7 @@ struct UISnapshotTests {
             ("hello", { tour.stageForSnapshot(step: .hello, done: true) }),
             ("permissions", { tour.stageForSnapshot(step: .permissions) }),
             ("ai", { tour.stageForSnapshot(step: .ai) }),
-            ("showMe", { tour.stageForSnapshot(step: .showMe, speech: "Now let me show you what I can do. Hold the keys and say: show me how you'd help me.") }),
+            ("showMe", { tour.stageForSnapshot(step: .showMe, speech: "Now let me show you what I can do. Hold the keys and ask: what can you do for me?") }),
             ("kickoff", { tour.stageForSnapshot(step: .kickoff, mateNames: made.map(\.0), jobs: firstJobs) }),
             ("kickoff-decided", { tour.stageForSnapshot(step: .kickoff, done: true, mateNames: made.map(\.0), status: "Working. Results land in each mate's chat.", jobs: firstJobs, decisions: ["Launch Desk": true, "Bug Net": false, "Reply Scout": true]) }),
             ("firstTask", { tour.stageForSnapshot(step: .kickoff) }),

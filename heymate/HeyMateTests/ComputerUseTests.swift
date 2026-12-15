@@ -290,8 +290,8 @@ struct ComputerUseConsentTests {
 
         let result = await task.value
         #expect(result == HeyMateMCPServer.computerUseInputRefusal)
-        #expect(result.contains("<COMPUTER_USE_REQUEST>"))
-        #expect(result.contains("</COMPUTER_USE_REQUEST>"))
+        #expect(result.contains("<SCREEN_CONTROL_REQUEST>"))
+        #expect(result.contains("</SCREEN_CONTROL_REQUEST>"))
         #expect(harness.executor.executionCount == 0)
         #expect(harness.coordinator.pendingRequest == nil)
     }

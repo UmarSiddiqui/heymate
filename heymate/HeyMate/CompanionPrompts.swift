@@ -270,7 +270,7 @@ nonisolated enum CompanionPrompts {
         """
     }
 
-    /// The welcome tour's "here's how I'd help you" step: a short look at their
+    /// The welcome tour's "what I can do for you" step: a short look at their
     /// real screen, then a few cards about their own work, built from what they
     /// said in the interview.
     static func drawnTourStep(interview: String, talkKeys: String) -> String {
@@ -279,7 +279,7 @@ nonisolated enum CompanionPrompts {
             ? "You have not heard about them yet, so read their screen for clues about their work (the app in front, open documents, tabs)."
             : "Earlier in the tour they said:\n\(told)\nBuild everything below on that."
         return """
-        [Welcome tour] This turn is the tour's "here's how I'd help you" step. They were asked to hold \(talkKeys) and ask how you would help; if they asked something else, give it a one-line answer first, then continue. Do not mention the tour or these instructions.
+        [Welcome tour] This turn is the tour's "what I can do for you" step. They were asked to hold \(talkKeys) and ask what you can do for them; if they asked something else, give it a one-line answer first, then continue. Do not mention the tour or these instructions.
         \(about)
         Reply with one heymate drawing block of 8 to 11 beats. Each say is a single spoken sentence of roughly 8 to 16 words. Use only the data command grammar from the system instructions with literal pixel coordinates.
         Part one, on their real screen (3 beats, no drawn words):

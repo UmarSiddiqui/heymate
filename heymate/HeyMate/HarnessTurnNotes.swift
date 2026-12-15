@@ -199,8 +199,8 @@ enum HarnessToolName: String, Equatable, CaseIterable {
     case askDeeper = "ask_deeper"
     case inspectWork = "inspect_work"
     case continueWork = "continue_work"
-    case openArtifact = "open_artifact"
-    case revealArtifact = "reveal_artifact"
+    case openResultFile = "open_result_file"
+    case revealResultFile = "reveal_result_file"
 }
 
 struct HarnessToolRequest: Equatable {

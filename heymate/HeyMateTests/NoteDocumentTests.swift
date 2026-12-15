@@ -106,16 +106,16 @@ struct NoteDocumentTests {
         var page = Page(isBoard: true, blocks: [a, b, c, NoteCanvas.tie(from: a, to: b), NoteCanvas.tie(from: a, to: c)])
         #expect(NoteCanvas.cards(page).count == 5)
 
-        page = NoteCanvas.moveCard(page, id: a.id, to: (50, 60))
+        page = NoteCanvas.movingCard(page, id: a.id, to: (50, 60))
         #expect(NoteCanvas.frame(of: page.blocks[0]).x == 50 && NoteCanvas.frame(of: page.blocks[0]).y == 60)
-        page = NoteCanvas.zoomCard(page, id: a.id, to: 9)
+        page = NoteCanvas.zoomingCard(page, id: a.id, to: 9)
         #expect(NoteCanvas.zoom(of: page.blocks[0]) == 3)
-        page = NoteCanvas.zoomCard(page, id: a.id, to: 0.1)
+        page = NoteCanvas.zoomingCard(page, id: a.id, to: 0.1)
         #expect(NoteCanvas.zoom(of: page.blocks[0]) == 0.5)
 
-        let closed = NoteCanvas.closeCard(page, id: c.id)
+        let closed = NoteCanvas.removingCard(page, id: c.id)
         #expect(closed.blocks.count == 3)  // photo and its tie are gone
-        let notes = NoteCanvas.keepNotesOnly(page)
+        let notes = NoteCanvas.notesOnly(page)
         #expect(notes.blocks.map(\.kind) == [.sticky, .paper, BlockKind("tie")])
     }
 

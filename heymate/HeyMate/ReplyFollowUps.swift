@@ -71,10 +71,10 @@ nonisolated enum ReplyFollowUps {
             presentedByChat = presentedByChat.filter { $0.key == chatID }
         }
     }
-    private static let opening = "\n<NEXT_ACTIONS>"
-    private static let closing = "</NEXT_ACTIONS>"
+    private static let opening = "\n<FOLLOW_UPS>"
+    private static let closing = "</FOLLOW_UPS>"
     static let prompt = """
-        When there are useful next steps, end your answer with a separate <NEXT_ACTIONS> block, one choice per line, then </NEXT_ACTIONS>. Use “ask | Short button label | Full question” for a question or “task | Short button label | Full task to review” for work. Offer up to three choices, each in the user's language. Keep labels within 44 characters and requests within 240 characters. Put useful context in the request, never a tool command. Keep the block outside drawings and spoken lines. Omit it when you're asking the user a question, waiting for approval, or there is no useful next step. A choice never authorizes work by itself.
+        When there are useful next steps, end your answer with a separate <FOLLOW_UPS> block, one choice per line, then </FOLLOW_UPS>. Use “ask | Short button label | Full question” for a question or “task | Short button label | Full task to review” for work. Offer up to three choices, each in the user's language. Keep labels within 44 characters and requests within 240 characters. Put useful context in the request, never a tool command. Keep the block outside drawings and spoken lines. Omit it when you're asking the user a question, waiting for approval, or there is no useful next step. A choice never authorizes work by itself.
         """
 
     static func split(_ response: String) -> Reply {

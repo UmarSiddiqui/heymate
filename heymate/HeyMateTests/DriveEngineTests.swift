@@ -56,7 +56,7 @@ struct DriveEngineTests {
         let request = DriveRequest(goal: "x")
         #expect(DriveEngine.vet(.press(token: 9), snapshot: window, request: request, hasScreenshot: false)
             == .untrustedAnswer("there is no element 9"))
-        if case .handedBack = DriveEngine.vet(.type(token: 1, text: "my password is x", submit: false),
+        if case .returnedToUser = DriveEngine.vet(.type(token: 1, text: "my password is x", submit: false),
                                              snapshot: window, request: request, hasScreenshot: false) {} else {
             Issue.record("credential-shaped text should hand back")
         }
@@ -180,19 +180,19 @@ struct DriveTakeBackJudgeTests {
         var judge = DriveTakeBackJudge()
         #expect(judge.observe(DrivePointerInput(kind: .click, isSynthesized: true, location: .zero), at: Date()) == nil)
         #expect(judge.observe(DrivePointerInput(kind: .move, isSynthesized: true, location: .zero), at: Date()) == nil)
-        #expect(judge.userPointerMoveStart == nil)
+        #expect(judge.manualPointerSince == nil)
     }
 
     @Test func onlyAShakeOutsideActuationTakesBack() {
         var judge = DriveTakeBackJudge()
         let now = Date()
-        func move(_ judge: inout DriveTakeBackJudge, to x: CGFloat, after seconds: TimeInterval, actuatingUntil: Date = .distantPast) -> ComputerUseTakeBackReason? {
-            judge.observe(DrivePointerInput(kind: .move, isSynthesized: false, location: CGPoint(x: x, y: 100)), at: now.addingTimeInterval(seconds), actuatingUntil: actuatingUntil)
+        func move(_ judge: inout DriveTakeBackJudge, to x: CGFloat, after seconds: TimeInterval, syntheticInputUntil: Date = .distantPast) -> ComputerUseTakeBackReason? {
+            judge.observe(DrivePointerInput(kind: .move, isSynthesized: false, location: CGPoint(x: x, y: 100)), at: now.addingTimeInterval(seconds), syntheticInputUntil: syntheticInputUntil)
         }
         // A long plain move is not a take-back.
         #expect(move(&judge, to: 100, after: 0) == nil)
         #expect(move(&judge, to: 600, after: 0.1) == nil)
-        #expect(judge.userPointerMoveStart == CGPoint(x: 100, y: 100))
+        #expect(judge.manualPointerSince == CGPoint(x: 100, y: 100))
         // A quick left-right shake is.
         #expect(move(&judge, to: 500, after: 0.2) == nil)
         #expect(move(&judge, to: 600, after: 0.3) == nil)
@@ -201,9 +201,9 @@ struct DriveTakeBackJudgeTests {
         var acting = DriveTakeBackJudge()
         let busy = now.addingTimeInterval(10)
         for (index, x) in [100.0, 200, 100, 200, 100, 200].enumerated() {
-            #expect(move(&acting, to: x, after: Double(index) * 0.05, actuatingUntil: busy) == nil)
+            #expect(move(&acting, to: x, after: Double(index) * 0.05, syntheticInputUntil: busy) == nil)
         }
-        #expect(acting.userPointerMoveStart == nil)
+        #expect(acting.manualPointerSince == nil)
     }
 }
 
@@ -221,7 +221,7 @@ private final class ScriptedDecider: DriveStepDeciding {
 @MainActor
 private final class FakeAppDriver: DriveAppDriving {
     var lastPoint: CGPoint?
-    var userTookOver = false
+    var userReclaimed = false
     var onWillAct: ((CGPoint) -> Void)?
     var windows: [DriveSnapshot]
     private(set) var performed: [DriveDecision] = []
@@ -249,7 +249,7 @@ struct DriveTakeOverControllerTests {
         )
     }
 
-    private let finder = DriveRequest(goal: "the Downloads folder is open", targetBundleID: "com.apple.finder", origin: "test")
+    private let finder = DriveRequest(goal: "the Downloads folder is open", appBundleID: "com.apple.finder", origin: "test")
 
     @Test func drivesUntilTheModelReadsDone() async {
         let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
@@ -259,16 +259,16 @@ struct DriveTakeOverControllerTests {
         #expect(outcome.status == .done(summary: "Downloads is open"))
         #expect(outcome.ending == .completed)
         #expect(driver.performed == [.press(token: 1)])
-        #expect(outcome.actionLog == ["pressed \"Downloads\" → ok"])
+        #expect(outcome.stepLog == ["pressed \"Downloads\" → ok"])
         #expect(drive.phase == .idle)
-        #expect(drive.status(for: outcome.driveIdentifier)["status"] as? String == "done")
+        #expect(drive.status(for: outcome.controlID)["status"] as? String == "done")
     }
 
     @Test func successContainsEndsBeforeAskingTheModel() async {
         let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")], visible: ["Downloads — 12 items"])])
         let decider = ScriptedDecider([])
         var request = finder
-        request.successContains = ["12 items"]
+        request.expectedText = ["12 items"]
         let outcome = await controller(driver: driver, decider: decider).run(request)
         #expect(outcome.status == .successContainsMatched)
         #expect(decider.prompts.isEmpty)
@@ -311,7 +311,7 @@ struct DriveTakeOverControllerTests {
         let driver = FakeAppDriver([calculator(), calculator(), calculator(), calculator(), calculator(result: "27")])
         let decider = ScriptedDecider([])
         let outcome = await controller(driver: driver, decider: decider)
-            .run(DriveRequest(goal: "work out 9 times 3", targetBundleID: "com.apple.calculator", origin: "test"))
+            .run(DriveRequest(goal: "work out 9 times 3", appBundleID: "com.apple.calculator", origin: "test"))
         #expect(outcome.status == .done(summary: "The window shows 27."))
         #expect(decider.prompts.isEmpty)
         #expect(driver.performed.count == 4)
@@ -327,7 +327,7 @@ struct DriveTakeOverControllerTests {
             #"{"action":"done","summary":"asked again"}"#,
         ])
         let outcome = await controller(driver: driver, decider: decider)
-            .run(DriveRequest(goal: "make it so", targetBundleID: "com.apple.calculator", origin: "test"))
+            .run(DriveRequest(goal: "make it so", appBundleID: "com.apple.calculator", origin: "test"))
         #expect(outcome.status == .done(summary: "asked again"))
         #expect(decider.prompts.count == 2)
         #expect(driver.performed.count == 2)
@@ -339,7 +339,7 @@ struct DriveTakeOverControllerTests {
         let driver = FakeAppDriver([keys])
         let decider = ScriptedDecider([#"{"action":"press","element":1,"plan":["send"]}"#])
         let outcome = await controller(driver: driver, decider: decider)
-            .run(DriveRequest(goal: "tidy", targetBundleID: "com.apple.mail", origin: "test"))
+            .run(DriveRequest(goal: "tidy", appBundleID: "com.apple.mail", origin: "test"))
         #expect(outcome.status == .refusedControl(label: "Send"))
         #expect(driver.performed == [.press(token: 1)])
     }
@@ -358,7 +358,7 @@ struct DriveRouteTests {
     @Test func offerNeedsAGoalAndATokenStatusAndCancelDoNot() {
         let route = LocalControlRouter.route(method: "POST", path: "/drive/offer", json: [
             "goal": "the note says hi", "app": "Notes", "never_press": ["Share"], "max_steps": 7,
-            "values": ["Title": "hi"], "success_contains": ["hi"],
+            "values": ["Title": "hi"], "expect_text": ["hi"],
         ])
         guard case .accepted(let command) = route, case .driveOffer(let request) = command else {
             Issue.record("expected a drive offer"); return
@@ -368,16 +368,16 @@ struct DriveRouteTests {
         #expect(request.neverPress == ["Share"])
         #expect(request.maxSteps == 7)
         #expect(request.values == ["Title": "hi"])
-        #expect(request.successContains == ["hi"])
+        #expect(request.expectedText == ["hi"])
         #expect(request.origin == "bridge")
         #expect(command.touchesConnectedAccounts)
 
         #expect(LocalControlRouter.route(method: "POST", path: "/drive/offer", json: [:])
             == .rejected(statusCode: 400, message: "Missing goal"))
-        #expect(LocalControlRouter.route(method: "GET", path: "/drive/status", json: [:]) == .accepted(.driveStatus(driveIdentifier: nil)))
-        #expect(LocalControlRouter.route(method: "POST", path: "/drive/cancel", json: ["driveIdentifier": "a"])
-            == .accepted(.driveCancel(driveIdentifier: "a")))
-        #expect(!LocalControlCommand.driveStatus(driveIdentifier: nil).touchesConnectedAccounts)
+        #expect(LocalControlRouter.route(method: "GET", path: "/drive/status", json: [:]) == .accepted(.driveStatus(controlID: nil)))
+        #expect(LocalControlRouter.route(method: "POST", path: "/drive/cancel", json: ["controlID": "a"])
+            == .accepted(.driveCancel(controlID: "a")))
+        #expect(!LocalControlCommand.driveStatus(controlID: nil).touchesConnectedAccounts)
         #expect(LocalControlRouter.route(method: "POST", path: "/drive/offer", json: ["goal": "x", "action": "click"])
             == .rejected(statusCode: 400, message: "Click is not supported"))
     }

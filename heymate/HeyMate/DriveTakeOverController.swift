@@ -32,21 +32,21 @@ enum DriveTakeOverPhase: Equatable {
 
 struct DriveTakeOverOutcome: Equatable {
     enum Ending: String, Equatable {
-        case completed, handedBack, takenBack, declined, failed, cancelled
+        case completed, returnedToUser, takenBack, declined, failed, cancelled
     }
 
-    let driveIdentifier: String
+    let controlID: String
     let goal: String
     let status: DriveStatus
     let ending: Ending
     let steps: Int
-    let actionLog: [String]
+    let stepLog: [String]
 
     /// What Talk says and an agent reads back.
     var report: String {
         var lines = [status.summary]
-        if !actionLog.isEmpty {
-            lines.append("Steps: " + actionLog.suffix(8).joined(separator: "; "))
+        if !stepLog.isEmpty {
+            lines.append("Steps: " + stepLog.suffix(8).joined(separator: "; "))
         }
         return lines.joined(separator: "\n")
     }
@@ -81,29 +81,29 @@ final class DriveTakeOverController: ObservableObject {
 
     weak var host: CompanionManager?
     let overlay: DriveTakeOverOverlay
-    var consentCard: DriveTakeOverOverlay { overlay }
+    var permissionPrompt: DriveTakeOverOverlay { overlay }
 
-    private(set) var targetBundleID: String?
+    private(set) var appBundleID: String?
     /// Until this moment pointer moves are HeyMate's doing, not the person's.
-    private(set) var actuatingUntil = Date.distantPast
-    var userPointerMoveStart: (CGPoint, Date)? {
-        judge.userPointerMoveStart.map { ($0, judge.userPointerMoveStartedAt ?? Date()) }
+    private(set) var syntheticInputUntil = Date.distantPast
+    var manualPointerSince: (CGPoint, Date)? {
+        judge.manualPointerSince.map { ($0, judge.userPointerMoveStartedAt ?? Date()) }
     }
-    private(set) var lastTakeOverEndedAt = Date.distantPast
-    private(set) var driveIdentifier = ""
-    private(set) var driveStartedAt = Date.distantPast
+    private(set) var lastControlEndedAt = Date.distantPast
+    private(set) var controlID = ""
+    private(set) var controlStartedAt = Date.distantPast
     /// Held for the life of one drive; a second offer finds it taken.
-    private(set) var driveLeaseID: String?
-    private(set) var agentDriveEnded: DriveTakeOverOutcome?
-    private(set) var driveEnding: DriveTakeOverOutcome.Ending?
+    private(set) var controlSessionID: String?
+    private(set) var controlFinished: DriveTakeOverOutcome?
+    private(set) var isStoppingControl: DriveTakeOverOutcome.Ending?
     /// The mate the drive was asked for, when one asked.
     var agentDriveMateName: String?
-    private(set) var driveTakenBackBy: String?
-    private(set) var actionLog: [String] = []
-    private(set) var lastCallResults: [[String: Any]] = []
+    private(set) var reclaimedBy: String?
+    private(set) var stepLog: [String] = []
+    private(set) var recentStepResults: [[String: Any]] = []
     /// The Talk turn that asked for this drive, if any.
-    var currentTurnToken: String?
-    var askingTurnTokens: [String] = []
+    var activeTurnToken: String?
+    var turnsAwaitingConsent: [String] = []
 
     private let makeDriver: () -> any DriveAppDriving
     private let makeDecider: () -> any DriveStepDeciding
@@ -115,7 +115,7 @@ final class DriveTakeOverController: ObservableObject {
     private let settleDelay: Duration
     private var judge = DriveTakeBackJudge()
     private var driver: (any DriveAppDriving)?
-    private var loopTask: Task<DriveTakeOverOutcome, Never>?
+    private var controlLoopTask: Task<DriveTakeOverOutcome, Never>?
     private var outcomes: [String: DriveTakeOverOutcome] = [:]
     private var takeBackReason: ComputerUseTakeBackReason?
 
@@ -161,7 +161,7 @@ final class DriveTakeOverController: ObservableObject {
         self.settleDelay = settleDelay
     }
 
-    var isBusy: Bool { driveLeaseID != nil }
+    var isBusy: Bool { controlSessionID != nil }
 
     // MARK: Offering
 
@@ -171,9 +171,9 @@ final class DriveTakeOverController: ObservableObject {
         guard !isBusy else { return nil }
         let identifier = UUID().uuidString
         claimLease(identifier: identifier, request: request)
-        loopTask = Task { [weak self] in
+        controlLoopTask = Task { [weak self] in
             guard let self else {
-                return DriveTakeOverOutcome(driveIdentifier: identifier, goal: request.goal, status: .cancelled, ending: .cancelled, steps: 0, actionLog: [])
+                return DriveTakeOverOutcome(controlID: identifier, goal: request.goal, status: .cancelled, ending: .cancelled, steps: 0, stepLog: [])
             }
             return await self.drive(request, identifier: identifier)
         }
@@ -182,9 +182,9 @@ final class DriveTakeOverController: ObservableObject {
 
     /// Offers a drive and waits for it to end.
     func run(_ request: DriveRequest) async -> DriveTakeOverOutcome {
-        guard offer(request) != nil, let task = loopTask else {
-            return DriveTakeOverOutcome(driveIdentifier: "", goal: request.goal,
-                status: .blocked(reason: "another drive is already running"), ending: .failed, steps: 0, actionLog: [])
+        guard offer(request) != nil, let task = controlLoopTask else {
+            return DriveTakeOverOutcome(controlID: "", goal: request.goal,
+                status: .blocked(reason: "another drive is already running"), ending: .failed, steps: 0, stepLog: [])
         }
         return await task.value
     }
@@ -192,28 +192,28 @@ final class DriveTakeOverController: ObservableObject {
     func outcome(for identifier: String) -> DriveTakeOverOutcome? { outcomes[identifier] }
 
     /// Ends the drive in progress. Safe to call at any phase.
-    func cancel(driveIdentifier identifier: String? = nil) {
-        guard isBusy, identifier == nil || identifier == driveIdentifier else { return }
+    func cancel(controlID identifier: String? = nil) {
+        guard isBusy, identifier == nil || identifier == controlID else { return }
         overlay.dismissConsent(answer: false)
-        loopTask?.cancel()
+        controlLoopTask?.cancel()
     }
 
     /// The person took the wheel.
     func takeBack(_ reason: ComputerUseTakeBackReason) {
         guard case .driving = phase, takeBackReason == nil else { return }
         takeBackReason = reason
-        driveTakenBackBy = String(describing: reason)
-        driver?.userTookOver = true
+        reclaimedBy = String(describing: reason)
+        driver?.userReclaimed = true
         HeyMateLog.log("🖐️ Drive: taken back (\(reason))")
-        loopTask?.cancel()
+        controlLoopTask?.cancel()
     }
 
     // MARK: Status
 
     func status(for identifier: String? = nil) -> [String: Any] {
-        if let identifier, identifier != driveIdentifier || !isBusy, let finished = outcomes[identifier] {
+        if let identifier, identifier != controlID || !isBusy, let finished = outcomes[identifier] {
             return [
-                "driveIdentifier": identifier,
+                "controlID": identifier,
                 "phase": "ended",
                 "finished": true,
                 "status": finished.status.code,
@@ -222,17 +222,17 @@ final class DriveTakeOverController: ObservableObject {
                 "report": finished.report,
                 "ending": finished.ending.rawValue,
                 "steps": finished.steps,
-                "actionLog": finished.actionLog,
+                "stepLog": finished.stepLog,
             ]
         }
         var fields: [String: Any] = [
-            "driveIdentifier": driveIdentifier,
+            "controlID": controlID,
             "phase": phase.name,
             "finished": !isBusy,
-            "userTookOver": driver?.userTookOver ?? false,
-            "actuatingUntil": actuatingUntil.timeIntervalSince1970,
-            "actionLogCount": actionLog.count,
-            "actionLog": Array(actionLog.suffix(10)),
+            "userReclaimed": driver?.userReclaimed ?? false,
+            "syntheticInputUntil": syntheticInputUntil.timeIntervalSince1970,
+            "actionLogCount": stepLog.count,
+            "stepLog": Array(stepLog.suffix(10)),
         ]
         if case .driving(let goal, let step) = phase {
             fields["goal"] = goal
@@ -246,15 +246,15 @@ final class DriveTakeOverController: ObservableObject {
     // MARK: The drive
 
     private func claimLease(identifier: String, request: DriveRequest) {
-        driveLeaseID = identifier
-        driveIdentifier = identifier
-        actionLog = []
-        lastCallResults = []
-        driveTakenBackBy = nil
-        driveEnding = nil
+        controlSessionID = identifier
+        controlID = identifier
+        stepLog = []
+        recentStepResults = []
+        reclaimedBy = nil
+        isStoppingControl = nil
         takeBackReason = nil
         judge = DriveTakeBackJudge()
-        targetBundleID = request.targetBundleID
+        appBundleID = request.appBundleID
         phase = .offered(goal: request.goal)
     }
 
@@ -282,8 +282,8 @@ final class DriveTakeOverController: ObservableObject {
             }
             try Task.checkCancellation()
 
-            driveStartedAt = Date()
-            actuatingUntil = Date().addingTimeInterval(Self.startGrace)
+            controlStartedAt = Date()
+            syntheticInputUntil = Date().addingTimeInterval(Self.startGrace)
             phase = .driving(goal: request.goal, step: 0)
             overlay.showDrive(goal: request.goal, applicationName: applicationName, maxSteps: request.maxSteps)
             startWatchingForTakeBack()
@@ -298,7 +298,7 @@ final class DriveTakeOverController: ObservableObject {
                 Self.bringForward(target)
             } else if let name = request.applicationName {
                 overlay.update(step: 0, status: "Opening \(name)")
-                actuatingUntil = Date().addingTimeInterval(2)
+                syntheticInputUntil = Date().addingTimeInterval(2)
                 let opened = try await driver.perform(.openApplication(name), in: Self.emptySnapshot, request: request, screenshot: nil)
                 log(.openApplication(name), snapshot: Self.emptySnapshot, outcome: opened)
                 guard let launched = Self.runningApplication(named: name) else {
@@ -324,7 +324,7 @@ final class DriveTakeOverController: ObservableObject {
                     finalStatus = .blocked(reason: "\(applicationName) isn't running any more")
                     break
                 }
-                if DriveEngine.successContainsMatched(request.successContains, in: snapshot) {
+                if DriveEngine.successContainsMatched(request.expectedText, in: snapshot) {
                     finalStatus = .successContainsMatched
                     break
                 }
@@ -358,7 +358,7 @@ final class DriveTakeOverController: ObservableObject {
                         screenshot = (snapshot.elements.count < 3 || lastStepFailed) ? await captureScreen() : nil
                         let prompt = DriveEngine.stepPrompt(
                             request: request, snapshot: snapshot, step: steps,
-                            history: actionLog, hasScreenshot: screenshot != nil
+                            history: stepLog, hasScreenshot: screenshot != nil
                         )
                         overlay.update(step: steps + 1, status: "Looking")
                         let images = screenshot.map { [(data: $0.imageData, label: $0.label)] } ?? []
@@ -394,7 +394,7 @@ final class DriveTakeOverController: ObservableObject {
                 overlay.update(step: steps, status: line)
                 // Held for the whole action: Cua's drag moves the real pointer
                 // without HeyMate's event tag. Escape still stops it.
-                actuatingUntil = .distantFuture
+                syntheticInputUntil = .distantFuture
                 do {
                     let outcome = try await driver.perform(decision, in: snapshot, request: request, screenshot: screenshot)
                     log(decision, snapshot: snapshot, outcome: outcome)
@@ -414,14 +414,14 @@ final class DriveTakeOverController: ObservableObject {
                         finalStatus = .actionFailed(error.localizedDescription)
                     }
                 }
-                actuatingUntil = Date().addingTimeInterval(0.4)
+                syntheticInputUntil = Date().addingTimeInterval(0.4)
                 let quick = plan?.isEmpty == false && !lastStepFailed
                 try await Task.sleep(for: quick ? min(settleDelay, Self.plannedSettleDelay) : settleDelay)
             }
             status = finalStatus ?? .maxSteps
         } catch {
             if let takeBackReason {
-                status = .handedBack(reason: takeBackReason.summary)
+                status = .returnedToUser(reason: takeBackReason.summary)
             } else if case .deadline? = deadlineHit {
                 status = .deadline
             } else if error is CancellationError {
@@ -439,7 +439,7 @@ final class DriveTakeOverController: ObservableObject {
         deadlineHit = nil
         pointerDriver.onInput = { [weak self] input in
             guard let self else { return }
-            if let reason = self.judge.observe(input, at: Date(), actuatingUntil: self.actuatingUntil) {
+            if let reason = self.judge.observe(input, at: Date(), syntheticInputUntil: self.syntheticInputUntil) {
                 HeyMateLog.log("🖐️ Drive: \(input.kind) from the person at \(Int(input.location.x)),\(Int(input.location.y))")
                 self.takeBack(reason)
             }
@@ -448,15 +448,15 @@ final class DriveTakeOverController: ObservableObject {
             guard let self else { return }
             HeyMateLog.log("⏱️ Drive: deadline")
             self.deadlineHit = .deadline
-            self.loopTask?.cancel()
+            self.controlLoopTask?.cancel()
         }
         pointerDriver.start(deadlineSeconds: DriveEngine.defaultDeadline, watchInput: watchesInput)
     }
 
     private func log(_ decision: DriveDecision, snapshot: DriveSnapshot, outcome: String) {
         let line = DriveEngine.historyLine(for: decision, snapshot: snapshot)
-        actionLog.append(outcome.isEmpty ? line : "\(line) → \(outcome)")
-        lastCallResults.append(["action": line, "result": outcome, "at": Date().timeIntervalSince1970])
+        stepLog.append(outcome.isEmpty ? line : "\(line) → \(outcome)")
+        recentStepResults.append(["action": line, "result": outcome, "at": Date().timeIntervalSince1970])
     }
 
     private func finish(identifier: String, goal: String, steps: Int, status: DriveStatus) -> DriveTakeOverOutcome {
@@ -465,20 +465,20 @@ final class DriveTakeOverController: ObservableObject {
         case .done, .successContainsMatched: ending = .completed
         case .declined: ending = .declined
         case .cancelled, .deadline: ending = .cancelled
-        case .handedBack where takeBackReason != nil: ending = .takenBack
-        case .blocked, .refusedControl, .needsText, .maxSteps, .handedBack: ending = .handedBack
+        case .returnedToUser where takeBackReason != nil: ending = .takenBack
+        case .blocked, .refusedControl, .needsText, .maxSteps, .returnedToUser: ending = .returnedToUser
         case .untrustedAnswer, .actionFailed: ending = .failed
         }
-        let outcome = DriveTakeOverOutcome(driveIdentifier: identifier, goal: goal, status: status,
-                                           ending: ending, steps: steps, actionLog: actionLog)
+        let outcome = DriveTakeOverOutcome(controlID: identifier, goal: goal, status: status,
+                                           ending: ending, steps: steps, stepLog: stepLog)
         pointerDriver.stop()
         overlay.hideDrive()
         overlay.dismissConsent(answer: false)
         outcomes[identifier] = outcome
-        agentDriveEnded = outcome
-        driveEnding = ending
-        lastTakeOverEndedAt = Date()
-        driveLeaseID = nil
+        controlFinished = outcome
+        isStoppingControl = ending
+        lastControlEndedAt = Date()
+        controlSessionID = nil
         driver = nil
         phase = .idle
         HeyMateLog.log("🚗 Drive: ended \(status.code) after \(steps) step(s): \(status.summary)")
@@ -492,7 +492,7 @@ final class DriveTakeOverController: ObservableObject {
 
     static func resolveTarget(_ request: DriveRequest) -> NSRunningApplication? {
         let ownBundleID = Bundle.main.bundleIdentifier
-        if let bundleID = request.targetBundleID,
+        if let bundleID = request.appBundleID,
            let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
             return app
         }
@@ -526,13 +526,13 @@ enum DriveActionLogStore {
 
     static func append(_ outcome: DriveTakeOverOutcome) {
         let record: [String: Any] = [
-            "driveIdentifier": outcome.driveIdentifier,
+            "controlID": outcome.controlID,
             "goal": outcome.goal,
             "status": outcome.status.code,
             "summary": outcome.status.summary,
             "ending": outcome.ending.rawValue,
             "steps": outcome.steps,
-            "actionLog": outcome.actionLog,
+            "stepLog": outcome.stepLog,
             "endedAt": ISO8601DateFormatter().string(from: Date()),
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: record),

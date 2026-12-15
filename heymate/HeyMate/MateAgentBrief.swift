@@ -22,7 +22,7 @@ enum MateAgentBrief {
             "- do the independent part first. ask once: one short set of questions, and only when a wrong guess would waste real work. never invent the user's facts or dummy data.",
             "- confirm only before you delete or archive, overwrite something they did not ask for, send email, or spend money. email is a draft until they approve the exact draft.",
             "- put deliverables in output/ and scratch in tmp/.",
-            "- the final message leads with the result. after the answer you may append <SUMMARY>, <NEXT_ACTIONS>, <ARTIFACTS>, <ROUTINE>, and <COMPUTER_USE_REQUEST>. leave out a block you do not need.",
+            "- the final message leads with the result. after the answer you may append <RECAP>, <FOLLOW_UPS>, <FILES>, <SCHEDULE>, and <SCREEN_CONTROL_REQUEST>. leave out a block you do not need.",
         ]
         if runsCanOperateApps {
             // Pi chats cannot start the native run that drives apps, so the

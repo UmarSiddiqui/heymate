@@ -88,14 +88,14 @@ struct AgentFinalResultTests {
     @Test func markedAnswerKeepsTheSelectionAndExposesBlocks() {
         let answer = """
         2 files and 1 folder.
-        <SUMMARY>Counted the sample workspace.</SUMMARY>
-        <NEXT_ACTIONS>
+        <RECAP>Counted the sample workspace.</RECAP>
+        <FOLLOW_UPS>
         Open the folder
-        </NEXT_ACTIONS>
-        <ARTIFACTS>
+        </FOLLOW_UPS>
+        <FILES>
         output/count.txt
         tmp/scratch.txt
-        </ARTIFACTS>
+        </FILES>
         """
         var result = AgentFinalResult()
         result.consume(.text("HEYMATE_RESULT: \(answer)"))
@@ -109,7 +109,7 @@ struct AgentFinalResultTests {
 
     @Test func blockedAnswerStillExposesBlocksAndALaterToolClearsThem() {
         var result = AgentFinalResult()
-        result.consume(.text("HEYMATE_BLOCKED: no permission to read the folder\n<SUMMARY>Could not count the folder.</SUMMARY>"))
+        result.consume(.text("HEYMATE_BLOCKED: no permission to read the folder\n<RECAP>Could not count the folder.</RECAP>"))
         guard case .blocked(let reason) = result.outcome else {
             Issue.record("Expected a blocked result")
             return

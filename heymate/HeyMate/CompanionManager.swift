@@ -6542,7 +6542,7 @@ extension CompanionManager {
         }
         let toolNotes = """
 
-        Available HeyMate harness tools across all providers: inspect_work {"run_id":"optional job UUID"} retrieves owned results and bounded text excerpts; open_artifact {"path":"exact absolute artifact filename"} asks macOS to open an owned file; reveal_artifact {"path":"exact absolute artifact filename"} asks Finder to reveal it. Return one tool request as your entire response to call it. Only the tool result establishes success. To revise existing work, use continue_work {"run_id":"job UUID","instruction":"revision instruction and same artifact path"}; it resumes that owned job through the approval gate. Use start_mate_work for new file work; this conversation filesystem is read-only.
+        Available HeyMate harness tools across all providers: inspect_work {"run_id":"optional job UUID"} retrieves owned results and bounded text excerpts; open_result_file {"path":"exact absolute path of a result file"} asks macOS to open an owned file; reveal_result_file {"path":"exact absolute path of a result file"} shows it in Finder. Return one tool request as your entire response to call it. Only the tool result establishes success. To revise existing work, use continue_work {"run_id":"job UUID","instruction":"revision instruction and same artifact path"}; it resumes that owned job through the approval gate. Use start_mate_work for new file work; this conversation filesystem is read-only.
         """
         return HarnessTurnNotes.userMessage(notes: (notes + resultNotes + (includeRunningJobs ? toolNotes : "")).replacingOccurrences(of: "\n\n", with: "\n"), transcript: transcript)
     }
@@ -6592,14 +6592,14 @@ extension CompanionManager {
         resultOwner: AgentChatOwner? = nil
     ) -> (text: String, isError: Bool) {
         switch name {
-        case .inspectWork, .openArtifact, .revealArtifact:
+        case .inspectWork, .openResultFile, .revealResultFile:
             let runs = AgentWorkResults.ownedRuns(agentRuns, owner: resultOwner ?? harnessResultOwner())
             if name == .inspectWork {
                 let selected = arguments["run_id"].map { id in runs.filter { $0.id.uuidString.caseInsensitiveCompare(id) == .orderedSame } } ?? runs
                 return (AgentWorkResults.report(selected, includeContents: true), false)
             }
             return AgentWorkResults.presentArtifact(in: runs, runID: arguments["run_id"], path: arguments["path"],
-                                                    reveal: name == .revealArtifact,
+                                                    reveal: name == .revealResultFile,
                                                     open: { NSWorkspace.shared.open($0) },
                                                     revealFile: { NSWorkspace.shared.activateFileViewerSelecting([$0]) })
         case .continueWork:

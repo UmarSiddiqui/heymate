@@ -129,12 +129,12 @@ enum TalkToolCatalog {
             inputSchemaJSON: #"{"type":"object","properties":{"run_id":{"type":"string"}}}"#
         ), origin: .local),
         TalkTool(toolDefinition: AssistantToolDefinition(
-            name: HarnessToolName.openArtifact.rawValue,
+            name: HarnessToolName.openResultFile.rawValue,
             description: "Ask macOS to open a verified artifact owned by this exact chat. Returns real success or failure.",
             inputSchemaJSON: #"{"type":"object","properties":{"path":{"type":"string"},"run_id":{"type":"string"}}}"#
         ), origin: .local),
         TalkTool(toolDefinition: AssistantToolDefinition(
-            name: HarnessToolName.revealArtifact.rawValue,
+            name: HarnessToolName.revealResultFile.rawValue,
             description: "Ask Finder to reveal a verified artifact owned by this exact chat.",
             inputSchemaJSON: #"{"type":"object","properties":{"path":{"type":"string"},"run_id":{"type":"string"}}}"#
         ), origin: .local),

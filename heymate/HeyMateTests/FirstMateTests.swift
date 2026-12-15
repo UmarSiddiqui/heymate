@@ -286,12 +286,12 @@ struct MateRunReportTests {
     @Test func finishedUsesSummaryAndCountsArtifacts() {
         let summary = """
         The long write-up stays out of the lead.
-        <SUMMARY>Blogs added.</SUMMARY>
-        <ARTIFACTS>
+        <RECAP>Blogs added.</RECAP>
+        <FILES>
         output/a.md
         tmp/notes.txt
         https://example.test/post
-        </ARTIFACTS>
+        </FILES>
         """
         let text = MateRunReport.finished(summary: summary, changedFileCount: 2)
         #expect(text.hasPrefix("Result\n\nBlogs added."))
@@ -299,12 +299,12 @@ struct MateRunReportTests {
         #expect(text.contains("2 files changed"))
         #expect(!text.contains("The long write-up"))
         #expect(!text.contains("tmp/notes"))
-        #expect(!text.contains("<SUMMARY>"))
+        #expect(!text.contains("<RECAP>"))
     }
 
     @Test func finishedIgnoresAGenericSummaryWhenTheAnswerIsReal() {
         let text = MateRunReport.finished(
-            summary: "Blogs added.\n<SUMMARY>Done</SUMMARY>",
+            summary: "Blogs added.\n<RECAP>Done</RECAP>",
             changedFileCount: 0
         )
         #expect(text == "Result\n\nBlogs added.")
@@ -381,11 +381,11 @@ struct MateAgentBriefTests {
         #expect(block.contains("email is a draft"))
         #expect(block.contains("output/"))
         #expect(block.contains("tmp/"))
-        #expect(block.contains("<SUMMARY>"))
-        #expect(block.contains("<NEXT_ACTIONS>"))
-        #expect(block.contains("<ARTIFACTS>"))
-        #expect(block.contains("<ROUTINE>"))
-        #expect(block.contains("<COMPUTER_USE_REQUEST>"))
+        #expect(block.contains("<RECAP>"))
+        #expect(block.contains("<FOLLOW_UPS>"))
+        #expect(block.contains("<FILES>"))
+        #expect(block.contains("<SCHEDULE>"))
+        #expect(block.contains("<SCREEN_CONTROL_REQUEST>"))
         #expect(block.contains("send_to_mate"))
         #expect(AgentPlanBrief.planningContract.contains("do not attempt the work"))
         #expect(AgentPlanBrief.planningContract.contains("Never invent the user's facts"))
@@ -394,7 +394,7 @@ struct MateAgentBriefTests {
         #expect(AgentPlanBrief.contract(for: .execute) == nil)
         #expect(headlessAgentExecuteInstruction.contains(AgentFinalResult.marker))
         #expect(headlessAgentExecuteInstruction.contains(headlessAgentBlockedMarker))
-        for tag in ["<SUMMARY>", "<NEXT_ACTIONS>", "<ARTIFACTS>", "<DONE_TITLE>", "<ROUTINE>", "<COMPUTER_USE_REQUEST>"] {
+        for tag in ["<RECAP>", "<FOLLOW_UPS>", "<FILES>", "<TASK_TITLE>", "<SCHEDULE>", "<SCREEN_CONTROL_REQUEST>"] {
             #expect(headlessAgentExecuteInstruction.contains(tag))
         }
         let contracts = [

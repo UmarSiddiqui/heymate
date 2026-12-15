@@ -50,13 +50,13 @@ nonisolated enum AgentReceiptPrivacy {
     }
 
     /// Private result text may contain ordinary source URLs and email addresses.
-    /// Credentials and prose paths are removed. Explicit ARTIFACTS references
+    /// Credentials and prose paths are removed. Explicit FILES references
     /// remain private so the owning chat can retrieve requested deliverables.
     /// This value must
     /// never enter portable receipts, diagnostics, or the metadata journal.
     static func privateAnswer(_ value: String) -> String {
         let secretSafe = redactSecrets(in: value)
-        let expression = try? NSRegularExpression(pattern: #"<ARTIFACTS>[\s\S]*?</ARTIFACTS>"#)
+        let expression = try? NSRegularExpression(pattern: #"<FILES>[\s\S]*?</FILES>"#)
         var preserved = ""
         var cursor = secretSafe.startIndex
         for match in expression?.matches(in: secretSafe, range: NSRange(secretSafe.startIndex..., in: secretSafe)) ?? [] {

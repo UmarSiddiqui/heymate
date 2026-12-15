@@ -28,7 +28,7 @@ nonisolated struct DrivePointerInput: Equatable, Sendable {
 nonisolated struct DriveTakeBackJudge: Equatable, Sendable {
     var shake = PointerShakeDetector()
     /// Where and when the person's pointer started moving, if it has.
-    var userPointerMoveStart: CGPoint?
+    var manualPointerSince: CGPoint?
     var userPointerMoveStartedAt: Date?
     private var lastMoveLocation: CGPoint?
 
@@ -37,9 +37,9 @@ nonisolated struct DriveTakeBackJudge: Equatable, Sendable {
     /// Escape counts: a driver that moves the real pointer (Cua's drag)
     /// posts events without HeyMate's tag, and an app may warp the pointer,
     /// so moves then are forgotten, not counted.
-    mutating func observe(_ input: DrivePointerInput, at now: Date, actuatingUntil: Date = .distantPast) -> ComputerUseTakeBackReason? {
+    mutating func observe(_ input: DrivePointerInput, at now: Date, syntheticInputUntil: Date = .distantPast) -> ComputerUseTakeBackReason? {
         guard !input.isSynthesized else { return nil }
-        if now < actuatingUntil {
+        if now < syntheticInputUntil {
             if case .key(let keyCode) = input.kind, keyCode == ComputerUseTakeBack.escapeKeyCode { return .escape }
             forgetMoves()
             return nil
@@ -50,8 +50,8 @@ nonisolated struct DriveTakeBackJudge: Equatable, Sendable {
         case .click, .scroll:
             return .pointer
         case .move:
-            if userPointerMoveStart == nil {
-                userPointerMoveStart = input.location
+            if manualPointerSince == nil {
+                manualPointerSince = input.location
                 userPointerMoveStartedAt = now
             }
             defer { lastMoveLocation = input.location }
@@ -62,7 +62,7 @@ nonisolated struct DriveTakeBackJudge: Equatable, Sendable {
     }
 
     private mutating func forgetMoves() {
-        userPointerMoveStart = nil
+        manualPointerSince = nil
         userPointerMoveStartedAt = nil
         lastMoveLocation = nil
         shake.reset()
@@ -150,21 +150,21 @@ final class DrivePointerEventSource {
 @MainActor
 final class DrivePointerEvaluationDriver {
     /// How often pointer moves are judged, at most.
-    var maximumPointerRateHz: Double = 30
+    var pointerChecksPerSecond: Double = 30
     /// How often the pointer is checked even with no events.
-    var slowCheckIntervalSeconds: Double = 0.25
+    var idleCheckSeconds: Double = 0.25
     /// Runs the judgement. Set by the controller.
     var evaluation: () -> Void = {}
     /// Raw input, for immediate take-backs (clicks, keys).
     var onInput: ((DrivePointerInput) -> Void)?
     var onDeadline: (() -> Void)?
 
-    private(set) var pointerSubscription: DrivePointerEventSource.Subscription?
-    private var slowCheckTimer: Timer?
-    private var deadlineTimer: Timer?
-    private(set) var scheduledDeadline: Double?
-    private(set) var isEvaluationScheduled = false
-    private(set) var lastEvaluationTime: Double = 0
+    private(set) var pointerObserver: DrivePointerEventSource.Subscription?
+    private var idleTimer: Timer?
+    private var checkTimer: Timer?
+    private(set) var nextCheckDeadline: Double?
+    private(set) var checkPending = false
+    private(set) var lastCheckAt: Double = 0
     private(set) var isRunning = false
 
     private let eventSource: DrivePointerEventSource
@@ -182,20 +182,20 @@ final class DrivePointerEvaluationDriver {
     func start(deadlineSeconds: TimeInterval, watchInput: Bool = true) -> Bool {
         stop()
         if watchInput {
-            pointerSubscription = eventSource.subscribe { [weak self] input in
+            pointerObserver = eventSource.subscribe { [weak self] input in
                 guard let self, self.isRunning else { return }
                 self.onInput?(input)
                 if input.kind == .move { self.scheduleEvaluation() }
             }
-            guard pointerSubscription != nil else { return false }
+            guard pointerObserver != nil else { return false }
         }
         isRunning = true
-        let slow = Timer(timeInterval: slowCheckIntervalSeconds, repeats: true) { [weak self] _ in
+        let slow = Timer(timeInterval: idleCheckSeconds, repeats: true) { [weak self] _ in
             MainThread.run { self?.scheduleEvaluation() }
         }
         RunLoop.main.add(slow, forMode: .common)
-        slowCheckTimer = slow
-        scheduledDeadline = clock() + deadlineSeconds
+        idleTimer = slow
+        nextCheckDeadline = clock() + deadlineSeconds
         let deadline = Timer(timeInterval: deadlineSeconds, repeats: false) { [weak self] _ in
             MainThread.run {
                 guard let self, self.isRunning else { return }
@@ -203,33 +203,33 @@ final class DrivePointerEvaluationDriver {
             }
         }
         RunLoop.main.add(deadline, forMode: .common)
-        deadlineTimer = deadline
+        checkTimer = deadline
         return true
     }
 
     func stop() {
         isRunning = false
-        pointerSubscription?.cancel()
-        pointerSubscription = nil
-        slowCheckTimer?.invalidate()
-        slowCheckTimer = nil
-        deadlineTimer?.invalidate()
-        deadlineTimer = nil
-        scheduledDeadline = nil
-        isEvaluationScheduled = false
+        pointerObserver?.cancel()
+        pointerObserver = nil
+        idleTimer?.invalidate()
+        idleTimer = nil
+        checkTimer?.invalidate()
+        checkTimer = nil
+        nextCheckDeadline = nil
+        checkPending = false
     }
 
     /// Runs `evaluation` now if the rate allows, otherwise once when it does.
     func scheduleEvaluation() {
-        guard isRunning, !isEvaluationScheduled else { return }
-        let interval = 1 / max(1, maximumPointerRateHz)
-        let wait = lastEvaluationTime + interval - clock()
+        guard isRunning, !checkPending else { return }
+        let interval = 1 / max(1, pointerChecksPerSecond)
+        let wait = lastCheckAt + interval - clock()
         guard wait > 0 else { return runEvaluation() }
-        isEvaluationScheduled = true
+        checkPending = true
         DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
             MainThread.run {
                 guard let self else { return }
-                self.isEvaluationScheduled = false
+                self.checkPending = false
                 self.runEvaluation()
             }
         }
@@ -237,7 +237,7 @@ final class DrivePointerEvaluationDriver {
 
     private func runEvaluation() {
         guard isRunning else { return }
-        lastEvaluationTime = clock()
+        lastCheckAt = clock()
         evaluation()
     }
 }

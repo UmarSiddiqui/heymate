@@ -79,7 +79,7 @@ nonisolated enum DriveStatus: Equatable, Sendable {
     case refusedControl(label: String)
     case needsText(field: String)
     case maxSteps
-    case handedBack(reason: String)
+    case returnedToUser(reason: String)
     case untrustedAnswer(String)
     case actionFailed(String)
     case deadline
@@ -89,14 +89,14 @@ nonisolated enum DriveStatus: Equatable, Sendable {
     var code: String {
         switch self {
         case .done: return "done"
-        case .successContainsMatched: return "success_contains_matched"
+        case .successContainsMatched: return "expected_text_found"
         case .blocked: return "blocked"
         case .refusedControl: return "refused_control"
-        case .needsText: return "needs_text"
+        case .needsText: return "text_required"
         case .maxSteps: return "max_steps"
-        case .handedBack: return "handed_back"
-        case .untrustedAnswer: return "untrusted_answer"
-        case .actionFailed: return "action_failed"
+        case .returnedToUser: return "returned_to_user"
+        case .untrustedAnswer: return "unverified_answer"
+        case .actionFailed: return "step_failed"
         case .deadline: return "deadline"
         case .declined: return "declined"
         case .cancelled: return "cancelled"
@@ -119,7 +119,7 @@ nonisolated enum DriveStatus: Equatable, Sendable {
         case .refusedControl(let label): return "Stopped before pressing \"\(label)\". That one needs you."
         case .needsText(let field): return "Stopped: \"\(field)\" needs a value I wasn't given."
         case .maxSteps: return "Stopped after the step limit without finishing."
-        case .handedBack(let reason): return reason
+        case .returnedToUser(let reason): return reason
         case .untrustedAnswer(let detail): return "Stopped: the model's step didn't make sense here (\(detail))."
         case .actionFailed(let detail): return "Stopped: \(detail)"
         case .deadline: return "Stopped: the drive ran out of time."
@@ -133,13 +133,13 @@ nonisolated enum DriveStatus: Equatable, Sendable {
 nonisolated struct DriveRequest: Equatable, Sendable {
     var goal: String
     var applicationName: String?
-    var targetBundleID: String?
+    var appBundleID: String?
     /// Labels that must never be pressed, as case-insensitive substrings.
     var neverPress: [String] = []
     /// Text to type, keyed by the field's label.
     var values: [String: String] = [:]
     /// Done as soon as every one of these appears in the window.
-    var successContains: [String] = []
+    var expectedText: [String] = []
     var maxSteps: Int = DriveEngine.defaultMaxSteps
     /// Where the request came from, for the log: "talk", "agent", "bridge".
     var origin: String = "talk"
@@ -212,7 +212,7 @@ enum DriveEngine {
                 return .untrustedAnswer("there is no element \(token)")
             }
             if ComputerUseAction.looksLikeCredential(text) {
-                return .handedBack(reason: "That field looks like it wants a password or key. Please type it yourself.")
+                return .returnedToUser(reason: "That field looks like it wants a password or key. Please type it yourself.")
             }
             return nil
         case .key(let combination):

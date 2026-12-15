@@ -19,7 +19,7 @@ import HeyMateComputerUse
 @MainActor
 final class CuaDriveAppDriver: DriveAppDriving {
     private(set) var lastPoint: CGPoint?
-    var userTookOver = false
+    var userReclaimed = false
     var onWillAct: ((CGPoint) -> Void)?
 
     private let client: CuaDriverClient
@@ -161,7 +161,7 @@ final class CuaDriveAppDriver: DriveAppDriving {
     // MARK: Acting
 
     func perform(_ decision: DriveDecision, in snapshot: DriveSnapshot, request: DriveRequest, screenshot: ScreenSnapshot?) async throws -> String {
-        guard !userTookOver else { throw CancellationError() }
+        guard !userReclaimed else { throw CancellationError() }
         try Task.checkCancellation()
         try await ensureStarted()
         let pid = Int(processIdentifier == 0 ? snapshot.processIdentifier : processIdentifier)

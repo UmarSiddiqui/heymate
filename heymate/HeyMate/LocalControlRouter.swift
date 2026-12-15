@@ -55,8 +55,8 @@ nonisolated enum LocalControlCommand: Equatable {
     /// Offers a drive. The person still has to press Take over on the
     /// consent card; nothing here can start one on its own.
     case driveOffer(DriveRequest)
-    case driveStatus(driveIdentifier: String?)
-    case driveCancel(driveIdentifier: String?)
+    case driveStatus(controlID: String?)
+    case driveCancel(controlID: String?)
 
     /// Reaches the user's accounts or changes their roster, so it needs a
     /// token even when the overlay commands don't.
@@ -103,7 +103,7 @@ nonisolated enum LocalControlRouter {
         if method == "OPTIONS" || (method == "GET" && path == "/health") { return .accepted(.health) }
         if method == "GET", path == "/explain/state" { return .accepted(.drawingState) }
         if method == "GET", path == "/speech/state" { return .accepted(.speechState) }
-        if method == "GET", path == "/drive/status" { return .accepted(.driveStatus(driveIdentifier: nil)) }
+        if method == "GET", path == "/drive/status" { return .accepted(.driveStatus(controlID: nil)) }
         if refusedPaths.contains(path) { return unknown }
         guard method == "POST" else {
             return method == "GET" ? unknown : .rejected(statusCode: 405, message: "Use POST for control commands")
@@ -144,7 +144,7 @@ nonisolated enum LocalControlRouter {
             guard let text = fields.nonBlank("text") else { return .rejected(statusCode: 400, message: "Missing text") }
             return .accepted(.ask(text: text, newChat: fields.bool("newChat") ?? false, captureScreen: fields.bool("captureScreen") ?? true, asHeyMateTalk: fields.bool("asHeyMateTalk") ?? false))
         case "/tour/show-me":
-            return .accepted(.drawnTour(text: fields.nonBlank("text") ?? "Show me how you'd help me",
+            return .accepted(.drawnTour(text: fields.nonBlank("text") ?? "What can you do for me?",
                                         interview: fields.nonBlank("interview") ?? ""))
         case "/explain":
             guard let program = fields.nonBlank("program") else { return .rejected(statusCode: 400, message: "Missing program") }
@@ -184,17 +184,17 @@ nonisolated enum LocalControlRouter {
             return .accepted(.driveOffer(DriveRequest(
                 goal: goal,
                 applicationName: fields.nonBlank("app") ?? fields.nonBlank("applicationName"),
-                targetBundleID: fields.nonBlank("targetBundleID"),
+                appBundleID: fields.nonBlank("appBundleID"),
                 neverPress: fields.strings("neverPress") ?? fields.strings("never_press") ?? [],
                 values: (body["values"] as? [String: String]) ?? [:],
-                successContains: fields.strings("successContains") ?? fields.strings("success_contains") ?? [],
+                expectedText: fields.strings("expectedText") ?? fields.strings("expect_text") ?? [],
                 maxSteps: fields.number("maxSteps").map(Int.init) ?? fields.number("max_steps").map(Int.init) ?? DriveEngine.defaultMaxSteps,
                 origin: fields.nonBlank("origin") ?? "bridge"
             )))
         case "/drive/status":
-            return .accepted(.driveStatus(driveIdentifier: fields.nonBlank("driveIdentifier")))
+            return .accepted(.driveStatus(controlID: fields.nonBlank("controlID")))
         case "/drive/cancel":
-            return .accepted(.driveCancel(driveIdentifier: fields.nonBlank("driveIdentifier")))
+            return .accepted(.driveCancel(controlID: fields.nonBlank("controlID")))
         default:
             return unknown
         }

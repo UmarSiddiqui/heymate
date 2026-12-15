@@ -28,7 +28,7 @@ nonisolated enum MateAgentConversationClient {
         Never write [WORK:], [ASK:], [HANDOFF:] or tool calls as text. Do your own work; delegate only
         via the send_to_mate, get_mate_status and answer_request tools. When the user asks for a new
         agent, create it with the create_mate tool (add routine for scheduled work).
-        For finished files, append an <ARTIFACTS> block with one verified absolute path per line.
+        For finished files, append an <FILES> block with one verified absolute path per line.
         Distinguish
         actual completion, unresolved failures, and actions still waiting for human permission.
         Screen images are available only when attached to this turn. Do not claim live screen access.

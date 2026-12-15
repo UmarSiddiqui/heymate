@@ -8,7 +8,7 @@ struct AgentWorkResultsTests {
         var run = AgentRun.queued(id: UUID(), title: "Research page", prompt: "Build page", workspaceURL: workspace,
                                   executor: executor, origin: .sandbox, sessionIdentifier: "owned-session", chatOwner: owner)
         run.status = .succeeded
-        run.privateFinalResult = AgentReceiptPrivacy.privateAnswer("Research preserved.\n<ARTIFACTS>\n\(artifact)\n</ARTIFACTS>")
+        run.privateFinalResult = AgentReceiptPrivacy.privateAnswer("Research preserved.\n<FILES>\n\(artifact)\n</FILES>")
         return run
     }
 
@@ -83,7 +83,7 @@ struct AgentWorkResultsTests {
     }
 
     @Test func privateArtifactReferenceSurvivesWhileReceiptAndProseStayRedacted() {
-        let raw = "Output /Users/example/private.txt\n<ARTIFACTS>\n/Users/example/page/index.html\n</ARTIFACTS>"
+        let raw = "Output /Users/example/private.txt\n<FILES>\n/Users/example/page/index.html\n</FILES>"
         let answer = AgentReceiptPrivacy.privateAnswer(raw)
         #expect(!answer.contains("/Users/example/private.txt"))
         #expect(answer.contains("/Users/example/page/index.html"))
@@ -91,7 +91,7 @@ struct AgentWorkResultsTests {
     }
 
     @Test func harnessArtifactToolsWorkWithNativeAndTextualProviders() {
-        for name in [HarnessToolName.inspectWork, .openArtifact, .revealArtifact] {
+        for name in [HarnessToolName.inspectWork, .openResultFile, .revealResultFile] {
             #expect(HarnessToolRequestParser.parse("\(name.rawValue) {\"path\":\"/tmp/index.html\"}")?.name == name)
             #expect(HarnessToolRequestParser.parse("{\"tool\":\"\(name.rawValue)\"}")?.name == name)
         }
@@ -110,7 +110,7 @@ struct ArtifactPresentationRegressionTests {
         var job = AgentRun.queued(id: UUID(), title: "Page", prompt: "Page", workspaceURL: directory,
                                   executor: .codex, origin: .sandbox, sessionIdentifier: "same-session", chatOwner: owner)
         job.status = .succeeded
-        job.privateFinalResult = "<ARTIFACTS>\nindex.html\n</ARTIFACTS>"
+        job.privateFinalResult = "<FILES>\nindex.html\n</FILES>"
         var opened: [URL] = []
         var revealed: [URL] = []
         let failure = AgentWorkResults.presentArtifact(in: [job], runID: nil, path: file.path, reveal: false,

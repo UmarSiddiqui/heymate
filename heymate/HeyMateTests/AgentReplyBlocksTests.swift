@@ -6,13 +6,13 @@ struct AgentReplyBlocksTests {
     @Test func stripsBlocksAndKeepsTheAnswer() {
         let text = """
         2 files and 1 folder.
-        <SUMMARY>Counted the sample workspace.</SUMMARY>
-        <DONE_TITLE>
+        <RECAP>Counted the sample workspace.</RECAP>
+        <TASK_TITLE>
         Sample count
-        </DONE_TITLE>
-        <COMPUTER_USE_REQUEST>
+        </TASK_TITLE>
+        <SCREEN_CONTROL_REQUEST>
         Open the folder in Finder so you can see the two files.
-        </COMPUTER_USE_REQUEST>
+        </SCREEN_CONTROL_REQUEST>
         """
         let blocks = AgentReplyBlocks.extract(from: text)
         #expect(blocks.spokenText == "2 files and 1 folder.")
@@ -23,6 +23,14 @@ struct AgentReplyBlocksTests {
         #expect(blocks.routine == nil)
     }
 
+    @Test func readsRepliesSavedWithTheEarlierBlockNames() {
+        let saved = "Done.\n<SUMMARY>Old recap.</SUMMARY>\n<NEXT_ACTIONS>\ntask | Draft | Draft the reply\n</NEXT_ACTIONS>"
+        let blocks = AgentReplyBlocks.extract(from: saved)
+        #expect(blocks.spokenText == "Done.")
+        #expect(blocks.summary == "Old recap.")
+        #expect(blocks.nextActions == ["task | Draft | Draft the reply"])
+    }
+
     @Test func capsSummaryAndNextActionsWhileKeepingTheRawText() {
         let summary = String(repeating: "a", count: 250)
         let longAction = "Open " + String(repeating: "b", count: 50)
@@ -30,10 +38,10 @@ struct AgentReplyBlocksTests {
         lines.append(contentsOf: (1...5).map { "\($0). Step \($0)" })
         let text = """
         Answer.
-        <SUMMARY>\(summary)</SUMMARY>
-        <NEXT_ACTIONS>
+        <RECAP>\(summary)</RECAP>
+        <FOLLOW_UPS>
         \(lines.joined(separator: "\n"))
-        </NEXT_ACTIONS>
+        </FOLLOW_UPS>
         """
         let blocks = AgentReplyBlocks.extract(from: text)
         #expect(blocks.summary == summary)
@@ -48,7 +56,7 @@ struct AgentReplyBlocksTests {
     @Test func presentedArtifactsLeaveOutScratchPaths() {
         let text = """
         Wrote the report.
-        <ARTIFACTS>
+        <FILES>
         output/report.md
         tmp/notes.txt
         ./tmp/draft.md
@@ -57,7 +65,7 @@ struct AgentReplyBlocksTests {
         TMP/again.txt
         https://example.test/post
         https://example.test/tmp/scratch
-        </ARTIFACTS>
+        </FILES>
         """
         let blocks = AgentReplyBlocks.extract(from: text)
         #expect(blocks.artifacts.count == 8)
@@ -66,20 +74,20 @@ struct AgentReplyBlocksTests {
 
     @Test func lastBlockWinsAndABrokenTagStaysInTheAnswer() {
         let text = """
-        Keep <DONE_TITLE>unclosed
-        <SUMMARY>First</SUMMARY>
-        <SUMMARY>Second</SUMMARY>
+        Keep <TASK_TITLE>unclosed
+        <RECAP>First</RECAP>
+        <RECAP>Second</RECAP>
         """
         let blocks = AgentReplyBlocks.extract(from: text)
         #expect(blocks.summary == "Second")
         #expect(blocks.spokenText.contains("unclosed"))
-        #expect(!blocks.spokenText.contains("<SUMMARY>First</SUMMARY>"))
+        #expect(!blocks.spokenText.contains("<RECAP>First</RECAP>"))
     }
 
     @Test func routineDecodesEachActionAndDropsBadJSON() {
         let created = AgentReplyBlocks.extract(from: """
         Done counting.
-        <ROUTINE>{"action":"create","every_minutes":30,"title":"Digest","task":"Count the inbox"}</ROUTINE>
+        <SCHEDULE>{"action":"create","interval_minutes":30,"title":"Digest","task":"Count the inbox"}</SCHEDULE>
         """)
         #expect(created.spokenText == "Done counting.")
         guard case .create(let every, let title, let task) = created.routine?.declaration else {
@@ -90,12 +98,13 @@ struct AgentReplyBlocksTests {
         #expect(title == "Digest")
         #expect(task == "Count the inbox")
 
+        // Saved replies may still use the earlier interval and rename keys.
         let updated = AgentReplyBlocks.extract(from: """
-        <ROUTINE>
+        <SCHEDULE>
         ```json
         {"action":"update","every_minutes":15,"title":"Digest","task":"Count unread","new_title":"Morning digest"}
         ```
-        </ROUTINE>
+        </SCHEDULE>
         """)
         guard case .update(let minutes, let oldTitle, let task, let newTitle) = updated.routine?.declaration else {
             Issue.record("Expected an update declaration")
@@ -111,7 +120,7 @@ struct AgentReplyBlocksTests {
             (#"{"action":"resume","title":"Digest"}"#, "resume"),
             (#"{"action":"delete","title":"Digest"}"#, "delete")
         ] {
-            let blocks = AgentReplyBlocks.extract(from: "<ROUTINE>\(sample.0)</ROUTINE>")
+            let blocks = AgentReplyBlocks.extract(from: "<SCHEDULE>\(sample.0)</SCHEDULE>")
             switch blocks.routine?.declaration {
             case .pause(let title):
                 #expect(sample.1 == "pause")
@@ -129,7 +138,7 @@ struct AgentReplyBlocksTests {
 
         let broken = AgentReplyBlocks.extract(from: """
         Still the answer.
-        <ROUTINE>{"action":"archive"}</ROUTINE>
+        <SCHEDULE>{"action":"archive"}</SCHEDULE>
         """)
         #expect(broken.spokenText == "Still the answer.")
         #expect(broken.routine == nil)
@@ -138,7 +147,7 @@ struct AgentReplyBlocksTests {
     @Test func summaryRedactionStillRemovesASyntheticToken() {
         let token = "ghp_" + String(repeating: "x", count: 30)
         let text = MateRunReport.finished(
-            summary: "Long answer.\n<SUMMARY>Counted 2 files. \(token)</SUMMARY>",
+            summary: "Long answer.\n<RECAP>Counted 2 files. \(token)</RECAP>",
             changedFileCount: 0
         )
         #expect(text.hasPrefix("Result\n\nCounted 2 files."))

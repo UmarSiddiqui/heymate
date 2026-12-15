@@ -36,9 +36,9 @@ struct DriveDragTests {
         var judge = DriveTakeBackJudge()
         let now = Date()
         let acting = now.addingTimeInterval(5)
-        #expect(judge.observe(DrivePointerInput(kind: .click, isSynthesized: false, location: .zero), at: now, actuatingUntil: acting) == nil)
-        #expect(judge.observe(DrivePointerInput(kind: .key(keyCode: 0), isSynthesized: false, location: .zero), at: now, actuatingUntil: acting) == nil)
-        #expect(judge.observe(DrivePointerInput(kind: .key(keyCode: 53), isSynthesized: false, location: .zero), at: now, actuatingUntil: acting) == .escape)
+        #expect(judge.observe(DrivePointerInput(kind: .click, isSynthesized: false, location: .zero), at: now, syntheticInputUntil: acting) == nil)
+        #expect(judge.observe(DrivePointerInput(kind: .key(keyCode: 0), isSynthesized: false, location: .zero), at: now, syntheticInputUntil: acting) == nil)
+        #expect(judge.observe(DrivePointerInput(kind: .key(keyCode: 53), isSynthesized: false, location: .zero), at: now, syntheticInputUntil: acting) == .escape)
         #expect(judge.observe(DrivePointerInput(kind: .click, isSynthesized: false, location: .zero), at: now) == .pointer)
     }
 }

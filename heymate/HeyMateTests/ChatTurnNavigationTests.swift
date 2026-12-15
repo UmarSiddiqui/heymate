@@ -173,7 +173,7 @@ struct ChatTurnNavigationTests {
         #expect(manager.scopedTalkToolDescriptions(token: UUID().uuidString).isEmpty)
         manager.startNewChat()
         #expect(manager.scopedTalkToolDescriptions(token: token).isEmpty)
-        #expect(manager.executeScopedTalkTool(token: token, name: "open_artifact", arguments: [:]).isError)
+        #expect(manager.executeScopedTalkTool(token: token, name: "open_result_file", arguments: [:]).isError)
         manager.revokeTalkToolScope(token)
         fixture.client.finish(text: "Late answer")
         await task.value

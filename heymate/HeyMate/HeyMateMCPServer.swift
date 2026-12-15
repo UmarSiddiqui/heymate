@@ -43,14 +43,14 @@ nonisolated enum HeyMateMCPServer {
     /// heymate_* tools still only point, speak, and screenshot. An agent that
     /// needs a click, keystroke, drag, or typed text cannot do it through
     /// these tools. It should finish the rest of its work and emit
-    /// COMPUTER_USE_REQUEST. `ComputerUseCoordinator` returns this same text
+    /// SCREEN_CONTROL_REQUEST. `ComputerUseCoordinator` returns this same text
     /// when the user refuses that input.
     static let computerUseInputRefusal = """
     No to that input. Finish the rest of the work without clicking, typing, dragging, or sending. If you still need the Mac to do that part, end your reply with this block:
 
-    <COMPUTER_USE_REQUEST>
+    <SCREEN_CONTROL_REQUEST>
     one sentence: the action you still need
-    </COMPUTER_USE_REQUEST>
+    </SCREEN_CONTROL_REQUEST>
     """
 
     /// How Claude Code names an MCP tool once the server is loaded.
@@ -492,7 +492,7 @@ nonisolated enum HeyMateMCPServer {
       {
         name: "heymate_drive",
         description:
-          "Hand a multi-step GUI task in ONE Mac app to HeyMate's drive engine. HeyMate shows the user a consent card; only if they press Take over does it read the app window's accessibility tree and click/type step by step until the goal is true, then returns a status (done, blocked, handed_back, max_steps, declined, ...) and the steps it took. The user can take back control at any moment by moving the mouse. It never presses Send, Pay, Delete and similar. Use this instead of asking the user to click for you.",
+          "Hand a multi-step GUI task in ONE Mac app to HeyMate's drive engine. HeyMate shows the user a consent card; only if they press Take over does it read the app window's accessibility tree and click/type step by step until the goal is true, then returns a status (done, blocked, returned_to_user, max_steps, declined, ...) and the steps it took. The user can take back control at any moment by moving the mouse. It never presses Send, Pay, Delete and similar. Use this instead of asking the user to click for you.",
         inputSchema: {
           type: "object",
           properties: {
@@ -500,7 +500,7 @@ nonisolated enum HeyMateMCPServer {
             app: { type: "string", description: "The app's name, e.g. Notes. Opened if not running. Omit for the app in front." },
             never_press: { type: "array", items: { type: "string" }, description: "Extra labels that must never be pressed." },
             values: { type: "object", additionalProperties: { type: "string" }, description: "Text to type, keyed by field label." },
-            success_contains: { type: "array", items: { type: "string" }, description: "Done as soon as every string appears in the window." },
+            expect_text: { type: "array", items: { type: "string" }, description: "Done as soon as every string appears in the window." },
             max_steps: { type: "number", description: "Step cap. Default 25." }
           },
           required: ["goal"]
@@ -592,19 +592,19 @@ nonisolated enum HeyMateMCPServer {
     // offers it and follows /drive/status until it ends.
     async function runDrive(args) {
       const offered = JSON.parse(await callBridge("/drive/offer", { ...args, origin: "agent" }));
-      const driveIdentifier = offered.driveIdentifier;
+      const controlID = offered.controlID;
       const deadline = Date.now() + 8 * 60 * 1000;
       while (Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, 1000));
-        const status = JSON.parse(await callBridge("/drive/status", { driveIdentifier }));
+        const status = JSON.parse(await callBridge("/drive/status", { controlID }));
         if (status.finished && status.phase === "ended") {
           return JSON.stringify({
             status: status.status, succeeded: status.succeeded, summary: status.summary,
-            steps: status.steps, actionLog: status.actionLog
+            steps: status.steps, stepLog: status.stepLog
           });
         }
       }
-      await callBridge("/drive/cancel", { driveIdentifier }).catch(() => {});
+      await callBridge("/drive/cancel", { controlID }).catch(() => {});
       return JSON.stringify({ status: "cancelled", summary: "The drive took too long and was cancelled." });
     }
 

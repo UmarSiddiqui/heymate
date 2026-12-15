@@ -267,15 +267,15 @@ struct OnboardingRootView: View {
         case .showMe:
             OnboardingStageFrame(
                 tour: tour,
-                title: "Here's how I'd help you",
+                title: "What I can do for you",
                 subtitle: "I'll draw right on your screen, then show what that looks like in your week."
             ) {
                 if !tour.prefersTyping {
-                    OnboardingShortcutPrompt(keys: tour.talkKeys, verb: "Hold", phrase: "Show me how you'd help me")
+                    OnboardingShortcutPrompt(keys: tour.talkKeys, verb: "Hold", phrase: "What can you do for me?")
                 }
                 HStack(spacing: 8) {
                     Button(SetupLocalization.text("Show me")) {
-                        tour.typedStepText = "Show me how you'd help me"
+                        tour.typedStepText = "What can you do for me?"
                         tour.submitTypedStepText()
                     }
                     .dsCapsuleButtonStyle(tour.prefersTyping ? .primary : .secondary)

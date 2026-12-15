@@ -13,15 +13,15 @@ import Foundation
 nonisolated struct AgentReplyBlocks: Equatable {
     /// Answer prose with the blocks removed.
     var spokenText: String
-    /// `<SUMMARY>` body, uncut.
+    /// `<RECAP>` body, uncut.
     var summary: String?
     /// Summary capped for chat and speech.
     var presentedSummary: String?
-    /// Every `<NEXT_ACTIONS>` line, uncut.
+    /// Every `<FOLLOW_UPS>` line, uncut.
     var nextActions: [String]
     /// At most four lines, each capped, for a later chip row.
     var presentedNextActions: [String]
-    /// Every `<ARTIFACTS>` line, including scratch paths.
+    /// Every `<FILES>` line, including scratch paths.
     var artifacts: [String]
     /// Artifact lines worth showing. Scratch under `tmp/` is left out.
     var presentedArtifacts: [String]
@@ -45,7 +45,8 @@ nonisolated struct AgentReplyBlocks: Equatable {
         for match in matches {
             guard let nameRange = Range(match.range(at: 1), in: text),
                   let bodyRange = Range(match.range(at: 2), in: text) else { continue }
-            bodies[String(text[nameRange])] = String(text[bodyRange])
+            let name = String(text[nameRange])
+            bodies[savedReplyTagNames[name] ?? name] = String(text[bodyRange])
         }
 
         var spoken = text
@@ -54,9 +55,9 @@ nonisolated struct AgentReplyBlocks: Equatable {
             spoken.removeSubrange(whole)
         }
 
-        let summary = nonempty(bodies["SUMMARY"])
-        let actions = list(bodies["NEXT_ACTIONS"])
-        let artifacts = list(bodies["ARTIFACTS"])
+        let summary = nonempty(bodies["RECAP"])
+        let actions = list(bodies["FOLLOW_UPS"])
+        let artifacts = list(bodies["FILES"])
         return AgentReplyBlocks(
             spokenText: tidy(spoken),
             summary: summary,
@@ -65,15 +66,24 @@ nonisolated struct AgentReplyBlocks: Equatable {
             presentedNextActions: presentActions(actions),
             artifacts: artifacts,
             presentedArtifacts: artifacts.filter { !isScratchPath($0) },
-            doneTitle: oneLine(bodies["DONE_TITLE"]),
-            routine: decodeRoutine(bodies["ROUTINE"]),
-            computerUseRequest: nonempty(bodies["COMPUTER_USE_REQUEST"])
+            doneTitle: oneLine(bodies["TASK_TITLE"]),
+            routine: decodeRoutine(bodies["SCHEDULE"]),
+            computerUseRequest: nonempty(bodies["SCREEN_CONTROL_REQUEST"])
         )
     }
 
-    private static let tagExpression = try? NSRegularExpression(
-        pattern: #"<(SUMMARY|NEXT_ACTIONS|ARTIFACTS|DONE_TITLE|ROUTINE|COMPUTER_USE_REQUEST)>([\s\S]*?)</\1>"#
-    )
+    /// Replies saved before the blocks were renamed (December 2026) used these
+    /// names; they are read as the current blocks so older chats still display.
+    private static let savedReplyTagNames = [
+        "SUMMARY": "RECAP", "NEXT_ACTIONS": "FOLLOW_UPS", "ARTIFACTS": "FILES",
+        "DONE_TITLE": "TASK_TITLE", "ROUTINE": "SCHEDULE", "COMPUTER_USE_REQUEST": "SCREEN_CONTROL_REQUEST",
+    ]
+
+    private static let tagExpression: NSRegularExpression? = {
+        let names = ["RECAP", "FOLLOW_UPS", "FILES", "TASK_TITLE", "SCHEDULE", "SCREEN_CONTROL_REQUEST"]
+            + savedReplyTagNames.keys.sorted()
+        return try? NSRegularExpression(pattern: "<(" + names.joined(separator: "|") + #")>([\s\S]*?)</\1>"#)
+    }()
 
     private static func bare(_ text: String) -> AgentReplyBlocks {
         AgentReplyBlocks(
@@ -180,7 +190,7 @@ nonisolated struct AgentReplyBlocks: Equatable {
     }
 }
 
-/// What a `<ROUTINE>` block is asking HeyMate to do later.
+/// What a `<SCHEDULE>` block is asking HeyMate to do later.
 nonisolated enum AgentRoutineAction: String, Codable, Equatable {
     case create
     case update
@@ -198,10 +208,36 @@ nonisolated struct AgentRoutineRequest: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case action
-        case everyMinutes = "every_minutes"
+        case everyMinutes = "interval_minutes"
         case title
         case task
+        case newTitle = "rename_to"
+    }
+
+    /// Keys used by replies saved before December 2026.
+    private enum SavedReplyKeys: String, CodingKey {
+        case everyMinutes = "every_minutes"
         case newTitle = "new_title"
+    }
+
+    init(action: AgentRoutineAction, everyMinutes: Int? = nil, title: String? = nil, task: String? = nil, newTitle: String? = nil) {
+        self.action = action
+        self.everyMinutes = everyMinutes
+        self.title = title
+        self.task = task
+        self.newTitle = newTitle
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let saved = try decoder.container(keyedBy: SavedReplyKeys.self)
+        action = try container.decode(AgentRoutineAction.self, forKey: .action)
+        everyMinutes = try container.decodeIfPresent(Int.self, forKey: .everyMinutes)
+            ?? saved.decodeIfPresent(Int.self, forKey: .everyMinutes)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        task = try container.decodeIfPresent(String.self, forKey: .task)
+        newTitle = try container.decodeIfPresent(String.self, forKey: .newTitle)
+            ?? saved.decodeIfPresent(String.self, forKey: .newTitle)
     }
 
     /// Shaped for a later scheduler. Parsing does not create or change one.

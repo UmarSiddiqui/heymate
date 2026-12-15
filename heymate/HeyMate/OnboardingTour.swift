@@ -402,7 +402,7 @@ final class OnboardingTour: ObservableObject {
             if prefersTyping {
                 speech = "Now let me show you what I can do. Press Show me, or type what you'd like help with."
             } else {
-                await say("Now let me show you what I can do. Hold the keys and say: show me how you'd help me.")
+                await say("Now let me show you what I can do. Hold the keys and ask: what can you do for me?")
             }
 
         case .point:
@@ -623,7 +623,7 @@ final class OnboardingTour: ObservableObject {
 
     // MARK: Show me
 
-    /// The drawn "here's how I'd help you" step: one real drawing turn on their screen, built from the
+    /// The drawn "what I can do for you" step: one real drawing turn on their screen, built from the
     /// interview. A second press while it draws stays in the tour.
     private func showMe(_ request: String) {
         guard !isAnswering else {

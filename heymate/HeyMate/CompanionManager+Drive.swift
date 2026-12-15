@@ -18,7 +18,7 @@ extension CompanionManager {
         var reports: [String] = []
         for request in requests {
             guard !Task.isCancelled else { break }
-            driveController.currentTurnToken = currentChat.id.uuidString
+            driveController.activeTurnToken = currentChat.id.uuidString
             let outcome = await driveController.run(request)
             reports.append(outcome.report)
         }
@@ -34,7 +34,7 @@ extension CompanionManager {
         guard let identifier = driveController.offer(request) else {
             return .error(409, "Another drive is already running.")
         }
-        return .accepted(["driveIdentifier": identifier, "phase": "offered"])
+        return .accepted(["controlID": identifier, "phase": "offered"])
     }
 }
 

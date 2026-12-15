@@ -56,7 +56,7 @@ struct NoteCanvasView: View {
                 Button("Cancel") { self.tieFrom = nil }.buttonStyle(.plain).font(DS.Fonts.caption)
                     .foregroundColor(DS.Colors.textTertiary)
             }
-            pill("Keep notes only", "line.3.horizontal.decrease") { page = NoteCanvas.keepNotesOnly(page) }
+            pill("Keep notes only", "line.3.horizontal.decrease") { page = NoteCanvas.notesOnly(page) }
         }
         .padding(.horizontal, DS.Spacing.md).padding(.vertical, DS.Spacing.sm)
     }
@@ -90,8 +90,8 @@ struct NoteCanvasView: View {
         let zoom = NoteCanvas.zoom(of: card)
         let position = origin(card)
         return NoteCardView(card: card, size: CGSize(width: f.w, height: f.h),
-                            onClose: { page = NoteCanvas.closeCard(page, id: card.id) },
-                            onZoom: { delta in page = NoteCanvas.zoomCard(page, id: card.id, to: zoom + delta) },
+                            onClose: { page = NoteCanvas.removingCard(page, id: card.id) },
+                            onZoom: { delta in page = NoteCanvas.zoomingCard(page, id: card.id, to: zoom + delta) },
                             onTie: { startTie(card) },
                             onEdit: { text in edit(card.id, text) })
             .scaleEffect(zoom, anchor: .topLeading)
@@ -100,7 +100,7 @@ struct NoteCanvasView: View {
                 DragGesture(minimumDistance: 3)
                     .onChanged { value in dragging = card.id; dragOffset = value.translation }
                     .onEnded { value in
-                        page = NoteCanvas.moveCard(page, id: card.id,
+                        page = NoteCanvas.movingCard(page, id: card.id,
                                                    to: (max(0, f.x + value.translation.width), max(0, f.y + value.translation.height)))
                         dragging = nil; dragOffset = .zero
                     }
