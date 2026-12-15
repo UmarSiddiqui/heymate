@@ -5221,7 +5221,6 @@ final class CompanionManager: ObservableObject {
                     + "\n\n" + MateAgentServeConversationClient.connectorInstructions(
                         tools: scopedToolNames.filter { !TalkToolCatalog.piBridgeLocalToolNames.contains($0) },
                         enabledApps: turnEnabledApps.sorted())
-                    + { let guides = AppGuides.text(for: Array(turnEnabledApps)); return guides.isEmpty ? "" : "\n\n" + guides }()
                     + (teachingGuide.map { "\n\n" + $0 } ?? "")
                     + browserInstructions(for: talkScopeToken, toolNames: scopedToolNames)
                     // Screen turns need the tag contract the guided-reply parser reads.
@@ -7389,7 +7388,6 @@ extension CompanionManager {
             + "\n\n" + MateAgentServeConversationClient.connectorInstructions(
                 tools: toolNames.filter { !TalkToolCatalog.piBridgeLocalToolNames.contains($0) },
                 enabledApps: enabledApps.sorted())
-            + { let guides = AppGuides.text(for: Array(enabledApps)); return guides.isEmpty ? "" : "\n\n" + guides }()
             + browserInstructions(for: scope, toolNames: toolNames)
         var context: [String] = []
         if let routine {
