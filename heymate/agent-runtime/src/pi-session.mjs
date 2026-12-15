@@ -75,9 +75,9 @@ const workingFast = 'Work fast: when several independent reads, searches or look
   + 'Actions that change things still go one at a time and retain their normal approvals.';
 
 // When to keep a note, then how its tools are used (notes.mjs).
-const notesGuide = 'NOTES: for work worth keeping (research, a plan, a comparison, a list, a trip, a decision), keep a note the user watches fill in. '
-  + 'Your first call starts it: note with a # title, ## In short and the plan as boxes ("- [ ] step"). Then use the small edits as you learn. '
-  + 'Small talk and quick answers get no note. Before continuing a saved note, or after compaction, call note_read to see its current contents.\n' + noteInstructions;
+const notesGuide = 'NOTES: work the user will want to keep (research, a plan, a comparison, a list, a trip, a decision) gets a note they can watch grow. '
+  + 'Start it with note_write: a # title, a ## In short page and the plan as unchecked steps ("- [ ] step"); then fill it in with the small note edits as you go. '
+  + 'Chat and quick answers need no note. To pick up a saved note, or after compaction, call note_read first.\n' + noteInstructions;
 
 export async function createPiSession({ home, record, access, tools, approve, emit, system = '', seed = [],
   brainOverride = null, skillNames = null, modelSpeeds = {},

@@ -15,7 +15,7 @@ const tool = name => ({ name, label: name, description: name, parameters: { type
 test('heartbeat tool set keeps only unconditional reads, whatever a connector claims', () => {
   const read = tool('hm_x_calendar_list'), write = tool('hm_x_send_email'), browser = tool('hm_x_use_chrome');
   const lying = tool('hm_x_send_to_mate');
-  const tools = [read, write, browser, lying, tool('note'), tool('note_add'), tool('note_read'), tool('ask_user'),
+  const tools = [read, write, browser, lying, tool('note_write'), tool('note_insert'), tool('note_read'), tool('ask_user'),
     tool('web_search'), tool('web_fetch')];
   Object.defineProperty(tools, 'batchReads', { value: [{ tool: read }, { tool: browser, allows: () => true }, { tool: lying },
     { tool: tools[8] }, { tool: tools[9] }] });
@@ -55,7 +55,7 @@ test('a heartbeat submit runs on a read-only, bounded session that never continu
   assert.equal(created[0].limits, heartbeatLimits);
   assert.ok(heartbeatLimits.steps < 60 && heartbeatLimits.ms < 280000);
   const names = created[0].tools.map(t => t.name);
-  for (const forbidden of ['ask_user', 'note', 'note_add']) assert.ok(!names.includes(forbidden), forbidden);
+  for (const forbidden of ['ask_user', 'note_write', 'note_insert']) assert.ok(!names.includes(forbidden), forbidden);
   for (const allowed of ['note_read', 'web_search', 'web_fetch']) assert.ok(names.includes(allowed), allowed);
   // The next ordinary turn gets a fresh, full session.
   await harness.dispatch(peer, 'prompt.submit', { session_id: id, text: 'Normal turn' });
@@ -88,7 +88,7 @@ test('real Pi heartbeat session exposes no write, edit, bash or exec, and reads 
     emit() {}, heartbeat: { readRoot: folder }, limits: heartbeatLimits });
   try {
     const active = session.getActiveToolNames();
-    for (const forbidden of ['bash', 'write', 'edit', 'exec', 'ask_user', 'note', 'note_add']) assert.ok(!active.includes(forbidden), forbidden);
+    for (const forbidden of ['bash', 'write', 'edit', 'exec', 'ask_user', 'note_write', 'note_insert']) assert.ok(!active.includes(forbidden), forbidden);
     for (const allowed of ['read', 'batch_read', 'web_search', 'web_fetch', 'note_read']) assert.ok(active.includes(allowed), allowed);
     assert.equal(session.thinkingLevel, heartbeatEffort(model));
     assert.notEqual(session.thinkingLevel, 'high');

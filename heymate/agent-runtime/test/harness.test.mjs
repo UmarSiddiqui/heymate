@@ -626,10 +626,10 @@ test('note tools keep one live markdown note per chat in the Notes folder', asyn
   const f = await fixture(t), state = await f.harness.get(f.id);
   const tool = async name => (await f.harness.tools(state)).find(item => item.name === name);
   const text = result => result.content[0].text;
-  assert.match(text(await (await tool('note_tick')).execute('t0', { item: 'x' })), /no note yet/);
-  assert.equal(text(await (await tool('note')).execute('n1', { md: '# Lisbon\n\n## In short\n- [ ] Pick a hotel {now}\n- [ ] Dinner' })), 'Saved.');
-  assert.equal(text(await (await tool('note_tick')).execute('n2', { item: 'Pick a hotel', next: 'Dinner' })), 'Saved.');
-  assert.match(text(await (await tool('note_replace')).execute('n3', { find: 'nothing like this at all', md: 'x' })), /Couldn't find/);
+  assert.match(text(await (await tool('note_check')).execute('t0', { step: 'x' })), /no note yet/);
+  assert.equal(text(await (await tool('note_write')).execute('n1', { markdown: '# Lisbon\n\n## In short\n- [ ] Pick a hotel {now}\n- [ ] Dinner' })), 'Saved.');
+  assert.equal(text(await (await tool('note_check')).execute('n2', { step: 'Pick a hotel', then: 'Dinner' })), 'Saved.');
+  assert.match(text(await (await tool('note_change')).execute('n3', { old: 'nothing like this at all', new: 'x' })), /No line in the note matches/);
   const noteID = (await f.harness.store.load(f.id)).noteID;
   assert.match(noteID, /^[0-9A-F-]{36}$/);
   const md = await readFile(path.join(f.harness.notesFolder, `${noteID}.md`), 'utf8');
@@ -652,13 +652,13 @@ test('a steer message can carry images attached during the running turn', async 
 
 test('incremental note edits serialize, survive restart and can be read back', async t => {
   const f = await fixture(t), state = await f.harness.get(f.id);
-  await f.harness.editNote(state, 'note', { md: '# Comparison\n\n## Options\n| Name | Cost |\n| --- | --- |\n| Alpha | $10 |\n\n## Plan\n- [ ] Compare\n- [ ] Decide\n' });
+  await f.harness.editNote(state, 'note_write', { markdown: '# Comparison\n\n## Options\n| Name | Cost |\n| --- | --- |\n| Alpha | $10 |\n\n## Plan\n- [ ] Compare\n- [ ] Decide\n' });
   await Promise.all([
-    f.harness.editNote(state, 'note_add', { after: '## Options', md: '| Beta | $20 |' }),
-    f.harness.editNote(state, 'note_replace', { find: '$10', md: '$12' }),
-    f.harness.editNote(state, 'note_remove', { find: '| Beta |', why: 'Over budget' }),
-    f.harness.editNote(state, 'note_tick', { item: 'Compare', next: 'Decide' }),
-    f.harness.editNote(state, 'note_answer', { line: 'Choose Alpha', big: '$12', aside: 'Within budget' })
+    f.harness.editNote(state, 'note_insert', { below: '## Options', markdown: '| Beta | $20 |' }),
+    f.harness.editNote(state, 'note_change', { old: '$10', new: '$12' }),
+    f.harness.editNote(state, 'note_reject', { line: '| Beta |', reason: 'Over budget' }),
+    f.harness.editNote(state, 'note_check', { step: 'Compare', then: 'Decide' }),
+    f.harness.editNote(state, 'note_headline', { result: 'Choose Alpha', figure: '$12', remark: 'Within budget' })
   ]);
   const markdown = await f.harness.readNote(state);
   assert.match(markdown, /Alpha \| \$12/); assert.match(markdown, /Beta.*\{out\}/);
@@ -678,41 +678,41 @@ test('incremental note edits serialize, survive restart and can be read back', a
 
 test('note replay deduplicates saved edits, resumes after rename, and refuses changed call identities', async t => {
   const f = await fixture(t), state = await f.harness.get(f.id);
-  await f.harness.editNote(state, 'note', { md: '# Replay\n\n## Findings\n' }, 'start');
-  const args = { after: '', md: 'One finding' };
-  await f.harness.editNote(state, 'note_add', args, 'append');
-  await f.harness.editNote(state, 'note_add', args, 'append');
+  await f.harness.editNote(state, 'note_write', { markdown: '# Replay\n\n## Findings\n' }, 'start');
+  const args = { below: '', markdown: 'One finding' };
+  await f.harness.editNote(state, 'note_insert', args, 'append');
+  await f.harness.editNote(state, 'note_insert', args, 'append');
   assert.equal((await f.harness.readNote(state)).match(/One finding/g).length, 1);
-  await assert.rejects(f.harness.editNote(state, 'note_add', { after: '', md: 'different' }, 'append'), /different arguments/);
+  await assert.rejects(f.harness.editNote(state, 'note_insert', { below: '', markdown: 'different' }, 'append'), /different arguments/);
   const receipt = state.record.noteReceipts.find(r => r.id === 'append');
   receipt.status = 'started'; receipt.markdown = await f.harness.readNote(state);
   await f.harness.store.save(state.record);
   const restarted = new HeyMateHarness({ home: f.home, access: f.access });
   t.after(() => restarted.close());
   const restored = await restarted.get(f.id);
-  await restarted.editNote(restored, 'note_add', args, 'append');
+  await restarted.editNote(restored, 'note_insert', args, 'append');
   assert.equal((await restarted.readNote(restored)).match(/One finding/g).length, 1);
 });
 test('live previews do not commit saved Markdown and close before tool execution', async t => {
   const f = await fixture(t), state = await f.harness.get(f.id); state.running = true;
-  await f.harness.previewNote(state, { id: 'n1', name: 'note', arguments: { md: '# Live\nPartial content' } });
+  await f.harness.previewNote(state, { id: 'n1', name: 'note_write', arguments: { markdown: '# Live\nPartial content' } });
   assert.equal(await f.harness.readNote(state), '');
   const file = path.join(f.harness.notesFolder, `${state.record.noteID}.preview.json`);
   assert.match(JSON.parse(await readFile(file, 'utf8')).markdown, /Partial/);
-  const tool = (await f.harness.tools(state)).find(t => t.name === 'note');
-  await tool.execute('n1', { md: '# Live\nSaved content' });
-  await f.harness.previewNote(state, { id: 'n1', name: 'note', arguments: { md: 'late stale preview' } });
+  const tool = (await f.harness.tools(state)).find(t => t.name === 'note_write');
+  await tool.execute('n1', { markdown: '# Live\nSaved content' });
+  await f.harness.previewNote(state, { id: 'n1', name: 'note_write', arguments: { markdown: 'late stale preview' } });
   await assert.rejects(readFile(file), { code: 'ENOENT' });
   assert.match(await f.harness.readNote(state), /Saved content/);
 });
 test('note closing pass is bounded, note-only and preserves original answer', async t => {
-  let prompts = 0, active = ['read', 'bash', 'note'];
+  let prompts = 0, active = ['read', 'bash', 'note_write'];
   const f = await fixture(t, async () => ({
     messages: [{ role: 'assistant', stopReason: 'stop' }],
     async prompt() {
       prompts++;
-      if (prompts === 1) await f.harness.editNote(await f.harness.get(f.id), 'note', { md: '# Work\n- [ ] Pending {now}\n' });
-      else { assert.ok(!active.includes('bash')); await f.harness.editNote(await f.harness.get(f.id), 'note', { md: '# Work\n> Still blocked\n- [ ] Pending\n' }); }
+      if (prompts === 1) await f.harness.editNote(await f.harness.get(f.id), 'note_write', { markdown: '# Work\n- [ ] Pending {now}\n' });
+      else { assert.ok(!active.includes('bash')); await f.harness.editNote(await f.harness.get(f.id), 'note_write', { markdown: '# Work\n> Still blocked\n- [ ] Pending\n' }); }
     },
     getActiveToolNames: () => active, setActiveToolsByName: names => { active = names; },
     getLastAssistantText: () => prompts === 1 ? 'Original verified result' : 'Note finished',
@@ -720,7 +720,7 @@ test('note closing pass is bounded, note-only and preserves original answer', as
   }));
   await f.harness.dispatch(f.peer, 'prompt.submit', { session_id: f.id, text: 'Work' });
   await (await f.harness.get(f.id)).run;
-  assert.equal(prompts, 2); assert.deepEqual(active, ['read', 'bash', 'note']);
+  assert.equal(prompts, 2); assert.deepEqual(active, ['read', 'bash', 'note_write']);
   assert.equal((await f.harness.get(f.id)).record.rows.at(-1).content, 'Original verified result');
 });
 

@@ -232,7 +232,7 @@ export class HeyMateHarness {
     const folder = this.notesFolder;
     await mkdir(folder, { recursive: true, mode: 0o700 });
     if (!state.record.noteID) {
-      if (name !== 'note' && name !== 'note_add') return 'There is no note yet: start it with note (its # title and plan).';
+      if (name !== 'note_write' && name !== 'note_insert') return 'This chat has no note yet: start one with note_write (a # title and the plan).';
       state.record.noteID = randomUUID().toUpperCase();
       await this.store.save(state.record);
     }
@@ -268,7 +268,7 @@ export class HeyMateHarness {
       if (Date.now() - (state.lastNotePreview ?? 0) < 200) return;
       state.lastNotePreview = Date.now();
       if (!state.record.noteID) {
-        if (!['note', 'note_add'].includes(call.name)) return;
+        if (!['note_write', 'note_insert'].includes(call.name)) return;
         state.record.noteID = randomUUID().toUpperCase(); await this.store.save(state.record);
       }
       const args = Object.fromEntries(Object.entries(call.arguments).filter(([, value]) => typeof value === 'string'));
