@@ -157,9 +157,10 @@ func hover(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, label: String? = nil)
 /// frame(x, y, w, h, label, radius): an AREA (panel, section, group of fields):
 /// faint tint fill + dashed outline in ink, named in a pill.
 func frame(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, label: String? = nil, radius: CGFloat? = nil) -> [VisualAction] {
-    let p: CGFloat = 3
-    let bx = x - p, by = y - p, bw = w + 2 * p, bh = h + 2 * p
-    let r = radius ?? min(8, bw / 2, bh / 2)
+    let inset: CGFloat = 4
+    let box = CGRect(x: x, y: y, width: w, height: h).insetBy(dx: -inset, dy: -inset)
+    let bx = box.minX, by = box.minY, bw = box.width, bh = box.height
+    let r = radius ?? min(10, bw / 2, bh / 2)
     let pts = roundedRectPoints(x: bx, y: by, width: bw, height: bh, cornerRadius: r)
     var actions: [VisualAction] = []
     // Faint tint fill
@@ -171,7 +172,7 @@ func frame(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, label: String? = nil,
         center: nil, radius: nil, rect: nil,
         label: nil, ttlMs: nil,
         style: DrawingStyle(
-            brush: .wash(width: 1, alpha: 0.07),
+            brush: .wash(width: 1, alpha: 0.09),
             color: .ink,
             glow: false,
             wash: true
@@ -186,9 +187,9 @@ func frame(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, label: String? = nil,
         center: nil, radius: nil, rect: nil,
         label: label, ttlMs: nil,
         style: DrawingStyle(
-            brush: .pen(width: 3.5, alpha: 1.0),
+            brush: .pen(width: 3.25, alpha: 1.0),
             color: .ink,
-            dash: [8, 5],
+            dash: [9, 6],
             glow: true,
             wash: false
         )
@@ -212,16 +213,11 @@ func frame(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, label: String? = nil,
 /// button), hugging its shape — pill for wide/thin, round for small, rounded
 /// box for big. Named in a pill.
 func ring(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, label: String? = nil, radius: CGFloat? = nil) -> [VisualAction] {
-    let p: CGFloat = 4
+    let p: CGFloat = 5
     let bw = w + 2 * p, bh = h + 2 * p
-    let r: CGFloat
-    if let radius { r = radius }
-    else {
-        let short = min(bw, bh), long = max(bw, bh)
-        if short <= 56 { r = short / 2 }
-        else if long <= 120 && long < short * 1.4 { r = short / 2 }
-        else { r = max(8, min(18, short * 0.12)) }
-    }
+    // Small or nearly square things get a fully round loop; long or large ones a softly rounded box.
+    let shortSide = min(bw, bh), aspect = max(bw, bh) / max(shortSide, 1)
+    let r = radius ?? ((shortSide <= 48 || aspect < 1.3) ? shortSide / 2 : min(max(shortSide * 0.18, 6), 16))
     let pts = roundedRectPoints(x: x - p, y: y - p, width: bw, height: bh, cornerRadius: r)
     // Bend each long side once like a hand going around; run past start
     let closed = pts + [pts[0], pts[1]]
@@ -314,7 +310,7 @@ func write(x: CGFloat, y: CGFloat, _ text: String, size: CGFloat = 24, anchor: S
 
 // MARK: - Num
 
-/// num(x, y, n): a numbered badge (1, 2, 3 ...) for step order.
+/// num(x, y, n): a small circled number that marks the order of steps.
 func num(x: CGFloat, y: CGFloat, _ n: Int, radius: CGFloat? = nil) -> [VisualAction] {
     let r = radius ?? 9
     var actions: [VisualAction] = []
@@ -374,7 +370,7 @@ func underline(x: CGFloat, y: CGFloat, w: CGFloat) -> [VisualAction] {
 
 // MARK: - Connect
 
-/// connect(a, b, label): a curved arrow from one real thing to another.
+/// connect(a, b, label): an arched arrow linking two things on screen.
 func connect(a: CGPoint, b: CGPoint, label: String? = nil, bend: CGFloat = 0.2) -> [VisualAction] {
     // Build a curved path: control point offset perpendicular to the chord
     let dx = b.x - a.x, dy = b.y - a.y
@@ -487,5 +483,6 @@ func roundedRectPoints(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, 
 }
 
 private func pillSize(_ str: String, size: CGFloat) -> [CGFloat] {
-    [round(CGFloat(str.count) * size * 0.58 + size * 1.9), round(size * 1.9)]
+    // Rough width of handwritten text plus padding on both sides.
+    [round(CGFloat(str.count) * size * 0.55 + size * 2), round(size * 1.8)]
 }

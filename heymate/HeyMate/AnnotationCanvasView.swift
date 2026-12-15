@@ -104,7 +104,7 @@ private struct AnnotationShapeView: View {
                         seed: AnnotationCanvasView.seed(for: annotation.id),
                         wobble: style.dash == nil && !style.wash
                     )
-                    .fill(markColor.opacity(0.07 * ink))
+                    .fill(markColor.opacity(0.09 * ink))
                     WobbledPolylineShape(
                         points: annotation.points, close: true,
                         seed: AnnotationCanvasView.seed(for: annotation.id),
@@ -281,7 +281,7 @@ struct InkLoopShape: Shape {
     /// the pen tip and the inked trim follow the identical wobble.
     static func sampledPoints(center: CGPoint, radius: CGSize, seed: Double, wobble: Bool = true) -> [CGPoint] {
         let points = (0..<samples).map { index in
-            let angle = -1.9 + Double(index) / Double(samples) * 2 * .pi
+            let angle = -2.2 + Double(index) / Double(samples) * 2 * .pi
             return CGPoint(x: center.x + CGFloat(cos(angle)) * radius.width,
                            y: center.y + CGFloat(sin(angle)) * radius.height)
         }
@@ -330,8 +330,8 @@ private struct ArrowShape: Shape {
         path.addLine(to: end)
 
         let angle = atan2(end.y - start.y, end.x - start.x)
-        let headLength: CGFloat = 16
-        let headSpread: CGFloat = .pi / 7
+        let headLength: CGFloat = 14
+        let headSpread: CGFloat = .pi / 6
 
         path.addLine(to: CGPoint(
             x: end.x - headLength * cos(angle - headSpread),
@@ -369,7 +369,7 @@ struct SpatialDraftView: View {
         PolylineShape(points: points, close: false)
             .stroke(
                 DS.Colors.warning,
-                style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [8, 5])
+                style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round, dash: [9, 6])
             )
             .shadow(color: DS.Colors.warning.opacity(0.5), radius: 4)
     }
@@ -413,12 +413,12 @@ nonisolated enum DrawingInkTiming {
         if annotation.kind == .caption { return 0.4 + Double(annotation.label?.count ?? 0) * 0.015 }
         let length: CGFloat
         if annotation.kind == .circle {
-            length = .pi * (annotation.radius.width + annotation.radius.height) * 1.06
+            length = .pi * (annotation.radius.width + annotation.radius.height) * 1.04
         } else {
             let points = DrawingStrokeSampler.points(for: annotation)
             length = zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
         }
-        return min(max(Double(length / 600), 0.14), 0.7) + (annotation.kind == .arrow ? 0.16 : 0)
+        return min(max(Double(length / 640), 0.15), 0.75) + (annotation.kind == .arrow ? 0.12 : 0)
     }
     static func bounds(_ annotation: ResolvedAnnotation) -> CGRect {
         switch annotation.kind {
@@ -445,7 +445,7 @@ private struct DrawingStrokeShape<Source: Shape>: Shape {
     }
     func path(in rect: CGRect) -> Path {
         let sourcePath = source.path(in: rect)
-        // Screen pen uses one even 3.5 pt width with native round caps and joins.
+        // Screen pen uses one even 3.25 pt width with native round caps and joins.
         // Avoid overlapping filled cap polygons, which can cancel winding at tips.
         if case .screenPen = brush {
             return sourcePath.strokedPath(StrokeStyle(lineWidth: brush.width, lineCap: .round,

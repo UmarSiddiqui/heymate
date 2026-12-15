@@ -54,7 +54,7 @@ struct TaperedStrokeBuilder {
         }
         let modulatedWidths = widths.enumerated().map { index, width in
             let u = distances[index] / max(distances.last!, 0.001)
-            return width * (0.94 + 0.06 * sin(u / 7))
+            return width * (0.95 + 0.05 * sin(u * 2.5))
         }
 
         // Compute perpendicular offsets for each sample point.
@@ -169,7 +169,7 @@ struct CatmullRomSpline {
 }
 
 /// Dash runs remain separate so renderers never connect across an off interval.
-func drawingDashedRuns(points: [CGPoint], dash: DrawingDash = [8, 5]) -> [[CGPoint]] {
+func drawingDashedRuns(points: [CGPoint], dash: DrawingDash = [9, 6]) -> [[CGPoint]] {
     guard points.count > 1, !dash.isEmpty, dash.allSatisfy({ $0.isFinite && $0 > 0 }) else { return [points] }
     let pattern = dash.count.isMultiple(of: 2) ? dash : dash + dash
     var runs: [[CGPoint]] = [], run: [CGPoint] = []

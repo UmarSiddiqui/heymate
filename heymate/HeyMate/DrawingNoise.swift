@@ -68,7 +68,7 @@ func drawingWobbledPolyline(
 
     for (a, b) in zip(vertices, vertices.dropFirst()) {
         let length = hypot(b.x - a.x, b.y - a.y)
-        let bow = (length < 24 ? length * 0.03 : min(max(length * 0.03, 2), 7)) * amplitude
+        let bow = (length < 20 ? length * 0.025 : min(max(length * 0.025, 1.5), 6)) * amplitude
         let sign: CGFloat = noise.next() < 0 ? -1 : 1
         let steps = max(2, Int((length / max(maxSegment, 0.1)).rounded(.up)))
         for step in 1...steps {

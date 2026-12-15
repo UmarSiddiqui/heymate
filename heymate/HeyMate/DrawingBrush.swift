@@ -77,11 +77,11 @@ enum DrawingBrush: Equatable, Sendable {
     }
 
     /// Default brushes for each tool, tuned so drawings read as one family.
-    static let screenPen = DrawingBrush.screenPen(width: 3.5, alpha: 1.0)
-    static let pen = DrawingBrush.pen(width: 2.8, alpha: 1.0)
-    static let marker = DrawingBrush.marker(width: 8.0, alpha: 0.9)
-    static let pencil = DrawingBrush.pencil(width: 1.8, alpha: 0.85)
-    static let brush = DrawingBrush.brush(width: 6.0, alpha: 0.95)
+    static let screenPen = DrawingBrush.screenPen(width: 3.25, alpha: 1.0)
+    static let pen = DrawingBrush.pen(width: 2.5, alpha: 1.0)
+    static let marker = DrawingBrush.marker(width: 7.0, alpha: 0.88)
+    static let pencil = DrawingBrush.pencil(width: 1.6, alpha: 0.8)
+    static let brush = DrawingBrush.brush(width: 5.5, alpha: 0.92)
     static let highlighter = DrawingBrush.highlighter(width: 10.0, alpha: 0.35)
     static let wash = DrawingBrush.wash(width: 1.0, alpha: 0.25)
 }
@@ -140,7 +140,7 @@ enum DrawingColor: Equatable, Sendable {
 
     /// The colour used for soft glows behind marks (lower opacity than the mark itself).
     var glow: Color {
-        color.opacity(0.65)
+        color.opacity(0.6)
     }
 }
 

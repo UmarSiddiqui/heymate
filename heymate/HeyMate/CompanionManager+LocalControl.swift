@@ -210,7 +210,7 @@ extension CompanionManager {
                     center: nil, radius: nil, rect: nil,
                     label: label, ttlMs: nil,
                     style: DrawingStyle(brush: .screenPen, color: .mateInk,
-                                        dash: [8, 5], glow: true, wash: false)
+                                        dash: [9, 6], glow: true, wash: false)
                 ))
             case "frame":
                 guard let x = cmd["x"] as? Double, let y = cmd["y"] as? Double,
@@ -225,7 +225,7 @@ extension CompanionManager {
                     points: pts.map { [Double($0.x), Double($0.y)] },
                     center: nil, radius: nil, rect: nil,
                     label: nil, ttlMs: nil,
-                    style: DrawingStyle(brush: .wash(width: 1, alpha: 0.07), color: .mateInk,
+                    style: DrawingStyle(brush: .wash(width: 1, alpha: 0.09), color: .mateInk,
                                         glow: false, wash: true)
                 ))
                 actions.append(VisualAction(
@@ -234,7 +234,7 @@ extension CompanionManager {
                     center: nil, radius: nil, rect: nil,
                     label: label, ttlMs: nil,
                     style: DrawingStyle(brush: .screenPen, color: .mateInk,
-                                        dash: [8, 5], glow: true, wash: false)
+                                        dash: [9, 6], glow: true, wash: false)
                 ))
             case "ring":
                 guard let x = cmd["x"] as? Double, let y = cmd["y"] as? Double,
@@ -357,7 +357,7 @@ extension CompanionManager {
                 }
                 guard points.count >= 2 else { continue }
                 let closed = points + [points[0]]
-                let traceStyle = DrawingStyle(brush: .wash(width: 1, alpha: 0.07), color: .mateInk,
+                let traceStyle = DrawingStyle(brush: .wash(width: 1, alpha: 0.09), color: .mateInk,
                                               glow: false, wash: true)
                 let traceClosedPoints = closed.map { [Double($0.x), Double($0.y)] }
                 actions.append(VisualAction(
