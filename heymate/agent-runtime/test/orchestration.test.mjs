@@ -83,7 +83,7 @@ test('script timeout bounds non-cooperative tool cleanup and reports unknown out
   assert.equal((await runToolProgram('return 9', { hasTool: () => false })).output, '9');
 });
 
-test('H1 early reads start before stream end, run once and refuse inactive/browser/write tools', async () => {
+test('early reads start before stream end, run once and refuse inactive/browser/write tools', async () => {
   let calls = 0;
   const tool = { name: 'fixture_read', parameters, async execute() { calls++; await delay(5); return { content: [{ type: 'text', text: 'observed' }] }; } };
   const chrome = { ...tool, name: 'chrome' };
@@ -100,7 +100,7 @@ test('H1 early reads start before stream end, run once and refuse inactive/brows
 });
 
 test('real Pi streams early reads then executes script through approved write and journal', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'heymate-h1-port-'));
+  const root = await mkdtemp(path.join(os.tmpdir(), 'heymate-port-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const home = path.join(root, 'Agent'); await mkdir(home);
   const workspace = path.join(root, 'work'); await mkdir(workspace);
@@ -147,16 +147,16 @@ test('real Pi streams early reads then executes script through approved write an
   const journal = new StepJournal({ home, sessionID: id });
   assert.equal(journal.modelResults(state.record.activeTurnID).length, 3);
   assert.equal(journal.completedAnswer(state.record.activeTurnID), 'Verified fixture final.');
-  const stats = await readFile(path.join(home, 'logs/request-stats.jsonl'), 'utf8');
+  const stats = await readFile(path.join(home, 'logs/agent-timing.jsonl'), 'utf8');
   assert.match(stats, /"name":"write"/); assert.doesNotMatch(stats, /through the script runner/);
-  const readsLogged = stats.trim().split('\n').map(JSON.parse).filter(row => row.kind === 'tool_call' && row.name === 'fixture_read');
+  const readsLogged = stats.trim().split('\n').map(JSON.parse).filter(row => row.type === 'tool' && row.name === 'fixture_read');
   assert.equal(readsLogged.length, 3);
-  assert.equal(readsLogged.filter(row => row.early).length, 1);
-  assert.ok(readsLogged.find(row => row.early).exec_ms >= 0);
+  assert.equal(readsLogged.filter(row => row.prefetched).length, 1);
+  assert.ok(readsLogged.find(row => row.prefetched).runMs >= 0);
 });
 
 test('restart restores only host-verified final checkpoint without invoking a session', async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'heymate-h1-restart-'));
+  const root = await mkdtemp(path.join(os.tmpdir(), 'heymate-restart-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const home = path.join(root, 'Agent'); await mkdir(home);
   const harness = new HeyMateHarness({ home, access: {}, createSession() { throw new Error('Must not execute'); } });

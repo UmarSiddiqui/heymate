@@ -248,7 +248,7 @@ export async function createPiSession({ home, record, access, tools, approve, em
       if (turn.stallTimer) clearTimeout(turn.stallTimer);
       stats({ steps: turn.steps, tools: turn.tools, ms: Date.now() - turn.started,
         first_text_ms: turn.firstText === null ? null : turn.firstText - turn.started,
-        usage: turn.usage, nudged: turn.nudged, limit: session.limitReached ?? null, model: model.id, h1: telemetry.snapshot() });
+        usage: turn.usage, nudged: turn.nudged, limit: session.limitReached ?? null, model: model.id, timing: telemetry.totals() });
       turn = null;
     }
     if (event.type === 'tool_execution_start' && turn) { turn.activeTools++; armStall(); }

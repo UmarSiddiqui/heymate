@@ -22,12 +22,12 @@ def verify(root):
         # Exercise the packaged WASM dependency from the copied payload, not
         # this checkout's node_modules. No GUI, credentials or external tools.
         probe = '''
-const { runRecoveredScript } = await import(process.argv[1]);
-const result = await runRecoveredScript('text(await tools.fixture({value:7}))', {
+const { runToolProgram } = await import(process.argv[1]);
+const result = await runToolProgram('print(await tools.fixture({value:7}))', {
   hasTool: name => name === 'fixture',
   callTool: async () => ({text:'{"value":7}',ok:true})
 });
-if (!result.ok || result.calls !== 1 || !result.output.includes('7')) throw Error('Packaged H1 runner failed');
+if (!result.ok || result.calls !== 1 || !result.output.includes('7')) throw Error('Packaged tool-program runner failed');
 console.log('PASS: packaged script runner and QuickJS WASM execute isolated tool program.');
 '''
         subprocess.run([str(root / 'bin/node'), '--input-type=module', '-e', probe,

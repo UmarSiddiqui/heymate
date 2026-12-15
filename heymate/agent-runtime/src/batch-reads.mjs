@@ -1,4 +1,4 @@
-// HeyMate's bounded equivalent of H1 read batching. No model-written JS is
+// batch_read: several read-only tool calls in one step. No model-written JS is
 // evaluated: each call still crosses its original scoped tool boundary.
 export function batchReadTool(entries) {
   const allowed = new Map(entries.map(({ tool, allows = () => true }) => [tool.name, { tool, allows }]));

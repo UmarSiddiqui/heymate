@@ -60,13 +60,12 @@ test('custom API uses real Pi request adapter, private credential and persisted 
     await session.prompt('Test local fixture only.');
     assert.equal(session.getLastAssistantText(), 'Verified custom API.');
     assert.equal(authorization, 'Bearer fixture-private-key'); assert.equal(requestedModel, 'fixture-model');
-    const recorded = await readFile(path.join(f.home, 'logs/request-stats.jsonl'), 'utf8');
-    const request = recorded.trim().split('\n').map(JSON.parse).find(row => row.kind === 'model_request');
-    assert.equal(request.status, 200);
-    assert.equal(request.first_byte_observation, 'response_headers');
-    assert.ok(request.t_first_byte >= request.t_send);
-    assert.ok(request.t_first_output >= request.t_first_byte);
-    assert.ok(request.t_end >= request.t_first_output);
+    const recorded = await readFile(path.join(f.home, 'logs/agent-timing.jsonl'), 'utf8');
+    const request = recorded.trim().split('\n').map(JSON.parse).find(row => row.type === 'model');
+    assert.equal(request.httpStatus, 200);
+        assert.ok(request.headersAt >= request.sentAt);
+    assert.ok(request.firstOutputAt >= request.headersAt);
+    assert.ok(request.endedAt >= request.firstOutputAt);
     assert.doesNotMatch(recorded, /fixture-private-key|Test local fixture only|Verified custom API/);
   } finally { session.dispose(); }
   await assert.rejects(f.harness.modelSet({ provider: 'heymate-custom', model: 'fixture-model', base_url: 'https://another.example/v1' }), /Enter a key/);
