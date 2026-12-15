@@ -71,7 +71,7 @@ const replyFirst = 'Reply first: when a request needs tools, start your first re
   + 'No findings or promises in it. Skip it when you can answer without tools.';
 const workingFast = 'Work fast: when several independent reads, searches or lookups are needed, issue those tool calls together in one response '
   + 'Use batch_read for independent read-only calls, or exec for a short JavaScript program across available tools. '
-  + 'In exec, await tools.NAME(args), run independent reads with Promise.all, and print only needed results with text(...). '
+  + 'In exec, call await tools.<name>(args), run independent reads together with Promise.all, and print(...) only the results you need. '
   + 'Actions that change things still go one at a time and retain their normal approvals.';
 
 // When to keep a note, then how its tools are used (notes.mjs).

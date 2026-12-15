@@ -17,14 +17,14 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 test('script runner overlaps reads, parses results and prints bounded output', async () => {
   let active = 0, peak = 0;
-  const result = await runToolProgram('text(await Promise.all([tools.read({}), tools.read({})])); text("x".repeat(25000));', {
+  const result = await runToolProgram('print(await Promise.all([tools.read({}), tools.read({})])); print("x".repeat(25000));', {
     hasTool: name => name === 'read', callTool: async () => {
       active++; peak = Math.max(peak, active); await delay(15); active--;
       return { text: '{"value":1}', ok: true };
     }
   });
   assert.equal(result.ok, true); assert.equal(result.calls, 2); assert.equal(peak, 2);
-  assert.match(result.output, /"value": 1/); assert.match(result.output, /cut at/); assert.ok(result.output.length < 20100);
+  assert.match(result.output, /"value": 1/); assert.match(result.output, /output stopped at/); assert.ok(result.output.length < 20100);
 });
 
 test('script heap has no host filesystem/network and preserves tool errors', async () => {
@@ -34,7 +34,7 @@ test('script heap has no host filesystem/network and preserves tool errors', asy
   const failed = await runToolProgram('await tools.failed({})', options);
   assert.equal(failed.ok, false); assert.match(failed.output, /Fixture refused/);
   const unknown = await runToolProgram('await tools.missing({})', options);
-  assert.equal(unknown.ok, false); assert.match(unknown.output, /There is no tool/);
+  assert.equal(unknown.ok, false); assert.match(unknown.output, /No tool is called missing/);
 });
 
 test('script cancellation and CPU limits stop programs; fresh execution recovers', async () => {
@@ -54,7 +54,7 @@ test('script adapter serializes writes and rejects invalid nested arguments', as
     return { content: [{ type: 'text', text: String(value) }] };
   } };
   const tool = scriptTool([write]);
-  const out = await tool.execute('script', { code: 'text(await Promise.all([tools.fixture_write({value:1}),tools.fixture_write({value:2})]));' });
+  const out = await tool.execute('script', { code: 'print(await Promise.all([tools.fixture_write({value:1}),tools.fixture_write({value:2})]));' });
   assert.equal(out.isError, false); assert.equal(count, 2); assert.equal(peak, 1);
   const bad = await tool.execute('bad', { code: 'await tools.fixture_write({value:"wrong"})' });
   assert.equal(bad.isError, true); assert.equal(count, 2);
@@ -113,7 +113,7 @@ test('real Pi streams early reads then executes script through approved write an
     streamSimple: model => {
       rounds++;
       const content = rounds === 1 ? [{ type: 'toolCall', id: 'early1', name: 'fixture_read', arguments: { value: 1 } }]
-        : rounds === 2 ? [{ type: 'toolCall', id: 'script1', name: 'exec', arguments: { code: `text(await Promise.all([tools.fixture_read({value:2}),tools.fixture_read({value:3})])); await tools.write({path:${JSON.stringify(artifact)},content:"through the script runner"});` } }]
+        : rounds === 2 ? [{ type: 'toolCall', id: 'script1', name: 'exec', arguments: { code: `print(await Promise.all([tools.fixture_read({value:2}),tools.fixture_read({value:3})])); await tools.write({path:${JSON.stringify(artifact)},content:"through the script runner"});` } }]
         : [{ type: 'text', text: 'Verified fixture final.' }];
       const message = { role: 'assistant', api: 'openai-completions', provider: 'anthropic', model: model.id, content,
         usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
