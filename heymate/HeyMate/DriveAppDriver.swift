@@ -118,6 +118,7 @@ final class DriveAppDriver: DriveAppDriving {
         switch decision {
         case .press(let token):
             guard let element = snapshot.element(withToken: token) else { throw DriveActionError.missingElement(token) }
+            try confirmUnchanged(element)
             let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
             lastPoint = center
             onWillAct?(center)
@@ -130,6 +131,7 @@ final class DriveAppDriver: DriveAppDriving {
         case .type(let token, let modelText, let submit):
             var text = modelText
             if let token, let element = snapshot.element(withToken: token) {
+                try confirmUnchanged(element)
                 if let supplied = DriveEngine.suppliedValue(for: element, values: request.values) { text = supplied }
                 let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
                 lastPoint = center
@@ -182,6 +184,8 @@ final class DriveAppDriver: DriveAppDriving {
         case .drag(let fromToken, let toToken):
             guard let from = snapshot.element(withToken: fromToken) else { throw DriveActionError.missingElement(fromToken) }
             guard let to = snapshot.element(withToken: toToken) else { throw DriveActionError.missingElement(toToken) }
+            try confirmUnchanged(from)
+            try confirmUnchanged(to)
             let end = CGPoint(x: to.frame.midX, y: to.frame.midY)
             lastPoint = end
             _ = try await run(.drag(from: CGPoint(x: from.frame.midX, y: from.frame.midY), to: end))
@@ -194,6 +198,35 @@ final class DriveAppDriver: DriveAppDriving {
         case .done, .blocked:
             return ""
         }
+    }
+
+    /// Reads the target again through its own handle, right before acting,
+    /// and refuses to act if it moved, changed or went away since the read
+    /// the model chose from.
+    private func confirmUnchanged(_ element: DriveElement) throws {
+        let current = handles[element.token].flatMap(Self.observation(of:))
+        let check = DriveTargetCheck.compare(element, with: current)
+        guard check.isSafeToAct else { throw DriveTargetChangedError(label: element.label, check: check) }
+    }
+
+    /// How an element looks now, read the way `snapshot` reads it (same
+    /// role, same label order). Nil when the element no longer exists.
+    private static func observation(of element: AXUIElement) -> DriveTargetObservation? {
+        guard let role = attribute(element, kAXRoleAttribute) as? String,
+              let frame = AccessibilityElementFinder.globalFrame(of: element) else { return nil }
+        let subrole = attribute(element, kAXSubroleAttribute) as? String
+        let value = text(element, kAXValueAttribute)
+        let label = [
+            text(element, kAXTitleAttribute), text(element, kAXDescriptionAttribute),
+            text(element, kAXPlaceholderValueAttribute), text(element, kAXHelpAttribute), value,
+        ].compactMap { $0 }.first ?? ""
+        return DriveTargetObservation(
+            role: subrole == "AXSearchField" ? "AXSearchField" : role,
+            label: label,
+            value: value,
+            frame: frame,
+            isEnabled: (attribute(element, kAXEnabledAttribute) as? Bool) ?? true
+        )
     }
 
     /// The drive's own yes covers each step it takes; the executor still

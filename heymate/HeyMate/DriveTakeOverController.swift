@@ -125,6 +125,9 @@ final class DriveTakeOverController: ObservableObject {
     static let fastLaneDisabledKey = "heymate.drive.fastLaneDisabled"
     /// Between queued presses the next key is already on screen.
     static let plannedSettleDelay: Duration = .milliseconds(120)
+    /// Skipped steps in a row, because the target moved or changed between
+    /// reading the window and acting, before the drive gives up.
+    static let maximumTargetChanges = 3
     /// The person's hand is still on the mouse after pressing Take over.
     static let startGrace: TimeInterval = 1.2
 
@@ -313,6 +316,7 @@ final class DriveTakeOverController: ObservableObject {
 
             let decider = makeDecider()
             var consecutiveFailures = 0
+            var consecutiveTargetChanges = 0
             var lastStepFailed = false
             var plan: DrivePlan?
             let fastLaneEnabled = !UserDefaults.standard.bool(forKey: Self.fastLaneDisabledKey)
@@ -399,6 +403,7 @@ final class DriveTakeOverController: ObservableObject {
                     let outcome = try await driver.perform(decision, in: snapshot, request: request, screenshot: screenshot)
                     log(decision, snapshot: snapshot, outcome: outcome)
                     consecutiveFailures = 0
+                    consecutiveTargetChanges = 0
                     lastStepFailed = false
                     if case .openApplication(let name) = decision, let opened = Self.runningApplication(named: name) {
                         processIdentifier = opened.processIdentifier
@@ -406,6 +411,17 @@ final class DriveTakeOverController: ObservableObject {
                     }
                 } catch is CancellationError {
                     throw CancellationError()
+                } catch let changed as DriveTargetChangedError {
+                    // Nothing was clicked or typed. Look at the window again
+                    // rather than acting on whatever now sits there.
+                    log(decision, snapshot: snapshot, outcome: changed.localizedDescription)
+                    HeyMateLog.log("🚗 Drive: \(changed.localizedDescription)")
+                    overlay.update(step: steps, status: "That moved, looking again")
+                    plan = nil
+                    consecutiveTargetChanges += 1
+                    if consecutiveTargetChanges >= Self.maximumTargetChanges {
+                        finalStatus = .actionFailed("the window kept changing before heyMate could act")
+                    }
                 } catch {
                     log(decision, snapshot: snapshot, outcome: "failed: \(error.localizedDescription)")
                     consecutiveFailures += 1
