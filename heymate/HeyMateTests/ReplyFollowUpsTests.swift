@@ -98,7 +98,7 @@ struct ReplyFollowUpsTests {
     }
 
     @Test func partialMetadataNeverAppearsInLiveReply() {
-        #expect(ReplyFollowUps.withoutStreamingBlock("An answer.\n<NEXT_AC") == "An answer.")
+        #expect(ReplyFollowUps.withoutStreamingBlock("An answer.\n<FOLLOW_U") == "An answer.")
         #expect(ReplyFollowUps.withoutStreamingBlock("An answer.\n<-- keep this") == "An answer.\n<-- keep this")
         #expect(ReplyFollowUps.split("An answer.\n<FOLLOW_UPS>\nA suggestion").text == "An answer.")
     }
