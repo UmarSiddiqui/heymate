@@ -35,7 +35,9 @@ struct SupportDiagnosticsExport: View {
         let counts = Dictionary(grouping: manager.agentRuns, by: \.status.rawValue)
             .map { "\($0.key): \($0.value.count)" }.sorted().joined(separator: "\n")
         let quiet = manager.agentRuns.filter { !AgentProgressHealth.summary(for: $0).isEmpty }.count
-        return """
+        // Counts only today; redacted anyway so a field added later can't
+        // carry a key into a file the person shares.
+        return SecretRedaction.redact("""
         \(SupportLinks.diagnosticsSummary)
         Diagnostic schema: 1
         Generated: \(ISO8601DateFormatter().string(from: Date()))
@@ -46,7 +48,7 @@ struct SupportDiagnosticsExport: View {
         Discovered skills: \(manager.discoveredSkills.count)
         Active skills: \(manager.loadedSkills.count)
         Note: heartbeats indicate runner liveness, not meaningful work.
-        """
+        """)
     }
 
     private func save() {

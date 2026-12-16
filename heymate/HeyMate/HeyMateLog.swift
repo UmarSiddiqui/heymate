@@ -11,7 +11,9 @@
 //
 //  The file rolls over to heymate.1.log at 1 MB, so it never holds more than
 //  about 2 MB. Lines carry timings, counts, and states — never transcripts,
-//  replies, or keys. The unit-test host writes to its scratch folder instead.
+//  replies, or keys; anything shaped like a key is replaced with [REDACTED]
+//  before it is written (`SecretRedaction`). The unit-test host writes to
+//  its scratch folder instead.
 //
 
 import Foundation
@@ -32,6 +34,9 @@ nonisolated enum HeyMateLog {
 
     /// Writes one line. `category` defaults to the calling file's name.
     static func log(_ message: String, category: String? = nil, fileID: String = #fileID) {
+        // Lines aren't meant to carry keys, but an error or a tool's output
+        // can. Both the unified log and the file get the redacted line.
+        let message = SecretRedaction.redact(message)
         let resolvedCategory = category ?? categoryName(fromFileID: fileID)
         logger(for: resolvedCategory).log("\(message, privacy: .public)")
         let line = "\(timestampFormatter.string(from: Date())) [\(resolvedCategory)] \(message)\n"
