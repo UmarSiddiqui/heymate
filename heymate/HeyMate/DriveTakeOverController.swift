@@ -113,6 +113,9 @@ final class DriveTakeOverController: ObservableObject {
     private let watchesInput: Bool
     private let captureScreen: () async -> ScreenSnapshot?
     private let settleDelay: Duration
+    /// Shared with every other job that clicks or types: a drive holds it
+    /// from its first step to its end.
+    private let inputLease: InputLease
     private var judge = DriveTakeBackJudge()
     private var driver: (any DriveAppDriving)?
     private var controlLoopTask: Task<DriveTakeOverOutcome, Never>?
@@ -140,8 +143,10 @@ final class DriveTakeOverController: ObservableObject {
         },
         settleDelay: Duration = DriveTakeOverController.defaultSettleDelay,
         requestConsent: ((DriveRequest, String) async -> Bool)? = nil,
-        watchesInput: Bool = true
+        watchesInput: Bool = true,
+        inputLease: InputLease? = nil
     ) {
+        self.inputLease = inputLease ?? .shared
         let overlay = overlay ?? DriveTakeOverOverlay()
         self.overlay = overlay
         self.requestConsent = requestConsent ?? { request, applicationName in
@@ -280,6 +285,16 @@ final class DriveTakeOverController: ObservableObject {
             guard await requestConsent(request, applicationName) else {
                 return finish(identifier: identifier, goal: request.goal, steps: 0, status: .declined)
             }
+            try Task.checkCancellation()
+
+            // One acting job at a time: if something else is clicking or
+            // typing, this drive stops before it starts rather than act
+            // over it.
+            guard let lease = await inputLease.acquire(owner: "a drive in \(applicationName)") else {
+                return finish(identifier: identifier, goal: request.goal, steps: 0,
+                    status: .blocked(reason: "another heyMate task (\(inputLease.holder?.owner ?? "unknown")) is using the mouse and keyboard"))
+            }
+            defer { inputLease.release(lease) }
             try Task.checkCancellation()
 
             controlStartedAt = Date()

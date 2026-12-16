@@ -428,15 +428,21 @@ extension CompanionManager {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let reason = "Type \"\(text.prefix(80))\" into the field you pointed at."
-                self.computerUseCoordinator.beginDrive()
-                defer { self.computerUseCoordinator.endDrive() }
-                var clickRan = false
-                let clicked = await self.computerUseCoordinator.perform(.clickPoint(point), statedReason: reason,
-                    validateTarget: validate, didExecute: { clickRan = true })
-                HeyMateLog.log("🖍️ Drawing typeText click at \(Int(point.x)),\(Int(point.y)): \(clicked)")
-                guard clickRan, self.computerUseCoordinator.takeBackReason == nil else { return }
-                let typed = await self.computerUseCoordinator.perform(.typeText(text), statedReason: reason, validateTarget: focused)
-                HeyMateLog.log("🖍️ Drawing typeText: \(typed)")
+                // Click and type as one job, so nothing else acts in between.
+                let ran = await self.computerUseCoordinator.inputLease.withLease(owner: "typing into a field") {
+                    self.computerUseCoordinator.beginDrive()
+                    defer { self.computerUseCoordinator.endDrive() }
+                    var clickRan = false
+                    let clicked = await self.computerUseCoordinator.perform(.clickPoint(point), statedReason: reason,
+                        validateTarget: validate, didExecute: { clickRan = true })
+                    HeyMateLog.log("🖍️ Drawing typeText click at \(Int(point.x)),\(Int(point.y)): \(clicked)")
+                    guard clickRan, self.computerUseCoordinator.takeBackReason == nil else { return }
+                    let typed = await self.computerUseCoordinator.perform(.typeText(text), statedReason: reason, validateTarget: focused)
+                    HeyMateLog.log("🖍️ Drawing typeText: \(typed)")
+                }
+                if ran == nil {
+                    self.copyForDrawing(text, note: "Copied — another task is using the keyboard, paste it with ⌘V")
+                }
             }
         case "open": openDrawingPage(text)
         case "handoff":

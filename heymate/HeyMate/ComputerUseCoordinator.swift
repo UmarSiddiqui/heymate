@@ -88,6 +88,10 @@ final class ComputerUseCoordinator: ObservableObject {
     private let takeBackWatcher: any ComputerUseTakeBackWatching
     private var isWatchingForTakeBack = false
 
+    /// Shared with drives and every other job that clicks or types, so
+    /// only one of them acts at a time.
+    let inputLease: InputLease
+
     /// The executor call in flight, cancelled on take-back.
     private var currentExecution: Task<ComputerUseOutcome, Error>?
 
@@ -112,9 +116,11 @@ final class ComputerUseCoordinator: ObservableObject {
     init(
         userDefaults: UserDefaults = .standard,
         executor: (any ComputerUseExecuting)? = nil,
-        takeBackWatcher: (any ComputerUseTakeBackWatching)? = nil
+        takeBackWatcher: (any ComputerUseTakeBackWatching)? = nil,
+        inputLease: InputLease? = nil
     ) {
         self.userDefaults = userDefaults
+        self.inputLease = inputLease ?? .shared
         self.executor = executor ?? ComputerUseExecutor()
         self.takeBackWatcher = takeBackWatcher ?? ComputerUseTakeBackMonitor()
         self.accessibilityTrustCheck = { AccessibilityElementFinder.isAccessibilityTrusted }
@@ -153,8 +159,21 @@ final class ComputerUseCoordinator: ObservableObject {
             approvalToken = .grantedByUser(forRequestID: request.id)
         }
 
+        // Input waits for any other job that is clicking or typing; a run
+        // that already holds the lease goes straight on.
+        var lease: InputLeaseHolder?
+        if action.risk > .readOnly {
+            guard let acquired = await inputLease.acquire(owner: "computer control") else {
+                lastOutcomeSummary = "Skipped: another task is using the mouse and keyboard."
+                return inputLease.busyMessage
+            }
+            lease = acquired
+        }
+        defer { if let lease { inputLease.release(lease) } }
+
         do {
             try Task.checkCancellation()
+            if let takeBackReason, action.risk > .readOnly { return takeBackReason.modelMessage }
             guard validateTarget?() != false else { return "The target moved or is no longer visible. No action was taken." }
             let executor = executor
             let execution = Task { try await executor.execute(request, approval: approvalToken) }

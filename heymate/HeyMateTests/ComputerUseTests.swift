@@ -315,6 +315,63 @@ struct ComputerUseConsentTests {
 }
 
 @MainActor
+@Suite(.serialized)
+struct ComputerUseInputLeaseTests {
+
+    @Test func inputWaitsForAnotherJobThenGivesUp() async throws {
+        let harness = try ConsentHarness()
+        defer { harness.cleanUp() }
+        harness.defaults.set(true, forKey: ComputerUseCoordinator.alwaysAllowPreferenceKey)
+        let drive = try #require(await harness.inputLease.acquire(owner: "a drive in Mail"))
+
+        let result = await harness.coordinator.perform(.clickElement(label: "Send"), statedReason: "send it")
+
+        #expect(result == InputLease.busyMessage(holder: "a drive in Mail"))
+        #expect(harness.executor.executionCount == 0)
+        #expect(harness.inputLease.holder == drive)
+    }
+
+    @Test func readingTheScreenNeedsNoLease() async throws {
+        let harness = try ConsentHarness()
+        defer { harness.cleanUp() }
+        _ = await harness.inputLease.acquire(owner: "a drive in Mail")
+
+        let result = await harness.coordinator.perform(.screenshot(displayIndex: nil), statedReason: "look")
+
+        #expect(result == ConsentHarness.executedSummary)
+        #expect(harness.executor.executionCount == 1)
+    }
+
+    @Test func aSingleActionLetsGoWhenItIsDone() async throws {
+        let harness = try ConsentHarness()
+        defer { harness.cleanUp() }
+        harness.defaults.set(true, forKey: ComputerUseCoordinator.alwaysAllowPreferenceKey)
+
+        let result = await harness.coordinator.perform(.clickElement(label: "Send"), statedReason: "send it")
+
+        #expect(result == ConsentHarness.executedSummary)
+        #expect(harness.inputLease.holder == nil)
+    }
+
+    @Test func actionsInsideARunUseTheRunsLease() async throws {
+        let harness = try ConsentHarness()
+        defer { harness.cleanUp() }
+        harness.defaults.set(true, forKey: ComputerUseCoordinator.alwaysAllowPreferenceKey)
+
+        let results = await harness.inputLease.withLease(owner: "guided actions") {
+            let first = await harness.coordinator.perform(.clickElement(label: "To"), statedReason: "address it")
+            let heldBetween = harness.inputLease.holder?.owner
+            let second = await harness.coordinator.perform(.typeText("hello"), statedReason: "address it")
+            return [first, heldBetween ?? "nobody", second]
+        }
+
+        #expect(results == [ConsentHarness.executedSummary, "guided actions", ConsentHarness.executedSummary])
+        #expect(harness.executor.executionCount == 2)
+        #expect(harness.inputLease.holder == nil)
+    }
+}
+
+@MainActor
 private final class RecordingComputerUseExecutor: ComputerUseExecuting {
     var onWillSynthesizeInput: ((CGPoint) -> Void)?
     private(set) var executionCount = 0
@@ -341,13 +398,15 @@ private struct ConsentHarness {
     let defaults: UserDefaults
     let executor: RecordingComputerUseExecutor
     let coordinator: ComputerUseCoordinator
+    /// Its own lease, so parallel tests never wait on each other.
+    let inputLease = InputLease(wait: .milliseconds(100))
 
     init() throws {
         suiteName = "heymate.computerUseConsent.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         let executor = RecordingComputerUseExecutor()
-        let coordinator = ComputerUseCoordinator(userDefaults: defaults, executor: executor)
+        let coordinator = ComputerUseCoordinator(userDefaults: defaults, executor: executor, inputLease: inputLease)
         coordinator.isEnabled = true
         coordinator.accessibilityTrustCheck = { true }
         self.defaults = defaults
