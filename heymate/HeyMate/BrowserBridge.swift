@@ -853,6 +853,13 @@ final class BrowserBridge: ObservableObject {
                 try? fileManager.removeItem(at: target)
                 try? fileManager.copyItem(at: file, to: target)
             }
+            // Drop files an older app version left behind, so the loaded
+            // extension holds exactly what this build ships.
+            let shipped = Set(files.map(\.lastPathComponent))
+            for old in (try? fileManager.contentsOfDirectory(at: destination, includingPropertiesForKeys: nil)) ?? []
+            where !shipped.contains(old.lastPathComponent) {
+                try? fileManager.removeItem(at: old)
+            }
         }
         // The retired Python relay; the signed helper replaces it.
         try? fileManager.removeItem(at: HeyMateDataDirectory.url.appendingPathComponent("browser-host", isDirectory: true))
