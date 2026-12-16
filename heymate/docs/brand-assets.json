@@ -100,32 +100,14 @@
       "macPadding": false
     },
     {
-      "path": "heymate/HeyMate/BrowserExtension/icon-16.png",
-      "pixels": 16,
-      "background": "#191919",
-      "macPadding": false
-    },
-    {
       "path": "heymate/browser/extension/icon-16.png",
       "pixels": 16,
       "background": "#191919",
       "macPadding": false
     },
     {
-      "path": "heymate/HeyMate/BrowserExtension/icon-48.png",
-      "pixels": 48,
-      "background": "#191919",
-      "macPadding": false
-    },
-    {
       "path": "heymate/browser/extension/icon-48.png",
       "pixels": 48,
-      "background": "#191919",
-      "macPadding": false
-    },
-    {
-      "path": "heymate/HeyMate/BrowserExtension/icon-128.png",
-      "pixels": 128,
       "background": "#191919",
       "macPadding": false
     },

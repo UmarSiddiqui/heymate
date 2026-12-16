@@ -91,7 +91,6 @@ def main():
     for appearance, background in [('Light', INK), ('Dark', DARK)]:
         save(f'heymate/HeyMate/Assets.xcassets/BrandIcon{appearance}.imageset/brand-icon-{appearance.lower()}.png', 1024, background)
     for size in (16, 48, 128):
-        save(f'heymate/HeyMate/BrowserExtension/icon-{size}.png', size)
         save(f'heymate/browser/extension/icon-{size}.png', size)
     for filename, size in [('favicon-32.png', 32), ('favicon-mischief-32.png', 32), ('apple-touch.png', 180), ('apple-touch-mischief.png', 180), ('icon-192.png', 192), ('icon-mischief-192.png', 192)]:
         save(f'website/assets/img/icon/{filename}', size)
