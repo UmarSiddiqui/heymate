@@ -13,7 +13,8 @@
 
 import SwiftUI
 
-nonisolated enum SetupCheck {
+/// Main-actor bound because `HeyMatePermission`'s texts are.
+enum SetupCheck {
     enum State: Equatable {
         case ok
         case missing
@@ -42,7 +43,7 @@ nonisolated enum SetupCheck {
     }
 
     /// The AI gets this long to answer the test before it counts as a failure.
-    static let aiTimeout: Duration = .seconds(30)
+    nonisolated static let aiTimeout: Duration = .seconds(30)
     static let aiTestSystemPrompt = "You are checking that HeyMate's AI connection works. Reply with the single word OK."
     static let aiTestPrompt = "Say OK."
 
@@ -105,7 +106,6 @@ nonisolated enum SetupCheck {
     }
 
     /// One short turn through HeyMate's own agent, timed.
-    @MainActor
     static func testAI() async -> AITest {
         let started = Date()
         let client = MateAgentServeConversationClient(chatID: UUID())

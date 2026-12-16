@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import HeyMate
 
+@MainActor
 struct SetupCheckTests {
     private let required: [HeyMatePermission] = [.microphone, .screenRecording, .accessibility]
 
