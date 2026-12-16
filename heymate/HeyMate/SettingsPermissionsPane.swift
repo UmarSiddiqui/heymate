@@ -27,6 +27,7 @@ struct SettingsPermissionsPane: View {
 
     var body: some View {
         SettingsPage(tab: .permissions, navigation: navigation) {
+            SetupCheckSection(navigation: navigation)
             if !shortcutsWork {
                 shortcutsOffSection
             }
