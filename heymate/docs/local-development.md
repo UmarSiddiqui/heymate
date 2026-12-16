@@ -292,8 +292,8 @@ required foreground fallback on the tested Mac. Capture bytes stay in memory.
 uses a driver-owned temporary Chrome profile and a loopback fixture, including
 page-event verification, tab capture, and stale-ref refusal. It does not touch
 the user's existing Chrome profile. Browser setup remains outside the agent
-allowlist. `node scripts/browser_live_check.mjs` separately runs the production
-extension engine against real Chrome/CDP with a `chrome.*` adapter.
+allowlist. The production extension engine has no live Chrome check at present;
+`node --test scripts/browser_core_tests.mjs scripts/browser_port_tests.mjs` covers it with a stand-in `chrome.*` API.
 
 `bash script/test_cua_client.sh` runs the production MCP client against a delayed
 synthetic driver. Cancellation and timeout must terminate the owned embedded
@@ -405,7 +405,6 @@ Checks without installing or launching another HeyMate GUI:
 
 ```bash
 node --test scripts/browser_core_tests.mjs scripts/browser_port_tests.mjs
-CHROME_PATH='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' node scripts/browser_live_check.mjs
 bash script/test_browser_workers.sh
 HEYMATE_BROWSER_LIVE=1 HEYMATE_BROWSER_FIXTURE="$PWD/scripts/fixtures/browser-workers.py" bash script/test_browser_workers.sh
 bash script/test_cua_client.sh

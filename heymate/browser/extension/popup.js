@@ -54,7 +54,7 @@ document.querySelector("#open-app").addEventListener("click", event => {
   window.close();
 });
 
-const status = chrome.runtime.connect({ name: "heymate-connection-status" });
+const status = chrome.runtime.connect({ name: "heymate-popup-status" });
 status.onMessage.addListener(render);
 status.onDisconnect.addListener(() => {
   void chrome.runtime.lastError;
