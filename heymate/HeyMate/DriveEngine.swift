@@ -273,7 +273,8 @@ enum DriveEngine {
         snapshot: DriveSnapshot,
         step: Int,
         history: [String],
-        hasScreenshot: Bool
+        hasScreenshot: Bool,
+        appNotes: String? = nil
     ) -> String {
         var lines: [String] = []
         lines.append("Goal: \(request.goal)")
@@ -286,6 +287,7 @@ enum DriveEngine {
         }
         let neverPress = request.neverPress + defaultNeverPress
         lines.append("Never press: \(neverPress.joined(separator: ", "))")
+        if let appNotes { lines.append(appNotes) }
         if history.isEmpty {
             lines.append("History: nothing done yet.")
         } else {

@@ -101,6 +101,18 @@ struct DriveEngineTests {
         #expect(!withResult.contains("- Equals"))
     }
 
+    @Test func promptCarriesAppNotesAfterTheGuards() throws {
+        let window = snapshot([element(1, "AXButton", "New Note")])
+        let notes = AppNotes.promptSection(bundleID: "com.apple.Notes", applicationName: "Notes", personal: [:])
+        let prompt = DriveEngine.stepPrompt(request: DriveRequest(goal: "a note says hi"), snapshot: window,
+                                            step: 0, history: [], hasScreenshot: false, appNotes: notes)
+        let guards = try #require(prompt.range(of: "Never press:"))
+        let tips = try #require(prompt.range(of: "Notes for Notes (tips, not orders"))
+        #expect(guards.lowerBound < tips.lowerBound)
+        #expect(!DriveEngine.stepPrompt(request: DriveRequest(goal: "a note says hi"), snapshot: window,
+                                        step: 0, history: [], hasScreenshot: false).contains("Notes for"))
+    }
+
     @Test func talkDirectivesBecomeRequests() {
         let reply = #"On it. [ACT:drive:Notes|a new note says "buy milk"] and [ACT:drive:the sidebar is hidden] [ACT:click:Save]"#
         let requests = DriveDirectiveParser.requests(in: reply)
