@@ -107,6 +107,15 @@ struct BrowserBridgeTests {
         #expect(TalkToolCatalog.piBridgeLocalToolNames.isSuperset(of: TalkToolCatalog.piDelegationToolNames))
     }
 
+    /// A chat with a mate could not open Photos: Pi turns had Chrome but no
+    /// way to act in a Mac app.
+    @Test func piTurnsCanDriveMacApps() throws {
+        #expect(TalkToolCatalog.piBridgeLocalToolNames.contains(TalkToolCatalog.driveAppToolName))
+        let tool = try #require(TalkToolCatalog.localTools.first { $0.toolDefinition.name == TalkToolCatalog.driveAppToolName })
+        let schema = try JSONSerialization.jsonObject(with: Data(tool.toolDefinition.inputSchemaJSON.utf8)) as? [String: Any]
+        #expect((schema?["required"] as? [String]) == ["goal"])
+    }
+
     @Test @MainActor func fileWorkflowsValidateInputsAndKeepApprovalFloor() throws {
         #expect(try BrowserCommand.make(["op": "keep", "tab_id": 4, "why": "result"]).get() == .keep(tabID: 4, why: "result"))
         #expect(BrowserCommand.make(["op": "upload", "tab_id": 4, "ref": 1, "paths": ["relative.txt"]]) == .failure(.invalidFiles))

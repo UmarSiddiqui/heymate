@@ -5631,6 +5631,7 @@ final class CompanionManager: ObservableObject {
                     return outcome == .approved && !Task.isCancelled && self.ownsActiveResponse(completion)
                 }
             }
+            if toolCall.toolName == TalkToolCatalog.driveAppToolName { return await driveAppFromTalkTool(arguments: arguments) }
             return executeLocalTalkTool(named: toolCall.toolName, arguments: arguments, resultOwner: resultOwner, completion: completion)
         case .connector(let connectorIdentifier, let connectorDisplayName, let maximumRisk):
             return await executeConnectorTalkTool(
@@ -5648,6 +5649,23 @@ final class CompanionManager: ObservableObject {
     /// Local actions run immediately, no approval — the same trust level
     /// "open Safari" already has when spoken directly and matched by
     /// `LocalVoiceAction` outside a tool call entirely.
+    /// drive_app: a mate or Talk turn hands one Mac app task to the drive
+    /// engine. Behind the same consent card as every other drive.
+    private func driveAppFromTalkTool(arguments: [String: Any]) async -> (text: String, isError: Bool) {
+        guard computerUseCoordinator.isEnabled else {
+            return ("Computer control is switched off in HeyMate Settings, so nothing was clicked or typed. Ask the person to turn it on in Settings › Permissions.", true)
+        }
+        guard let goal = (arguments["goal"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !goal.isEmpty else {
+            return ("Missing the goal.", true)
+        }
+        let app = (arguments["app"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var request = DriveRequest(goal: goal, applicationName: app?.isEmpty == false ? app : nil, origin: "mate")
+        request.neverPress = arguments["never_press"] as? [String] ?? []
+        request.expectedText = arguments["expect_text"] as? [String] ?? []
+        let outcome = await driveController.run(request)
+        return (outcome.report, false)
+    }
+
     private func executeLocalTalkTool(named toolName: String, arguments: [String: Any], resultOwner: AgentChatOwner,
                                       completion: HeyMateRequestCompletionState) -> (text: String, isError: Bool) {
         if let harnessName = HarnessToolName(rawValue: toolName) {
