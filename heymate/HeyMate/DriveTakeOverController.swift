@@ -57,6 +57,22 @@ struct DriveTakeOverOutcome: Equatable {
 @MainActor
 protocol DriveStepDeciding: AnyObject {
     func decide(systemPrompt: String, prompt: String, images: [(data: Data, label: String)]) async throws -> String
+    /// Same as `decide`, and passes the reply so far to `onPartialReply` as
+    /// it arrives, so a drive can act on the first finished step early.
+    func decide(
+        systemPrompt: String, prompt: String, images: [(data: Data, label: String)],
+        onPartialReply: @escaping @MainActor @Sendable (String) -> Void
+    ) async throws -> String
+}
+
+extension DriveStepDeciding {
+    /// A decider that can't stream hands over the whole reply at the end.
+    func decide(
+        systemPrompt: String, prompt: String, images: [(data: Data, label: String)],
+        onPartialReply: @escaping @MainActor @Sendable (String) -> Void
+    ) async throws -> String {
+        try await decide(systemPrompt: systemPrompt, prompt: prompt, images: images)
+    }
 }
 
 /// One private agent session per drive, so steps never land in a chat.
@@ -65,12 +81,19 @@ final class MateAgentDriveDecider: DriveStepDeciding {
     private let client = MateAgentServeConversationClient(chatID: UUID())
 
     func decide(systemPrompt: String, prompt: String, images: [(data: Data, label: String)]) async throws -> String {
+        try await decide(systemPrompt: systemPrompt, prompt: prompt, images: images, onPartialReply: { _ in })
+    }
+
+    func decide(
+        systemPrompt: String, prompt: String, images: [(data: Data, label: String)],
+        onPartialReply: @escaping @MainActor @Sendable (String) -> Void
+    ) async throws -> String {
         try await client.analyzeImageStreaming(
             images: images,
             systemPrompt: systemPrompt,
             conversationHistory: [],
             userPrompt: prompt,
-            onTextChunk: { _ in }
+            onTextChunk: { partial in onPartialReply(partial) }
         ).text
     }
 }
@@ -123,6 +146,8 @@ final class DriveTakeOverController: ObservableObject {
     static let defaultSettleDelay: Duration = .milliseconds(450)
     /// `defaults write <bundle> heymate.drive.fastLaneDisabled -bool YES` turns plans and sums off, for A/B timing.
     static let fastLaneDisabledKey = "heymate.drive.fastLaneDisabled"
+    /// `defaults write <bundle> heymate.drive.streamedStepsDisabled -bool YES` turns streamed steps off, for A/B timing.
+    static let streamedStepsDisabledKey = "heymate.drive.streamedStepsDisabled"
     /// Between queued presses the next key is already on screen.
     static let plannedSettleDelay: Duration = .milliseconds(120)
     /// The person's hand is still on the mouse after pressing Take over.
@@ -316,6 +341,12 @@ final class DriveTakeOverController: ObservableObject {
             var lastStepFailed = false
             var plan: DrivePlan?
             let fastLaneEnabled = !UserDefaults.standard.bool(forKey: Self.fastLaneDisabledKey)
+            let streamingEnabled = !UserDefaults.standard.bool(forKey: Self.streamedStepsDisabledKey)
+            // The reply whose later steps are still to run, and the window it was written for.
+            var stream: DriveReplyStream?
+            var streamOrigin: DriveSnapshot?
+            var streamedFollowUps = 0
+            defer { stream?.cancel() }
             var finalStatus: DriveStatus?
 
             while steps < request.maxSteps, finalStatus == nil {
@@ -346,10 +377,29 @@ final class DriveTakeOverController: ObservableObject {
                 } else {
                     if plan?.isEmpty == false { HeyMateLog.log("🚗 Drive: plan dropped, window diverged") }
                     plan = nil
-                    if fastLaneEnabled, steps == 0, let sum = DriveFastLane.plan(forGoal: request.goal, in: snapshot) {
+                    // A step the same reply already wrote, carried onto this window.
+                    var followUp: DriveDecision?
+                    if let pending = stream {
+                        if !lastStepFailed, streamedFollowUps < DriveStreamedSteps.maximumFollowUps,
+                           let origin = streamOrigin,
+                           let text = try await pending.nextObject(),
+                           let next = DriveEngine.parseDecision(text),
+                           let carried = DriveStreamedSteps.rebase(next, from: origin, onto: snapshot) {
+                            followUp = carried
+                            streamedFollowUps += 1
+                        } else {
+                            await pending.stop()
+                            stream = nil
+                            streamOrigin = nil
+                        }
+                    }
+                    if fastLaneEnabled, followUp == nil, steps == 0, let sum = DriveFastLane.plan(forGoal: request.goal, in: snapshot) {
                         plan = sum
                     }
-                    if let queued = plan?.labels.first, let element = DriveFastLane.resolve(queued, in: snapshot) {
+                    if let followUp {
+                        decision = followUp
+                        source = "stream"
+                    } else if let queued = plan?.labels.first, let element = DriveFastLane.resolve(queued, in: snapshot) {
                         decision = .press(token: element.token)
                         source = "sum"
                         plan?.labels.removeFirst()
@@ -362,9 +412,26 @@ final class DriveTakeOverController: ObservableObject {
                         )
                         overlay.update(step: steps + 1, status: "Looking")
                         let images = screenshot.map { [(data: $0.imageData, label: $0.label)] } ?? []
-                        var reply = try await decider.decide(systemPrompt: DriveEngine.systemPrompt, prompt: prompt, images: images)
+                        var reply: String
+                        var parsed: DriveDecision?
+                        if streamingEnabled {
+                            // Act on the first finished step while the rest of the reply is still coming.
+                            let fresh = DriveReplyStream(decider: decider, systemPrompt: DriveEngine.systemPrompt, prompt: prompt, images: images)
+                            if let first = try await fresh.nextObject(), let decided = DriveEngine.parseDecision(first) {
+                                reply = first
+                                parsed = decided
+                                stream = fresh
+                                streamOrigin = snapshot
+                                streamedFollowUps = 0
+                            } else {
+                                reply = try await fresh.wholeReply()
+                                parsed = DriveEngine.parseDecision(reply)
+                            }
+                        } else {
+                            reply = try await decider.decide(systemPrompt: DriveEngine.systemPrompt, prompt: prompt, images: images)
+                            parsed = DriveEngine.parseDecision(reply)
+                        }
                         try Task.checkCancellation()
-                        var parsed = DriveEngine.parseDecision(reply)
                         if parsed == nil {
                             reply = try await decider.decide(
                                 systemPrompt: DriveEngine.systemPrompt,
@@ -380,6 +447,12 @@ final class DriveTakeOverController: ObservableObject {
                         decision = parsed
                         let labels = DriveEngine.parsePlan(reply)
                         plan = (labels.isEmpty || !fastLaneEnabled) ? nil : DrivePlan(labels: labels, expectedResult: nil, source: "plan")
+                        if plan != nil, let pending = stream {
+                            // A press plan and streamed steps don't mix; the plan wins.
+                            await pending.stop()
+                            stream = nil
+                            streamOrigin = nil
+                        }
                     }
                 }
                 // Every step, whoever chose it, is vetted against the snapshot it will act on.

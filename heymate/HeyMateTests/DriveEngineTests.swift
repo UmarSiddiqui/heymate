@@ -388,3 +388,145 @@ struct DriveRouteTests {
         #expect(HeyMateMCPServer.serverSource.contains("\"/drive/status\""))
     }
 }
+
+struct DriveStreamedStepsTests {
+    @Test func findsEachFinishedActionAndSkipsTheOneStillComing() {
+        let partial = #"{"action":"type","element":1,"text":"a } b {"}"# + "\n" + #"{"action":"press","element":2}"# + "\n" + #"{"action":"pre"#
+        #expect(DriveStreamedSteps.completeObjects(in: partial) == [
+            #"{"action":"type","element":1,"text":"a } b {"}"#,
+            #"{"action":"press","element":2}"#,
+        ])
+        #expect(DriveStreamedSteps.completeObjects(in: "thinking… {not json} {\"action\":\"wait\"}") == [#"{"action":"wait"}"#])
+        #expect(DriveStreamedSteps.completeObjects(in: "").isEmpty)
+    }
+
+    @Test func aRestartedReplyDoesNotContinue() {
+        #expect(DriveStreamedSteps.continues(["a"], with: ["a", "b"]))
+        #expect(DriveStreamedSteps.continues([], with: ["x"]))
+        #expect(!DriveStreamedSteps.continues(["a", "b"], with: ["a"]))
+        #expect(!DriveStreamedSteps.continues(["a"], with: ["x", "b"]))
+    }
+
+    @Test func stepsMoveOntoTheFreshWindowByRoleAndLabel() {
+        let before = snapshot([element(1, "AXTextField", "Title"), element(2, "AXButton", "Save")])
+        let after = snapshot([element(7, "AXButton", "save "), element(8, "AXTextField", "Title")])
+        #expect(DriveStreamedSteps.rebase(.press(token: 2), from: before, onto: after) == .press(token: 7))
+        #expect(DriveStreamedSteps.rebase(.type(token: 1, text: "hi", submit: false), from: before, onto: after)
+            == .type(token: 8, text: "hi", submit: false))
+        #expect(DriveStreamedSteps.rebase(.drag(fromToken: 1, toToken: 2), from: before, onto: after) == .drag(fromToken: 8, toToken: 7))
+        #expect(DriveStreamedSteps.rebase(.key("cmd+s"), from: before, onto: after) == .key("cmd+s"))
+    }
+
+    @Test func stepsThatCannotBeCarriedSafelyAreDropped() {
+        let before = snapshot([element(1, "AXTextField", "Title"), element(2, "AXButton", "Save")])
+        let gone = snapshot([element(3, "AXButton", "Cancel")])
+        let twins = snapshot([element(4, "AXButton", "Save"), element(5, "AXButton", "Save")])
+        let renamed = snapshot([element(6, "AXLink", "Save")])
+        #expect(DriveStreamedSteps.rebase(.press(token: 2), from: before, onto: gone) == nil)
+        #expect(DriveStreamedSteps.rebase(.press(token: 2), from: before, onto: twins) == nil)
+        #expect(DriveStreamedSteps.rebase(.press(token: 2), from: before, onto: renamed) == nil)
+        #expect(DriveStreamedSteps.rebase(.press(token: 9), from: before, onto: before) == nil)
+        #expect(DriveStreamedSteps.rebase(.done(summary: "x"), from: before, onto: before) == nil)
+        #expect(DriveStreamedSteps.rebase(.blocked(reason: "x"), from: before, onto: before) == nil)
+        #expect(DriveStreamedSteps.rebase(.clickPoint(.zero), from: before, onto: before) == nil)
+        // Typing into "the focused field" needs one to be focused.
+        #expect(DriveStreamedSteps.rebase(.type(token: nil, text: "x", submit: false), from: before, onto: before) == nil)
+    }
+}
+
+@MainActor
+private final class StreamingDecider: DriveStepDeciding {
+    let partials: [String]
+    let reply: String
+    init(partials: [String], reply: String) { self.partials = partials; self.reply = reply }
+    func decide(systemPrompt: String, prompt: String, images: [(data: Data, label: String)]) async throws -> String { reply }
+    func decide(systemPrompt: String, prompt: String, images: [(data: Data, label: String)],
+                onPartialReply: @escaping @MainActor @Sendable (String) -> Void) async throws -> String {
+        for partial in partials {
+            onPartialReply(partial)
+            await Task.yield()
+        }
+        return reply
+    }
+}
+
+@MainActor
+struct DriveReplyStreamTests {
+    @Test func handsOutEachActionOnceInOrder() async throws {
+        let first = #"{"action":"press","element":1}"#
+        let second = #"{"action":"key","keys":"cmd+s"}"#
+        let decider = StreamingDecider(partials: [#"{"action":"pr"#, first, first + "\n" + #"{"action""#],
+                                       reply: first + "\n" + second)
+        let stream = DriveReplyStream(decider: decider, systemPrompt: "", prompt: "", images: [])
+        #expect(try await stream.nextObject() == first)
+        #expect(try await stream.nextObject() == second)
+        #expect(try await stream.nextObject() == nil)
+        #expect(try await stream.wholeReply() == first + "\n" + second)
+    }
+
+    @Test func aReplyWithNoActionGivesNothing() async throws {
+        let stream = DriveReplyStream(decider: StreamingDecider(partials: ["hmm"], reply: "hmm"), systemPrompt: "", prompt: "", images: [])
+        #expect(try await stream.nextObject() == nil)
+        #expect(try await stream.wholeReply() == "hmm")
+    }
+}
+
+@MainActor
+struct DriveStreamedStepsControllerTests {
+    private func controller(driver: FakeAppDriver, decider: ScriptedDecider) -> DriveTakeOverController {
+        DriveTakeOverController(
+            makeDriver: { driver }, makeDecider: { decider }, accessibilityTrusted: { true },
+            captureScreen: { nil }, settleDelay: .zero, requestConsent: { _, _ in true }, watchesInput: false
+        )
+    }
+
+    private let notes = DriveRequest(goal: "a note titled hi", appBundleID: "com.apple.finder", origin: "test")
+
+    @Test func laterStepsInOneReplyRunWithoutAskingAgain() async {
+        let window = snapshot([element(1, "AXTextField", "Title"), element(2, "AXButton", "Save")])
+        let driver = FakeAppDriver([window])
+        let decider = ScriptedDecider([
+            #"{"action":"type","element":1,"text":"hi"}"# + "\n" + #"{"action":"press","element":2}"#,
+            #"{"action":"done","summary":"saved"}"#,
+        ])
+        let outcome = await controller(driver: driver, decider: decider).run(notes)
+        #expect(outcome.status == .done(summary: "saved"))
+        #expect(driver.performed == [.type(token: 1, text: "hi", submit: false), .press(token: 2)])
+        #expect(decider.prompts.count == 2)
+    }
+
+    @Test func aChangedWindowDropsTheRestAndAsksAgain() async {
+        let window = snapshot([element(1, "AXTextField", "Title"), element(2, "AXButton", "Save")])
+        let changed = snapshot([element(1, "AXTextField", "Title"), element(3, "AXButton", "Discard")])
+        let driver = FakeAppDriver([window, changed])
+        let decider = ScriptedDecider([
+            #"{"action":"type","element":1,"text":"hi"}"# + "\n" + #"{"action":"press","element":2}"#,
+            #"{"action":"done","summary":"asked again"}"#,
+        ])
+        let outcome = await controller(driver: driver, decider: decider).run(notes)
+        #expect(outcome.status == .done(summary: "asked again"))
+        #expect(driver.performed == [.type(token: 1, text: "hi", submit: false)])
+        #expect(decider.prompts.count == 2)
+    }
+
+    @Test func aStreamedDoneIsNotTrusted() async {
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        let decider = ScriptedDecider([
+            #"{"action":"press","element":1}"# + "\n" + #"{"action":"done","summary":"too early"}"#,
+            #"{"action":"done","summary":"checked"}"#,
+        ])
+        let outcome = await controller(driver: driver, decider: decider).run(notes)
+        #expect(outcome.status == .done(summary: "checked"))
+        #expect(decider.prompts.count == 2)
+    }
+
+    @Test func streamedStepsAreStillVetted() async {
+        let mail = DriveSnapshot(applicationName: "Mail", processIdentifier: 1, windowTitle: nil,
+                                 elements: [element(1, "AXButton", "Draft"), element(2, "AXButton", "Send")], visibleStrings: [])
+        let driver = FakeAppDriver([mail])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"# + "\n" + #"{"action":"press","element":2}"#])
+        let outcome = await controller(driver: driver, decider: decider).run(DriveRequest(goal: "tidy", appBundleID: "com.apple.mail", origin: "test"))
+        #expect(outcome.status == .refusedControl(label: "Send"))
+        #expect(driver.performed == [.press(token: 1)])
+    }
+}
