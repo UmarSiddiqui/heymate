@@ -7,25 +7,25 @@ import UniformTypeIdentifiers
 @MainActor
 struct SupportDiagnosticsExport: View {
     @ObservedObject var manager: CompanionManager
-    @State private var reviewing = false
-    @State private var report = ""
+    /// Set when the button is pressed; the sheet is built from this value,
+    /// so it never opens on a stale empty report.
+    @State private var report: DiagnosticsReport?
     @State private var error: String?
 
     var body: some View {
         Button("Export diagnostics…") {
-            report = makeReport()
-            reviewing = true
+            report = DiagnosticsReport(text: makeReport())
         }
-        .sheet(isPresented: $reviewing) {
+        .sheet(item: $report) { report in
             VStack(alignment: .leading, spacing: 16) {
                 Text("Review support diagnostics").font(.title2)
                 Text("Only the text below will be saved. Share it yourself if needed.")
-                ScrollView { Text(report).font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
+                ScrollView { Text(report.text).font(.system(.body, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
                 if let error { Text(error).foregroundStyle(.red) }
                 HStack {
-                    Button("Cancel") { reviewing = false }
+                    Button("Cancel") { self.report = nil }
                     Spacer()
-                    Button("Save file…") { save() }.buttonStyle(.borderedProminent)
+                    Button("Save file…") { save(report.text) }.buttonStyle(.borderedProminent)
                 }
             }.padding(24).frame(width: 600, height: 460)
         }
@@ -51,15 +51,20 @@ struct SupportDiagnosticsExport: View {
         """)
     }
 
-    private func save() {
+    private func save(_ text: String) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.plainText]
         panel.nameFieldStringValue = "HeyMate-diagnostics.txt"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try report.write(to: url, atomically: true, encoding: .utf8)
-            reviewing = false
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            report = nil
             error = nil
         } catch { self.error = "Could not save diagnostics. Choose another location." }
     }
+}
+
+private struct DiagnosticsReport: Identifiable {
+    let id = UUID()
+    let text: String
 }

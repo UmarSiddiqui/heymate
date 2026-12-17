@@ -4705,6 +4705,14 @@ final class CompanionManager: ObservableObject {
         isHeyMateTalkTurn = true
         if activeSpatialSelection == nil, acceptReplyFollowUpPreference(trimmedTranscript) { return }
         if activeSpatialSelection == nil, acceptLocalMateCommand(trimmedTranscript) { return }
+        // "scroll down", "next tab", "open Safari", "volume up": a keyboard
+        // shortcut or system call does these at once, with no model call.
+        if activeSpatialSelection == nil, activeWalkthrough == nil,
+           let local = LocalVoiceAction.parse(trimmedTranscript) {
+            dispatch(.interactionFinished)
+            performLocalVoiceAction(local)
+            return
+        }
 
         routeUserTranscript(trimmedTranscript, requiresIdle: false, analyticsContext: analyticsContext)
     }
@@ -4757,7 +4765,15 @@ final class CompanionManager: ObservableObject {
     }
 
     private func performLocalVoiceAction(_ action: LocalVoiceAction) {
+        // Keys and scrolls must not land in the middle of a drive or another
+        // job's clicks; volume and opening an app don't touch the input.
+        if case .instant = action, let busy = InputLease.shared.holder {
+            let utterance = InputLease.busyMessage(holder: busy.owner)
+            Task { [weak self] in try? await self?.voiceSynthesisClient.speakText(utterance) }
+            return
+        }
         let succeeded = action.perform()
+        HeyMateLog.log("⚡ Instant: \(succeeded ? "ran" : "could not run") \(action.spokenAcknowledgement)")
         let utterance = succeeded ? action.spokenAcknowledgement : "i couldn't do that."
         Task { [weak self] in
             try? await self?.voiceSynthesisClient.speakText(utterance)

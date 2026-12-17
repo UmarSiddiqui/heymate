@@ -309,7 +309,7 @@ enum DriveEngine {
         lines.append(hasScreenshot
             ? "A screenshot of the screen is attached. Use \"click\" with its pixel coordinates only if no element fits."
             : "No screenshot this step.")
-        lines.append("Reply with one JSON object.")
+        lines.append("Reply with one JSON object. When you are just as sure of the next steps, add them on the following lines, one JSON object per line (see the rule on extra steps).")
         return lines.joined(separator: "\n")
     }
 

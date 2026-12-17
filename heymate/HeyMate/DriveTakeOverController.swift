@@ -373,8 +373,19 @@ final class DriveTakeOverController: ObservableObject {
             while steps < request.maxSteps, finalStatus == nil {
                 try Task.checkCancellation()
                 let timer = StepTimer()
-                guard let snapshot = await driver.snapshot(processIdentifier: processIdentifier) else {
-                    finalStatus = .blocked(reason: "\(applicationName) isn't running any more")
+                var latest = await driver.snapshot(processIdentifier: processIdentifier)
+                // A just-opened app can take a few seconds to show its first
+                // window; no window yet doesn't mean it quit.
+                var waited = 0
+                while latest == nil, waited < 10, Self.isRunning(processIdentifier) {
+                    try await Task.sleep(for: .milliseconds(300))
+                    waited += 1
+                    latest = await driver.snapshot(processIdentifier: processIdentifier)
+                }
+                guard let snapshot = latest else {
+                    finalStatus = .blocked(reason: Self.isRunning(processIdentifier)
+                        ? "\(applicationName) has no window open"
+                        : "\(applicationName) isn't running any more")
                     break
                 }
                 timer.lap("read window")
@@ -626,6 +637,10 @@ final class DriveTakeOverController: ObservableObject {
     private static func bringForward(_ app: NSRunningApplication) {
         guard !HeyMateDataDirectory.isUnitTestHost else { return }
         app.activate()
+    }
+
+    static func isRunning(_ processIdentifier: pid_t) -> Bool {
+        NSRunningApplication(processIdentifier: processIdentifier).map { !$0.isTerminated } ?? false
     }
 
     static func runningApplication(named name: String) -> NSRunningApplication? {
