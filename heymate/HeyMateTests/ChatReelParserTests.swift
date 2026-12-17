@@ -24,6 +24,27 @@ struct ChatReelParserTests {
     {"next":"Check March flights","ask":"check March 2027 flights Hanoi to Hue"}
     """
 
+    @Test func keepsAStopFoldedIntoTheVerdictLine() {
+        let reel = ChatReelParser.parse(#"{"verdict":"a 3D formula one car","sub":"race red","stop":"open-wheel racer","badge":"3D","sketch":"car","ink":["low nose"]}"#)
+        #expect(reel.verdict?.title == "a 3D formula one car")
+        #expect(reel.verdict?.sub == "race red")
+        guard case .stop(let stop)? = reel.items.first else {
+            Issue.record("expected the folded stop")
+            return
+        }
+        #expect(stop.title == "open-wheel racer")
+        #expect(stop.sketch == "car")
+        #expect(stop.ink == ["low nose"])
+    }
+
+    @Test func streamingTextNeverShowsAReelSource() {
+        let reel = "```reel\n{\"verdict\":\"a red car\",\"sub\":\"open wheels\"}\n```\n\n"
+        #expect(GuidedReplyParser.streamingDisplayText(reel + "```heymate\n{\"id\":\"car\"") == "")
+        #expect(GuidedReplyParser.streamingDisplayText("```reel\n{\"verdict\":\"a red") == "")
+        #expect(GuidedReplyParser.streamingDisplayText("Here it is.\n```re") == "Here it is.")
+        #expect(GuidedReplyParser.streamingDisplayText(reel + "Parked beside your chat.") == "Parked beside your chat.")
+    }
+
     @Test func readsEveryKindOfLine() {
         let reel = ChatReelParser.parse(trip)
         #expect(reel.verdict == .init(title: "Go with Route A", sub: "fly south · 7 nights", stamp: "7", stampSub: "nights"))
