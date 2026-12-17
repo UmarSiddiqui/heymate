@@ -208,6 +208,7 @@ enum ScreenCapture {
         let ownBundleID = Bundle.main.bundleIdentifier
         let ownWindows = content.windows.filter { $0.owningApplication?.bundleIdentifier == ownBundleID }
         let mouse = NSEvent.mouseLocation
+        let secureBefore = SecureFieldMask.check()
         let screensByID = Dictionary(NSScreen.screens.map { ($0.displayID, $0) }, uniquingKeysWith: { first, _ in first })
 
         // SCDisplay.frame is in Core Graphics space (top-left origin), which
@@ -232,9 +233,13 @@ enum ScreenCapture {
             for try await (index, image, size) in group { results[index] = (image, size) }
             return results
         }
+        let secureChecks = [secureBefore, SecureFieldMask.check()]
 
         let snapshots: [ScreenSnapshot] = ordered.enumerated().compactMap { index, entry in
-            guard let (image, size) = images[index], let jpeg = jpegData(from: image) else { return nil }
+            // A display whose password field can't be masked is left out.
+            guard let (image, size) = images[index],
+                  let masked = SecureFieldMask.masking(image, checks: secureChecks, captureFrame: entry.frame),
+                  let jpeg = jpegData(from: masked) else { return nil }
             let source = content.windows.first { window in
                 window.owningApplication?.bundleIdentifier != ownBundleID && window.windowLayer == 0 &&
                 window.frame.width > 100 && window.frame.height > 100 && window.frame.intersects(entry.display.frame)
@@ -302,8 +307,9 @@ enum ScreenCapture {
         let width = Int(window.frame.width)
         let height = Int(window.frame.height)
         let size = scaledSize(width: width, height: height)
+        let secureBefore = SecureFieldMask.check()
         let image = try await capture(SCContentFilter(desktopIndependentWindow: window), size: size, fitsWindow: true)
-        guard let jpeg = jpegData(from: image) else { throw Failure.encodingFailed }
+        let secureAfter = SecureFieldMask.check()
 
         let appName = frontmost?.localizedName ?? "unknown app"
         let title = window.title ?? ""
@@ -318,6 +324,8 @@ enum ScreenCapture {
             width: CGFloat(width),
             height: CGFloat(height)
         )
+        guard let masked = SecureFieldMask.masking(image, checks: [secureBefore, secureAfter], captureFrame: frame),
+              let jpeg = jpegData(from: masked) else { throw Failure.encodingFailed }
 
         var snapshot = ScreenSnapshot(
             imageData: jpeg,
