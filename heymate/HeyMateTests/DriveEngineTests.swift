@@ -73,6 +73,15 @@ struct DriveEngineTests {
         #expect(!DriveEngine.successContainsMatched([], in: window))
     }
 
+    @Test func successContainsIgnoresWhatSitsInAField() {
+        let search = DriveElement(token: 1, role: "AXSearchField", label: "Search", value: "DaVinci Resolve",
+                                  frame: .zero, isFocused: true)
+        let typedOnly = snapshot([search], visible: ["Search", "DaVinci Resolve", "DaVinci Resolve"])
+        #expect(!DriveEngine.successContainsMatched(["DaVinci Resolve"], in: typedOnly))
+        let withResult = snapshot([search], visible: ["DaVinci Resolve", "DaVinci Resolve 20 - Free video editor"])
+        #expect(DriveEngine.successContainsMatched(["DaVinci Resolve"], in: withResult))
+    }
+
     @Test func suppliedValuesMatchFieldLabels() {
         let field = element(1, "AXTextField", "Search notes")
         #expect(DriveEngine.suppliedValue(for: field, values: ["search notes": "milk"]) == "milk")

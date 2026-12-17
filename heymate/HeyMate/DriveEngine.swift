@@ -184,7 +184,16 @@ enum DriveEngine {
     static func successContainsMatched(_ required: [String], in snapshot: DriveSnapshot) -> Bool {
         let wanted = required.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard !wanted.isEmpty else { return false }
+        // Text sitting in a field (often what the drive just typed into a
+        // search box) isn't a result: the App Store drive "found" DaVinci
+        // Resolve the moment it typed it. Window text that is exactly a
+        // field's value is left out (the window read lists it more than
+        // once); the model still judges done from the whole window.
+        let fieldValues = Set(snapshot.elements.filter(\.isTextEntry)
+            .compactMap { $0.value?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty })
         let present = snapshot.visibleStrings.map { $0.lowercased() }
+            .filter { !fieldValues.contains($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         return wanted.allSatisfy { needle in present.contains { $0.contains(needle.lowercased()) } }
     }
 
