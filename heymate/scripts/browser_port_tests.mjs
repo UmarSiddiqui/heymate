@@ -52,7 +52,7 @@ function load(Bridge = FakeBridge, chromeOverrides = {}) {
   const ports = [];
   const tabs = new Map();
   const chrome = {
-    runtime: { getManifest: () => ({ version: "0.6.0" }), connectNative: () => { const p = makePort("native"); ports.push(p); return p; },
+    runtime: { getManifest: () => ({ version: "0.6.1" }), connectNative: () => { const p = makePort("native"); ports.push(p); return p; },
       onInstalled: event(), onStartup: event(), onConnect: event(), reload() {}, lastError: undefined },
     storage: { session: { get: async () => ({}), set: async () => {} }, local: { get: async () => ({}), set: async () => {} } },
     alarms: { create() {}, onAlarm: event() },
@@ -87,7 +87,7 @@ test("popup status follows the native handshake", async () => {
   assert.equal(popup.posted.at(-1).connected, false);
   await h.send({ type: "ready", selected: true });
   assert.equal(popup.posted.at(-1).connected, true);
-  assert.deepEqual(h.port().posted[0], { type: "hello", protocol: 5, version: "0.6.0" });
+  assert.deepEqual(h.port().posted[0], { type: "hello", protocol: 5, version: "0.6.1" });
   h.port().onDisconnect.emit();
   assert.equal(popup.posted.at(-1).connected, false);
   const count = popup.posted.length;
