@@ -224,12 +224,15 @@ private final class FakeAppDriver: DriveAppDriving {
     var userReclaimed = false
     var onWillAct: ((CGPoint) -> Void)?
     var windows: [DriveSnapshot]
+    /// Thrown, one per step, before the fake acts.
+    var errors: [Error] = []
     private(set) var performed: [DriveDecision] = []
     init(_ windows: [DriveSnapshot]) { self.windows = windows }
     func snapshot(processIdentifier: pid_t) async -> DriveSnapshot? {
         windows.count > 1 ? windows.removeFirst() : windows.first
     }
     func perform(_ decision: DriveDecision, in snapshot: DriveSnapshot, request: DriveRequest, screenshot: ScreenSnapshot?) async throws -> String {
+        if !errors.isEmpty { throw errors.removeFirst() }
         performed.append(decision)
         return "ok"
     }
@@ -311,6 +314,31 @@ struct DriveTakeOverControllerTests {
         let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Empty Trash")])])
         let outcome = await controller(driver: driver, decider: ScriptedDecider([#"{"action":"press","element":1}"#])).run(finder)
         #expect(outcome.status == .refusedControl(label: "Empty Trash"))
+        #expect(driver.performed.isEmpty)
+    }
+
+    @Test func aTargetThatMovedIsSkippedAndTheDriveLooksAgain() async {
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        driver.errors = [DriveTargetChangedError(label: "Downloads", check: .moved(points: 30))]
+        let decider = ScriptedDecider([
+            #"{"action":"press","element":1}"#,
+            #"{"action":"press","element":1}"#,
+            #"{"action":"done","summary":"Downloads is open"}"#,
+        ])
+        let outcome = await controller(driver: driver, decider: decider).run(finder)
+        #expect(outcome.status == .done(summary: "Downloads is open"))
+        #expect(driver.performed == [.press(token: 1)])
+        #expect(outcome.stepLog.first?.contains("skipped \"Downloads\" because it moved 30 points") == true)
+        #expect(decider.prompts.count == 3)
+    }
+
+    @Test func aWindowThatKeepsChangingEndsTheDrive() async {
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        driver.errors = Array(repeating: DriveTargetChangedError(label: "Downloads", check: .gone),
+                              count: DriveTakeOverController.maximumTargetChanges)
+        let decider = ScriptedDecider(Array(repeating: #"{"action":"press","element":1}"#, count: 5))
+        let outcome = await controller(driver: driver, decider: decider).run(finder)
+        #expect(outcome.status == .actionFailed("the window kept changing before heyMate could act"))
         #expect(driver.performed.isEmpty)
     }
 

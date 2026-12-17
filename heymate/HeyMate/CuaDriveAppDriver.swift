@@ -168,7 +168,8 @@ final class CuaDriveAppDriver: DriveAppDriving {
 
         switch decision {
         case .press(let token):
-            let (element, cuaToken) = try target(token, in: snapshot)
+            let (element, _) = try target(token, in: snapshot)
+            let cuaToken = try await confirmUnchanged([element], pid: pid)[0]
             point(at: element)
             try await client.call("click", ["pid": pid, "element_token": cuaToken])
             return "Pressed \"\(element.label)\"."
@@ -178,7 +179,8 @@ final class CuaDriveAppDriver: DriveAppDriving {
             var replacedNatively = false
             var arguments: [String: Any] = ["pid": pid]
             if let token {
-                let (element, cuaToken) = try target(token, in: snapshot)
+                let (element, _) = try target(token, in: snapshot)
+                let cuaToken = try await confirmUnchanged([element], pid: pid)[0]
                 if let supplied = DriveEngine.suppliedValue(for: element, values: request.values) { text = supplied }
                 point(at: element)
                 arguments["element_token"] = cuaToken
@@ -230,6 +232,7 @@ final class CuaDriveAppDriver: DriveAppDriving {
         case .drag(let fromToken, let toToken):
             let (from, _) = try target(fromToken, in: snapshot)
             let (to, _) = try target(toToken, in: snapshot)
+            _ = try await confirmUnchanged([from, to], pid: pid)
             guard let windowID else { throw DriveActionError.unsupported("drag without a window") }
             let geometry = try await client.call("get_window_state", [
                 "pid": pid, "window_id": windowID, "include_accessibility_tree": false, "max_image_dimension": 0,
@@ -256,6 +259,31 @@ final class CuaDriveAppDriver: DriveAppDriving {
             throw DriveActionError.missingElement(token)
         }
         return (element, cuaToken)
+    }
+
+    /// Reads the window again right before acting and finds each target in
+    /// it. Throws instead of acting if one moved, changed or went away.
+    /// Returns each target's token from this fresh read, since Cua's tokens
+    /// belong to the read that issued them.
+    private func confirmUnchanged(_ elements: [DriveElement], pid: Int) async throws -> [String] {
+        guard let windowID else { throw DriveActionError.unsupported("re-checking a target without a window") }
+        let state = try await client.call("get_window_state", [
+            "pid": pid,
+            "window_id": windowID,
+            "include_screenshot": false,
+            "max_elements": Self.maximumElements,
+        ])
+        var freshTokens: [Int: String] = [:]
+        let fresh = Self.project(state, processIdentifier: pid_t(pid), tokens: &freshTokens)
+        nativeTextTokens = CuaDriverTextReplacementPolicy.nativeTextTokens(in: state)
+        return try elements.map { planned in
+            let match = DriveTargetCheck.counterpart(of: planned, in: fresh.elements)
+            let check = DriveTargetCheck.compare(planned, with: match.map { DriveTargetObservation($0) })
+            guard check.isSafeToAct, let match, let token = freshTokens[match.token] else {
+                throw DriveTargetChangedError(label: planned.label, check: check.isSafeToAct ? .gone : check)
+            }
+            return token
+        }
     }
 
     private func point(at element: DriveElement) {
