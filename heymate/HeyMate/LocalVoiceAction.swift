@@ -16,14 +16,27 @@ nonisolated enum LocalVoiceAction: Equatable {
     case mute
     case unmute
     case setVolume(percent: Int)
+    /// Scroll, tabs, zoom, back, reload and the like, sent straight to the app in front.
+    case instant(InstantCommand)
 
     static func parse(_ transcript: String) -> LocalVoiceAction? {
+        parse(transcript, recentInstant: InstantCommandMemory.shared.recent())
+    }
+
+    /// `recentInstant` is what "again" repeats; nil when nothing ran lately.
+    static func parse(_ transcript: String, recentInstant: InstantCommand?) -> LocalVoiceAction? {
         let candidate = SpokenText.normalizedCommandCandidate(from: transcript)
         let normalized = SpokenText.normalizedSpokenCommandText(candidate)
         guard !normalized.isEmpty else { return nil }
 
         if let volume = parseVolume(normalized) {
             return volume
+        }
+        if let instant = InstantCommand.parse(normalized) {
+            return .instant(instant)
+        }
+        if let recentInstant, InstantCommand.isRepeatPhrase(normalized) {
+            return .instant(recentInstant)
         }
         return parseOpenApp(normalized)
     }
@@ -42,6 +55,8 @@ nonisolated enum LocalVoiceAction: Equatable {
             return "unmuted."
         case .setVolume(let percent):
             return "set volume to \(percent) percent."
+        case .instant(let command):
+            return command.spokenAcknowledgement
         }
     }
 
@@ -62,6 +77,8 @@ nonisolated enum LocalVoiceAction: Equatable {
             return SystemVolume.setScalar(restored)
         case .setVolume(let percent):
             return SystemVolume.setScalar(Float(percent) / 100)
+        case .instant(let command):
+            return command.perform()
         }
     }
 

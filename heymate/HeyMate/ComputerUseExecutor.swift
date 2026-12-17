@@ -92,7 +92,7 @@ final class ComputerUseExecutor {
 
     /// Stamped into the source user data of every event HeyMate posts, so
     /// the take-back watcher can tell them from the person's own input.
-    nonisolated static let synthesizedEventTag: Int64 = 0x4865_794D
+    nonisolated static let synthesizedEventTag: Int64 = SynthesizedInput.eventTag
 
     /// Pause between typed chunks, so a take-back can land mid-sentence.
     private static let typingChunkPause: Duration = .milliseconds(8)
