@@ -292,7 +292,7 @@ required foreground fallback on the tested Mac. Capture bytes stay in memory.
 uses a driver-owned temporary Chrome profile and a loopback fixture, including
 page-event verification, tab capture, and stale-ref refusal. It does not touch
 the user's existing Chrome profile. Browser setup remains outside the agent
-allowlist. The production extension engine has no live Chrome check at present;
+allowlist. The production extension engine has no automated live Chrome check;
 `node --test scripts/browser_core_tests.mjs scripts/browser_port_tests.mjs` covers it with a stand-in `chrome.*` API.
 
 `bash script/test_cua_client.sh` runs the production MCP client against a delayed
@@ -344,7 +344,7 @@ This measures lexical retrieval, not end-to-end model accuracy.
 The default follows the user's chosen mode: `use_chrome` keeps the existing
 Chrome profile and sign-ins, with separate owners for each native mate/chat.
 The app supplies that identity and a random per-turn capability; model arguments
-cannot choose them. Extension 0.5.1 / protocol 4 orders each owner's commands
+cannot choose them. Extension 0.6.0 / protocol 5 orders each owner's commands
 while different owners progress concurrently. Each chat has a named tab group,
 its own approval grant and approval-element cache. Other owners' tabs and active
 claims are omitted from discovery. Owned pages remain private even after their
@@ -365,7 +365,7 @@ replacement. Disconnect clears app-side grants and stops all extension tasks.
 Legacy globally-owned tabs become user tabs on migration and stay open.
 
 After installing the app, reload the unpacked HeyMate extension once in
-`chrome://extensions` (version 0.5.1). Old protocol versions are refused instead
+`chrome://extensions` (version 0.6.0). Old protocol versions are refused instead
 of silently collapsing all mates into one worker. Chrome's existing sign-ins
 stay in place. The app copies updated extension files into its existing data
 folder at startup; it does not restart Chrome to reload an unpacked extension.
