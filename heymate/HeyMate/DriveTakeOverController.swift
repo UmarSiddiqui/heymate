@@ -389,6 +389,12 @@ final class DriveTakeOverController: ObservableObject {
                     break
                 }
                 timer.lap("read window")
+                // Something else came to the front (often HeyMate's own chat
+                // window): bring the driven app back so the person sees it.
+                if NSWorkspace.shared.frontmostApplication?.processIdentifier != processIdentifier,
+                   let app = NSRunningApplication(processIdentifier: processIdentifier) {
+                    Self.bringForward(app)
+                }
                 if DriveEngine.successContainsMatched(request.expectedText, in: snapshot) {
                     finalStatus = .successContainsMatched
                     break
@@ -634,9 +640,15 @@ final class DriveTakeOverController: ObservableObject {
     }
 
     /// Keys go to the frontmost app. The unit-test host leaves the desk alone.
+    /// The person should watch the drive happen, so the app comes to the
+    /// front. Since macOS 14 a plain `activate()` from HeyMate is only a
+    /// request, which macOS ignores while HeyMate's own window is active
+    /// (the Take over press makes it so); HeyMate yields first.
     private static func bringForward(_ app: NSRunningApplication) {
         guard !HeyMateDataDirectory.isUnitTestHost else { return }
-        app.activate()
+        if app.isHidden { app.unhide() }
+        NSApp.yieldActivation(to: app)
+        app.activate(options: [.activateAllWindows])
     }
 
     static func isRunning(_ processIdentifier: pid_t) -> Bool {
