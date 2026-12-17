@@ -372,10 +372,12 @@ final class DriveTakeOverController: ObservableObject {
 
             while steps < request.maxSteps, finalStatus == nil {
                 try Task.checkCancellation()
+                let timer = StepTimer()
                 guard let snapshot = await driver.snapshot(processIdentifier: processIdentifier) else {
                     finalStatus = .blocked(reason: "\(applicationName) isn't running any more")
                     break
                 }
+                timer.lap("read window")
                 if DriveEngine.successContainsMatched(request.expectedText, in: snapshot) {
                     finalStatus = .successContainsMatched
                     break
@@ -390,7 +392,6 @@ final class DriveTakeOverController: ObservableObject {
                 let decision: DriveDecision
                 var screenshot: ScreenSnapshot?
                 var source = "model"
-                let stepStarted = Date()
                 if let queued = plan?.labels.first, let element = DriveFastLane.resolve(queued, in: snapshot) {
                     decision = .press(token: element.token)
                     source = plan?.source ?? "plan"
@@ -420,6 +421,7 @@ final class DriveTakeOverController: ObservableObject {
                     if let followUp {
                         decision = followUp
                         source = "stream"
+                        timer.lap("next streamed step")
                     } else if let queued = plan?.labels.first, let element = DriveFastLane.resolve(queued, in: snapshot) {
                         decision = .press(token: element.token)
                         source = "sum"
@@ -427,6 +429,7 @@ final class DriveTakeOverController: ObservableObject {
                     } else {
                         plan = nil
                         screenshot = (snapshot.elements.count < 3 || lastStepFailed) ? await captureScreen() : nil
+                        if screenshot != nil { timer.lap("screenshot") }
                         let prompt = DriveEngine.stepPrompt(
                             request: request, snapshot: snapshot, step: steps,
                             history: stepLog, hasScreenshot: screenshot != nil,
@@ -456,6 +459,7 @@ final class DriveTakeOverController: ObservableObject {
                             parsed = DriveEngine.parseDecision(reply)
                         }
                         try Task.checkCancellation()
+                        timer.lap("AI answer")
                         if parsed == nil {
                             reply = try await decider.decide(
                                 systemPrompt: DriveEngine.systemPrompt,
@@ -463,6 +467,7 @@ final class DriveTakeOverController: ObservableObject {
                                 images: images
                             )
                             parsed = DriveEngine.parseDecision(reply)
+                            timer.lap("AI retry")
                         }
                         guard let parsed else {
                             finalStatus = .untrustedAnswer("no valid action in the reply")
@@ -484,7 +489,6 @@ final class DriveTakeOverController: ObservableObject {
                     finalStatus = end
                     break
                 }
-                HeyMateLog.log("🚗 Drive: step \(steps + 1) via \(source) in \(Int(Date().timeIntervalSince(stepStarted) * 1000)) ms")
                 steps += 1
                 phase = .driving(goal: request.goal, step: steps)
                 let line = DriveEngine.historyLine(for: decision, snapshot: snapshot)
@@ -523,9 +527,14 @@ final class DriveTakeOverController: ObservableObject {
                         finalStatus = .actionFailed(error.localizedDescription)
                     }
                 }
+                timer.lap("act")
                 syntheticInputUntil = Date().addingTimeInterval(0.4)
                 let quick = plan?.isEmpty == false && !lastStepFailed
                 try await Task.sleep(for: quick ? min(settleDelay, Self.plannedSettleDelay) : settleDelay)
+                timer.lap("wait")
+                // One line per step: where its time went, to find slow parts
+                // and compare runs (for example with streamed steps on or off).
+                HeyMateLog.log("🚗 Drive: step \(steps) via \(source) — \(timer.summary)")
             }
             status = finalStatus ?? .maxSteps
         } catch {

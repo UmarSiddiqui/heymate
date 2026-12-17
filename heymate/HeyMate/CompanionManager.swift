@@ -4995,6 +4995,9 @@ final class CompanionManager: ObservableObject {
                     return
                 }
 
+                // Times the turn's parts (screen capture, prompt, the AI's
+                // first words and whole answer) for one log line.
+                let talkTiming = StepTimer()
                 let screenCaptures: [ScreenSnapshot]
                 var contextUnavailableNote = ""
                 if let walkthroughSource, !matchesWalkthroughSurface(walkthroughSource) {
@@ -5038,6 +5041,7 @@ final class CompanionManager: ObservableObject {
                 guard !Task.isCancelled, !completion.didComplete else { return }
 
                 if ownsCurrentResponse(completion) { dispatch(.contextCaptured) }
+                talkTiming.lap(screenCaptures.isEmpty ? "context" : "screen capture")
 
                 var screenImages: [(data: Data, label: String)] = []
                 for capture in screenCaptures {
@@ -5288,12 +5292,14 @@ final class CompanionManager: ObservableObject {
                     mateAgent.seedMessages = earlier
                 }
 
+                    talkTiming.lap("prepare")
                     (rawResponseText, _) = try await talkClient.analyzeImageStreaming(
                         images: labeledImages,
                         systemPrompt: systemPrompt,
                         conversationHistory: [],
                         userPrompt: engineUserPrompt,
                         onTextChunk: { [weak self] chunk in
+                            talkTiming.markOnce("first words")
                             guard let self, turnDraft == nil, self.ownsCurrentResponse(completion) else { return }
                             let chunk = offersFollowUps ? ReplyFollowUps.withoutStreamingBlock(chunk) : chunk
                             self.publishStreamingAssistantText(GuidedReplyParser.streamingDisplayText(
@@ -5302,6 +5308,8 @@ final class CompanionManager: ObservableObject {
                             self.streamExplainer(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
                         }
                     )
+                    talkTiming.lap("AI answer")
+                    HeyMateLog.log("⏱️ Talk: \(talkTiming.summary)")
 
 
                 let finalText: String
