@@ -122,7 +122,7 @@ nonisolated enum InstantCommand: String, Equatable, CaseIterable, Sendable {
     /// in front (the keys would land in HeyMate) or Accessibility is off.
     @MainActor
     func perform() -> Bool {
-        guard AccessibilityElementFinder.isAccessibilityTrusted,
+        guard AXIsProcessTrusted(),
               let frontmost = NSWorkspace.shared.frontmostApplication,
               frontmost.processIdentifier != ProcessInfo.processInfo.processIdentifier else {
             return false
@@ -147,7 +147,7 @@ nonisolated enum InstantCommand: String, Equatable, CaseIterable, Sendable {
     private static func post(_ event: CGEvent) {
         // Tagged like every other synthesized event, so take-back watchers
         // never mistake it for the person's own hand.
-        event.setIntegerValueField(.eventSourceUserData, value: ComputerUseExecutor.synthesizedEventTag)
+        event.setIntegerValueField(.eventSourceUserData, value: SynthesizedInput.eventTag)
         event.post(tap: .cghidEventTap)
     }
 }
