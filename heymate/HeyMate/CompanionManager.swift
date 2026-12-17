@@ -5251,12 +5251,15 @@ final class CompanionManager: ObservableObject {
                     }
                 }
                 let teachingGuide = teachingRequest ? AppTeachingGuides.prompt(for: transcript, appOnScreen: teachingApp) : nil
+                // Tips for the app on screen, when the turn can see (and act on) it.
+                let appNotesSection: String = screenCaptures.isEmpty ? "" : (AppNotes.frontmostSection().map { "\n\n" + $0 } ?? "")
                 let effectiveSystemPrompt = MateAgentConversationClient.interfaceInstructions(mateIdentity: turnIdentity)
                     + (turnStyle.map { "\n\n" + $0 } ?? "")
                     + "\n\n" + MateAgentServeConversationClient.connectorInstructions(
                         tools: scopedToolNames.filter { !TalkToolCatalog.piBridgeLocalToolNames.contains($0) },
                         enabledApps: turnEnabledApps.sorted())
                     + (teachingGuide.map { "\n\n" + $0 } ?? "")
+                    + appNotesSection
                     + browserInstructions(for: talkScopeToken, toolNames: scopedToolNames)
                     // Screen turns need the tag contract the guided-reply parser reads.
                     // A 3D model does not need a screenshot, and it is never a file.

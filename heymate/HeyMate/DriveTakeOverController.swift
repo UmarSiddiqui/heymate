@@ -367,6 +367,8 @@ final class DriveTakeOverController: ObservableObject {
             var streamedFollowUps = 0
             defer { stream?.cancel() }
             var finalStatus: DriveStatus?
+            // The person's own app notes, read once per drive.
+            let personalNotes = AppNotes.personal()
 
             while steps < request.maxSteps, finalStatus == nil {
                 try Task.checkCancellation()
@@ -427,7 +429,10 @@ final class DriveTakeOverController: ObservableObject {
                         screenshot = (snapshot.elements.count < 3 || lastStepFailed) ? await captureScreen() : nil
                         let prompt = DriveEngine.stepPrompt(
                             request: request, snapshot: snapshot, step: steps,
-                            history: stepLog, hasScreenshot: screenshot != nil
+                            history: stepLog, hasScreenshot: screenshot != nil,
+                            appNotes: AppNotes.promptSection(
+                                bundleID: NSRunningApplication(processIdentifier: processIdentifier)?.bundleIdentifier,
+                                applicationName: snapshot.applicationName, personal: personalNotes)
                         )
                         overlay.update(step: steps + 1, status: "Looking")
                         let images = screenshot.map { [(data: $0.imageData, label: $0.label)] } ?? []

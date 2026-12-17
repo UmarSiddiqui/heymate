@@ -32,6 +32,7 @@ struct SettingsPermissionsPane: View {
                 shortcutsOffSection
             }
             approvalsSection
+            appNotesSection
             chromeSection
             SettingsSection(SetupLocalization.text("All permissions")) {
                 PermissionChecklist()
@@ -73,6 +74,23 @@ struct SettingsPermissionsPane: View {
                     segments: ApprovalMode.allCases.map { DSSegment(value: $0.rawValue, title: $0.title) },
                     width: DS.SettingsLayout.segmentedWidth
                 )
+            }
+        }
+    }
+
+    // MARK: App notes
+
+    private var appNotesSection: some View {
+        SettingsSection(
+            footer: "Short tips heyMate reads before it clicks or types in an app, like where an app keeps its Send button. A few are built in; yours are added after them. They're tips, so heyMate still asks before sending, deleting or paying."
+        ) {
+            SettingsRow(
+                "App notes",
+                subtitle: "Your own tips, one file, one section per app"
+            ) {
+                Button("Edit…") { AppNotes.openPersonalFile() }
+                    .dsCapsuleButtonStyle(.secondary)
+                    .help(AppNotes.fileURL.path)
             }
         }
     }
