@@ -735,15 +735,30 @@ final class CompanionManager: ObservableObject {
         let parsedActions = ComputerUseTagParser.parseActions(in: responseText)
         guard !parsedActions.isEmpty else { return driveOutcome }
 
+        // The whole run holds the mouse and keyboard, so another job can't
+        // click between two of its actions. A run that only reads doesn't.
+        let actsOnInput = parsedActions.contains { $0.action.risk > .readOnly }
+        let lease = computerUseCoordinator.inputLease
+        var runLease: InputLeaseHolder?
+        if actsOnInput {
+            guard let acquired = await lease.acquire(owner: "guided actions") else {
+                return ([driveOutcome].compactMap { $0 } + [lease.busyMessage]).joined(separator: "\n")
+            }
+            runLease = acquired
+        }
+        defer { if let runLease { lease.release(runLease) } }
+
         computerUseCoordinator.beginDrive()
         defer { computerUseCoordinator.endDrive() }
         var outcomeLines: [String] = []
         for parsed in parsedActions {
             guard !Task.isCancelled else { return nil }
-            let outcome = await computerUseCoordinator.perform(
-                parsed.action,
-                statedReason: ComputerUseTagParser.strippingActionTags(from: responseText)
-            )
+            let outcome = await InputLeaseContext.$holder.withValue(runLease) {
+                await computerUseCoordinator.perform(
+                    parsed.action,
+                    statedReason: ComputerUseTagParser.strippingActionTags(from: responseText)
+                )
+            }
             guard !Task.isCancelled else { return nil }
             outcomeLines.append(outcome)
             if computerUseCoordinator.takeBackReason != nil { break }

@@ -237,7 +237,8 @@ private final class FakeAppDriver: DriveAppDriving {
 
 @MainActor
 struct DriveTakeOverControllerTests {
-    private func controller(driver: FakeAppDriver, decider: ScriptedDecider, consent: Bool = true) -> DriveTakeOverController {
+    private func controller(driver: FakeAppDriver, decider: ScriptedDecider, consent: Bool = true,
+                            inputLease: InputLease = InputLease(wait: .milliseconds(100))) -> DriveTakeOverController {
         DriveTakeOverController(
             makeDriver: { driver },
             makeDecider: { decider },
@@ -245,7 +246,8 @@ struct DriveTakeOverControllerTests {
             captureScreen: { nil },
             settleDelay: .zero,
             requestConsent: { _, _ in consent },
-            watchesInput: false
+            watchesInput: false,
+            inputLease: inputLease
         )
     }
 
@@ -262,6 +264,28 @@ struct DriveTakeOverControllerTests {
         #expect(outcome.stepLog == ["pressed \"Downloads\" → ok"])
         #expect(drive.phase == .idle)
         #expect(drive.status(for: outcome.controlID)["status"] as? String == "done")
+    }
+
+    @Test func aDriveStopsBeforeItStartsWhenAnotherJobIsActing() async {
+        let lease = InputLease(wait: .milliseconds(100))
+        let other = await lease.acquire(owner: "guided actions")
+        #expect(other != nil)
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"#])
+        let outcome = await controller(driver: driver, decider: decider, inputLease: lease).run(finder)
+        #expect(outcome.status == .blocked(reason: "another heyMate task (guided actions) is using the mouse and keyboard"))
+        #expect(driver.performed.isEmpty)
+        #expect(decider.prompts.isEmpty)
+        #expect(lease.holder == other)
+    }
+
+    @Test func aDriveLetsGoOfTheMouseAndKeyboardWhenItEnds() async {
+        let lease = InputLease(wait: .milliseconds(100))
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"#, #"{"action":"done","summary":"Downloads is open"}"#])
+        let outcome = await controller(driver: driver, decider: decider, inputLease: lease).run(finder)
+        #expect(outcome.status == .done(summary: "Downloads is open"))
+        #expect(lease.holder == nil)
     }
 
     @Test func successContainsEndsBeforeAskingTheModel() async {
