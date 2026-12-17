@@ -2395,6 +2395,16 @@ final class CompanionManager: ObservableObject {
     /// Guards stale Talk completions after a newer turn cancelled the task.
     private(set) var currentResponseCompletion: HeyMateRequestCompletionState?
 
+    /// The last screen pictures sent into each session's running turn, so a
+    /// follow-up only attaches pictures that changed. Tied to the turn
+    /// they were sent in; any other turn starts with none.
+    struct SentScreenFrames {
+        let turn: ObjectIdentifier
+        var generation: Int
+        var frames: [String: ScreenFrameFingerprint]
+    }
+    var sentScreenFrames: [UUID: SentScreenFrames] = [:]
+
     /// Whether a reply is still being produced. `currentResponseTask` keeps
     /// pointing at a finished turn, so it alone cannot answer this: after the
     /// first reply it is never nil again, and a press that ended with no
@@ -4806,8 +4816,17 @@ final class CompanionManager: ObservableObject {
                         HeyMateLog.log("📸 Talk steer: screen capture failed — \(error.localizedDescription)")
                         unavailableNote = Self.screenCaptureUnavailableNote(error)
                     }
-                    for capture in captures {
+                    // Only pictures that changed since the last one this turn
+                    // saw; the agent still has the earlier ones.
+                    let fresh = await self?.screenPicturesToSend(captures, alwaysSend: selectedFrame, session: steerSession.id) ?? captures
+                    for capture in fresh {
                         images.append((data: capture.imageData, label: await ScreenCapture.annotationLabel(for: capture)))
+                    }
+                    let unchanged = captures.filter { capture in !fresh.contains { $0.captureID == capture.captureID } }
+                    if !unchanged.isEmpty {
+                        let names = unchanged.map(\.label).joined(separator: ", ")
+                        unavailableNote = [unavailableNote, "(Screen unchanged since the last picture you were sent: \(names). It isn't attached again.)"]
+                            .compactMap { $0 }.joined(separator: "\n")
                     }
                     if let frame = selectedFrame, let selected = captures.first(where: { $0.displayFrame == frame }), let selectedFragment {
                         selectionContext = selectedFragment + "\nSelected display image: \(selected.label)."
@@ -5038,6 +5057,7 @@ final class CompanionManager: ObservableObject {
                     (data: $0.data, label: $0.modelLabel)
                 }
                 let labeledImages = screenImages + attachedImages
+                rememberScreenPicturesSent(screenCaptures, session: turnSession.id, turn: ObjectIdentifier(completion))
                 HeyMateLog.log("Talk context: \(screenImages.count) screen image(s), \(attachedImages.count) attachment(s), \(labeledImages.reduce(0) { $0 + $1.data.count }) bytes")
 
                 let selectedCapture = turnSelectedFrame.flatMap { frame in
