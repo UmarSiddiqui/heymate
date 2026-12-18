@@ -180,6 +180,25 @@ enum DriveEngine {
         return nil
     }
 
+    /// Ends a drive on its expected text only once that text appears.
+    /// Text already on screen before the first step proves nothing: the
+    /// App Store drive "select Get to install" ended done after 0 steps
+    /// because "Get" was showing from the start. Until the text has been
+    /// missing at least once, the model decides when the goal is done.
+    struct ExpectedTextWatch {
+        let required: [String]
+        private var seenMissing = false
+
+        init(_ required: [String]) { self.required = required }
+
+        /// True when this window counts as the goal being done.
+        mutating func observe(_ snapshot: DriveSnapshot) -> Bool {
+            if DriveEngine.successContainsMatched(required, in: snapshot) { return seenMissing }
+            seenMissing = true
+            return false
+        }
+    }
+
     /// True when every required string is somewhere in the window.
     static func successContainsMatched(_ required: [String], in snapshot: DriveSnapshot) -> Bool {
         let wanted = required.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }

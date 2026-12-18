@@ -367,6 +367,7 @@ final class DriveTakeOverController: ObservableObject {
             var streamedFollowUps = 0
             defer { stream?.cancel() }
             var finalStatus: DriveStatus?
+            var expectedTextWatch = DriveEngine.ExpectedTextWatch(request.expectedText)
             // The person's own app notes, read once per drive.
             let personalNotes = AppNotes.personal()
 
@@ -395,7 +396,7 @@ final class DriveTakeOverController: ObservableObject {
                    let app = NSRunningApplication(processIdentifier: processIdentifier) {
                     Self.bringForward(app)
                 }
-                if DriveEngine.successContainsMatched(request.expectedText, in: snapshot) {
+                if expectedTextWatch.observe(snapshot) {
                     finalStatus = .successContainsMatched
                     break
                 }

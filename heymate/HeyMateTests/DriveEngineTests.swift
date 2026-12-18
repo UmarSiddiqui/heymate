@@ -73,6 +73,27 @@ struct DriveEngineTests {
         #expect(!DriveEngine.successContainsMatched([], in: window))
     }
 
+    @Test func expectedTextAlreadyShowingDoesNotEndTheDrive() {
+        let before = snapshot([element(1, "AXButton", "Get")], visible: ["DaVinci Resolve"])
+        let installing = snapshot([element(1, "AXButton", "Cancel")], visible: ["DaVinci Resolve", "Installing"])
+        let after = snapshot([element(1, "AXButton", "Open")], visible: ["DaVinci Resolve"])
+
+        var alreadyThere = DriveEngine.ExpectedTextWatch(["Get"])
+        let firstLook = alreadyThere.observe(before)
+        let secondLook = alreadyThere.observe(before)
+        #expect(!firstLook && !secondLook)
+
+        var appears = DriveEngine.ExpectedTextWatch(["Open"])
+        let atStart = appears.observe(before)
+        let midway = appears.observe(installing)
+        let atEnd = appears.observe(after)
+        #expect(!atStart && !midway && atEnd)
+
+        var none = DriveEngine.ExpectedTextWatch([])
+        let noneSeen = none.observe(after)
+        #expect(!noneSeen)
+    }
+
     @Test func successContainsIgnoresWhatSitsInAField() {
         let search = DriveElement(token: 1, role: "AXSearchField", label: "Search", value: "DaVinci Resolve",
                                   frame: .zero, isFocused: true)
@@ -313,13 +334,26 @@ struct DriveTakeOverControllerTests {
     }
 
     @Test func successContainsEndsBeforeAskingTheModel() async {
-        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")], visible: ["Downloads — 12 items"])])
-        let decider = ScriptedDecider([])
+        let driver = FakeAppDriver([
+            snapshot([element(1, "AXButton", "Downloads")], visible: ["Desktop"]),
+            snapshot([element(1, "AXButton", "Downloads")], visible: ["Downloads — 12 items"]),
+        ])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"#])
         var request = finder
         request.expectedText = ["12 items"]
         let outcome = await controller(driver: driver, decider: decider).run(request)
         #expect(outcome.status == .successContainsMatched)
-        #expect(decider.prompts.isEmpty)
+        #expect(decider.prompts.count == 1)
+    }
+
+    @Test func expectedTextShowingFromTheStartLetsTheModelDecide() async {
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Get")], visible: ["DaVinci Resolve"])])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"#, #"{"action":"done","summary":"Download started"}"#])
+        var request = finder
+        request.expectedText = ["Get"]
+        let outcome = await controller(driver: driver, decider: decider).run(request)
+        #expect(outcome.status == .done(summary: "Download started"))
+        #expect(outcome.steps >= 1)
     }
 
     @Test func declinedConsentNeverActs() async {
