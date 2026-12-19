@@ -68,15 +68,28 @@ nonisolated enum VisualActionParser {
             return (responseText, [])
         }
 
-        var cleanedText = String(responseText[..<blockRange.lowerBound])
-            + String(responseText[blockRange.upperBound...])
-        cleanedText = cleanedText
-            .replacingOccurrences(of: "```json", with: "")
-            .replacingOccurrences(of: "```", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only the fence around this block goes: other fences (a ```reel the
+        // chat draws, code they asked for) stay whole for their own parsers.
+        let before = String(responseText[..<blockRange.lowerBound])
+            .replacingOccurrences(of: #"```[ \t]*(?:json)?[ \t]*\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        let after = String(responseText[blockRange.upperBound...])
+            .replacingOccurrences(of: #"^\s*```"#, with: "", options: .regularExpression)
+        let cleanedText = (before + after).trimmingCharacters(in: .whitespacesAndNewlines)
 
         let actions = wireActions.map { validate(decode($0)) }.compactMap { $0 }
         return (cleanedText, actions)
+    }
+
+    /// The actions of a block still arriving, as far as each has closed, so a
+    /// drawing can start on its first mark. Same validation as `extract`.
+    static func streamingActions(in text: String) -> [VisualAction] {
+        guard let keyRange = text.range(of: #"\"visualActions\""#, options: .regularExpression) else { return [] }
+        let tail = text[keyRange.lowerBound...]
+        guard let start = StreamingJSON.arrayStart(of: "visualActions", in: tail) else { return [] }
+        let decoder = JSONDecoder()
+        return StreamingJSON.closedObjects(in: tail, arrayStart: start).compactMap { object in
+            (try? decoder.decode(WireAction.self, from: Data(object.utf8))).flatMap { validate(decode($0)) }
+        }
     }
 
     /// Locates the last balanced JSON object containing "visualActions".

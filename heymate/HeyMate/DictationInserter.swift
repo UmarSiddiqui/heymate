@@ -205,6 +205,16 @@ enum DictationInserter {
         return focus.element
     }
 
+    /// The focused element when it is a password or other secure field, so
+    /// screenshots can black it out. Nil for every other field.
+    @MainActor
+    static func focusedSecureFieldElement() -> AXUIElement? {
+        guard let focus = resolveFocusedElement(),
+              DictationFieldSecurity.isLikelySecure(role: focus.info.role, subrole: focus.info.subrole)
+        else { return nil }
+        return focus.element
+    }
+
     @MainActor
     static func focusedDraftField() -> DraftFieldSnapshot? {
         guard !IsSecureEventInputEnabled(), let app = keyboardApplication(),

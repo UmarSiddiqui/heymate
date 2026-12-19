@@ -216,7 +216,8 @@ private struct TakeBackHarness {
         defaults.set(alwaysAllow, forKey: ComputerUseCoordinator.alwaysAllowPreferenceKey)
         let executor = SlowComputerUseExecutor()
         let watcher = FakeTakeBackWatcher()
-        let coordinator = ComputerUseCoordinator(userDefaults: defaults, executor: executor, takeBackWatcher: watcher)
+        let coordinator = ComputerUseCoordinator(userDefaults: defaults, executor: executor, takeBackWatcher: watcher,
+                                                 inputLease: InputLease(wait: .milliseconds(100)))
         coordinator.isEnabled = true
         coordinator.accessibilityTrustCheck = { true }
         self.defaults = defaults

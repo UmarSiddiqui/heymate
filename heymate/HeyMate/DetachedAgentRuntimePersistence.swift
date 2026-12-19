@@ -581,34 +581,17 @@ nonisolated final class DetachedAgentDurableStateStore {
 }
 
 nonisolated private enum DetachedAgentSecretRedactor {
-    private static let replacement = "[REDACTED]"
     private static let maximumSummaryLength = 512
 
-    private static let patterns: [(pattern: String, template: String)] = [
-        (#"(?i)(authorization\s*:\s*bearer\s+)[^\s\"']+"#, "$1\(replacement)"),
-        (#"(?i)((?:api[_-]?key|access[_-]?token|auth[_-]?token|token|client[_-]?secret|password|secret)\s*[:=]\s*[\"']?)[^\s,\"'}]+"#, "$1\(replacement)"),
-        (#"(?i)(--(?:api-key|token|password|secret)(?:=|\s+))[^\s]+"#, "$1\(replacement)"),
-        (#"(?i)\b(?:sk-(?:ant-|proj-)?|github_pat_|gh[pousr]_|xox[baprs]-)[A-Za-z0-9_\-]+"#, replacement),
-        (#"\bAKIA[0-9A-Z]{16}\b"#, replacement)
-    ]
-
+    /// The shared credential list (`SecretRedaction`), then a length cap.
     static func redact(_ value: String?) -> String? {
-        guard var value else { return nil }
-        for item in patterns {
-            guard let expression = try? NSRegularExpression(pattern: item.pattern) else { continue }
-            let range = NSRange(value.startIndex..<value.endIndex, in: value)
-            value = expression.stringByReplacingMatches(
-                in: value,
-                options: [],
-                range: range,
-                withTemplate: item.template
-            )
+        guard let value else { return nil }
+        var redacted = SecretRedaction.redact(value)
+        if redacted.count > maximumSummaryLength {
+            let cutoff = redacted.index(redacted.startIndex, offsetBy: maximumSummaryLength)
+            redacted = String(redacted[..<cutoff])
         }
-        if value.count > maximumSummaryLength {
-            let cutoff = value.index(value.startIndex, offsetBy: maximumSummaryLength)
-            value = String(value[..<cutoff])
-        }
-        return value
+        return redacted
     }
 }
 

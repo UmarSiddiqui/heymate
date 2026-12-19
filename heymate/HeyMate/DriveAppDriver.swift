@@ -72,7 +72,7 @@ final class DriveAppDriver: DriveAppDriving {
             let subrole = Self.attribute(element, kAXSubroleAttribute) as? String
             let title = Self.text(element, kAXTitleAttribute)
             let description = Self.text(element, kAXDescriptionAttribute)
-            let value = Self.text(element, kAXValueAttribute)
+            let value = Self.valueText(element)
             let placeholder = Self.text(element, kAXPlaceholderValueAttribute)
             for text in [title, description, value] { if let text { visible.append(text) } }
 
@@ -92,7 +92,8 @@ final class DriveAppDriver: DriveAppDriving {
                     label: label,
                     value: value,
                     frame: frame,
-                    isFocused: focused.map { CFEqual($0, element) } ?? false
+                    isFocused: focused.map { CFEqual($0, element) } ?? false,
+                    range: DriveElement.adjustableRoles.contains(role) ? Self.range(of: element) : nil
                 ))
                 newHandles[token] = element
             }
@@ -118,9 +119,11 @@ final class DriveAppDriver: DriveAppDriving {
         switch decision {
         case .press(let token):
             guard let element = snapshot.element(withToken: token) else { throw DriveActionError.missingElement(token) }
+            try confirmUnchanged(element)
             let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
             lastPoint = center
             onWillAct?(center)
+            if element.isAdjustable { throw DriveActionError.slider(element.label) }
             if let handle = handles[token], AXUIElementPerformAction(handle, kAXPressAction as CFString) == .success {
                 return "Pressed \"\(element.label)\"."
             }
@@ -130,6 +133,7 @@ final class DriveAppDriver: DriveAppDriving {
         case .type(let token, let modelText, let submit):
             var text = modelText
             if let token, let element = snapshot.element(withToken: token) {
+                try confirmUnchanged(element)
                 if let supplied = DriveEngine.suppliedValue(for: element, values: request.values) { text = supplied }
                 let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
                 lastPoint = center
@@ -182,10 +186,20 @@ final class DriveAppDriver: DriveAppDriving {
         case .drag(let fromToken, let toToken):
             guard let from = snapshot.element(withToken: fromToken) else { throw DriveActionError.missingElement(fromToken) }
             guard let to = snapshot.element(withToken: toToken) else { throw DriveActionError.missingElement(toToken) }
+            try confirmUnchanged(from)
+            try confirmUnchanged(to)
             let end = CGPoint(x: to.frame.midX, y: to.frame.midY)
             lastPoint = end
             _ = try await run(.drag(from: CGPoint(x: from.frame.midX, y: from.frame.midY), to: end))
             return "Dragged \"\(from.label)\" onto \"\(to.label)\"."
+
+        case .setValue(let token, let requested):
+            guard let element = snapshot.element(withToken: token), let handle = handles[token] else {
+                throw DriveActionError.missingElement(token)
+            }
+            try confirmUnchanged(element)
+            point(at: element)
+            return try Self.setValue(requested, on: handle, label: element.label)
 
         case .wait:
             try await Task.sleep(for: .seconds(1))
@@ -194,6 +208,71 @@ final class DriveAppDriver: DriveAppDriving {
         case .done, .blocked:
             return ""
         }
+    }
+
+    /// Moves a slider to `requested`, kept inside its range, and reads back
+    /// where it landed. Sliders that refuse a value are stepped instead.
+    static func setValue(_ requested: Double, on handle: AXUIElement, label: String) throws -> String {
+        let range = range(of: handle)
+        let target = range.map { min(max(requested, $0.lowerBound), $0.upperBound) } ?? requested
+        let current = (attribute(handle, kAXValueAttribute) as? NSNumber)?.doubleValue
+        if AXUIElementSetAttributeValue(handle, kAXValueAttribute as CFString, NSNumber(value: target)) != .success {
+            guard let current, target != current else { throw DriveActionError.unsupported("setting \"\(label)\"") }
+            let action = target > current ? kAXIncrementAction : kAXDecrementAction
+            var stepped = false
+            for _ in 0..<20 {
+                guard AXUIElementPerformAction(handle, action as CFString) == .success else { break }
+                stepped = true
+                guard let now = (attribute(handle, kAXValueAttribute) as? NSNumber)?.doubleValue else { break }
+                if target > current ? now >= target : now <= target { break }
+            }
+            guard stepped else { throw DriveActionError.unsupported("setting \"\(label)\"") }
+        }
+        let landed = (attribute(handle, kAXValueAttribute) as? NSNumber)?.doubleValue ?? target
+        let span = range.map { " (range \(DriveElement.number($0.lowerBound)) to \(DriveElement.number($0.upperBound)))" } ?? ""
+        return "Set \"\(label)\" to \(DriveElement.number(landed))\(span)."
+    }
+
+    static func range(of element: AXUIElement) -> ClosedRange<Double>? {
+        guard let low = (attribute(element, kAXMinValueAttribute) as? NSNumber)?.doubleValue,
+              let high = (attribute(element, kAXMaxValueAttribute) as? NSNumber)?.doubleValue,
+              low.isFinite, high.isFinite, low < high else { return nil }
+        return low...high
+    }
+
+    private func point(at element: DriveElement) {
+        let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
+        lastPoint = center
+        onWillAct?(center)
+    }
+
+    /// Reads the target again through its own handle, right before acting,
+    /// and refuses to act if it moved, changed or went away since the read
+    /// the model chose from.
+    private func confirmUnchanged(_ element: DriveElement) throws {
+        let current = handles[element.token].flatMap(Self.observation(of:))
+        let check = DriveTargetCheck.compare(element, with: current)
+        guard check.isSafeToAct else { throw DriveTargetChangedError(label: element.label, check: check) }
+    }
+
+    /// How an element looks now, read the way `snapshot` reads it (same
+    /// role, same label order). Nil when the element no longer exists.
+    private static func observation(of element: AXUIElement) -> DriveTargetObservation? {
+        guard let role = attribute(element, kAXRoleAttribute) as? String,
+              let frame = AccessibilityElementFinder.globalFrame(of: element) else { return nil }
+        let subrole = attribute(element, kAXSubroleAttribute) as? String
+        let value = valueText(element)
+        let label = [
+            text(element, kAXTitleAttribute), text(element, kAXDescriptionAttribute),
+            text(element, kAXPlaceholderValueAttribute), text(element, kAXHelpAttribute), value,
+        ].compactMap { $0 }.first ?? ""
+        return DriveTargetObservation(
+            role: subrole == "AXSearchField" ? "AXSearchField" : role,
+            label: label,
+            value: value,
+            frame: frame,
+            isEnabled: (attribute(element, kAXEnabledAttribute) as? Bool) ?? true
+        )
     }
 
     /// The drive's own yes covers each step it takes; the executor still
@@ -217,6 +296,14 @@ final class DriveAppDriver: DriveAppDriving {
         return unsafeDowncast(value, to: AXUIElement.self)
     }
 
+    /// An element's value as text; numbers (slider positions) included.
+    private static func valueText(_ element: AXUIElement) -> String? {
+        if let number = attribute(element, kAXValueAttribute) as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() {
+            return DriveElement.number(number.doubleValue)
+        }
+        return text(element, kAXValueAttribute)
+    }
+
     private static func text(_ element: AXUIElement, _ name: String) -> String? {
         guard let raw = attribute(element, name) as? String else { return nil }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -228,11 +315,13 @@ final class DriveAppDriver: DriveAppDriving {
 enum DriveActionError: LocalizedError {
     case missingElement(Int)
     case unsupported(String)
+    case slider(String)
 
     var errorDescription: String? {
         switch self {
         case .missingElement(let token): return "element \(token) is gone"
         case .unsupported(let what): return "can't do \(what)"
+        case .slider(let label): return "\"\(label)\" is a slider: use {\"action\":\"set\",\"element\":N,\"value\":number} instead of pressing it"
         }
     }
 }

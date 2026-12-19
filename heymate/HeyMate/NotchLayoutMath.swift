@@ -35,6 +35,9 @@ enum NotchLayoutMath {
     nonisolated static let compactVoiceWidthBonus: CGFloat = 64
     nonisolated static let compactSpeakingWidthBonus: CGFloat = 160
     nonisolated static let compactShoulderRadius: CGFloat = 0
+    /// The idle "today" count is a small glyph and a digit or two, so its
+    /// wings stay just wide enough to keep it clear of the camera.
+    nonisolated static let compactTodayWidthBonus: CGFloat = 64
 
     nonisolated static func compactSurfaceFrame(
         hardware: CGRect, showsStatus: Bool, usageProviderCount: Int, voiceOnly: Bool = false, speaking: Bool = false,
@@ -42,7 +45,7 @@ enum NotchLayoutMath {
     ) -> CGRect {
         let usageBonus = usageProviderCount > 0 ? 2 * (compactUsageWidth(providerCount: usageProviderCount) + 14) : 0
         let bonus = speaking ? compactSpeakingWidthBonus : voiceOnly ? compactVoiceWidthBonus
-            : (showsStatus ? compactStatusWidthBonus : max(usageBonus, hasTodaySuggestions ? activeWidthBonus : 0))
+            : (showsStatus ? compactStatusWidthBonus : max(usageBonus, hasTodaySuggestions ? compactTodayWidthBonus : 0))
         return CGRect(x: hardware.minX - bonus / 2, y: hardware.minY,
                       width: hardware.width + bonus, height: hardware.height)
     }

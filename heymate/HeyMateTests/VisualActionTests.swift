@@ -32,6 +32,33 @@ struct VisualActionTests {
         #expect(result.actions.first?.label == "export")
     }
 
+    @Test func aReelBesideTheActionsKeepsItsFenceSoTheStreamingTextLiftsIt() {
+        let response = """
+        ```reel
+        {"verdict":"Three useful spots","sub":"photos and your draft"}
+        {"stop":"Photos","badge":"1","ink":["trail photos here"]}
+        ```
+        Your draft is still unsent.
+        ```json
+        {"visualActions":[{"type":"circle","center":[0.5,0.5],"radius":[0.04,0.03],"label":"unsent reply"}]}
+        ```
+        """
+        let spoken = VisualActionParser.extract(from: response).spokenText
+        #expect(spoken.hasPrefix("```reel"))
+        #expect(GuidedReplyParser.streamingDisplayText(spoken) == "Your draft is still unsent.")
+    }
+
+    @Test func streamingActionsCountEachMarkOnceItCloses() {
+        let response = #"look here. {"visualActions":[{"type":"circle","center":[0.5,0.5],"radius":[0.04,0.03],"label":"a {b}"},{"type":"arrow","points":[[0.1,0.1],[0.4,0.6]]}]}"#
+        var counts: [Int] = []
+        for end in response.indices {
+            let count = VisualActionParser.streamingActions(in: String(response[...end])).count
+            if counts.last != count { counts.append(count) }
+        }
+        #expect(counts == [0, 1, 2])
+        #expect(VisualActionParser.streamingActions(in: response) == VisualActionParser.extract(from: response).actions)
+    }
+
     @Test func extractsBareJSONBlockWithoutFences() {
         let response = #"here is the button. {"visualActions":[{"type":"arrow","points":[[0.1,0.1],[0.4,0.6]]}]}"#
         let result = VisualActionParser.extract(from: response)

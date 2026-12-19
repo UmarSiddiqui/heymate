@@ -164,13 +164,13 @@ struct NotchLayoutMathTests {
         let hardware = CGRect(x: 665, y: 950, width: 185, height: 32)
         let today = NotchLayoutMath.compactSurfaceFrame(
             hardware: hardware, showsStatus: false, usageProviderCount: 0, hasTodaySuggestions: true)
-        #expect(today.width == hardware.width + NotchLayoutMath.activeWidthBonus)
+        #expect(today.width == hardware.width + NotchLayoutMath.compactTodayWidthBonus)
         #expect(today.midX == hardware.midX && today.maxY == hardware.maxY)
         for count in [1, 3, 5] {
             let frame = NotchLayoutMath.compactSurfaceFrame(
                 hardware: hardware, showsStatus: false, usageProviderCount: count, hasTodaySuggestions: true)
             let wing = (frame.width - hardware.width) / 2
-            #expect(wing >= NotchLayoutMath.activeWidthBonus / 2)
+            #expect(wing >= NotchLayoutMath.compactTodayWidthBonus / 2)
             #expect(wing >= NotchLayoutMath.compactUsageWidth(providerCount: count) + 14)
         }
         let voice = NotchLayoutMath.compactSurfaceFrame(

@@ -176,6 +176,13 @@ nonisolated enum ChatReelParser {
         if let title = text(object["verdict"]) {
             reel.verdict = .init(title: title, sub: text(object["sub"]),
                                  stamp: text(object["stamp"]), stampSub: text(object["stampSub"]))
+            // A model that folds its one stop into the verdict line keeps it.
+            if object["stop"] != nil {
+                var stop = object
+                stop.removeValue(forKey: "verdict")
+                stop.removeValue(forKey: "sub")
+                apply(stop, to: &reel)
+            }
         } else if let title = text(object["runnerUp"]) {
             reel.runnerUp = .init(title: title, sub: text(object["sub"]), ask: text(object["ask"]))
         } else if let title = text(object["stop"]) {

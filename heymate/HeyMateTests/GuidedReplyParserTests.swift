@@ -8,6 +8,21 @@ import Testing
 @testable import HeyMate
 
 struct GuidedReplyParserTests {
+
+    /// While a reply streams, a step plays once its tag has closed. Those
+    /// steps must already be the finished reply's steps.
+    @Test func stepsUpToTheLastClosedTagNeverChangeAsTheReplyStreams() {
+        let full = "that's play [POINT:640,980:play] and this scrubs [POINT:900,980:timeline] then the gear sets quality [POINT:1500,980:settings] and you're done."
+        let finished = GuidedReplyParser.parse(full).steps
+        var sizes: [Int] = []
+        for end in full.indices {
+            let steps = GuidedReplyParser.parse(String(full[...end])).steps
+            let stable = steps.lastIndex(where: \.pointsSomewhere).map { Array(steps[...$0]) } ?? []
+            #expect(Array(finished.prefix(stable.count)) == stable)
+            if sizes.last != stable.count { sizes.append(stable.count) }
+        }
+        #expect(sizes == [0, 1, 2, 3])
+    }
     @Test func chatTextDropsActionDirectives() {
         let reply = "I'll calculate 5 × 9 in Calculator. [ACT:drive:Calculator|Calculate 5 times 9 and verify the result is displayed.]"
         #expect(GuidedReplyParser.chatText(reply) == "I'll calculate 5 × 9 in Calculator.")

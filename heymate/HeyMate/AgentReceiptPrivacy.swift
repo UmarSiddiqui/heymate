@@ -1,18 +1,7 @@
 import Foundation
 
 nonisolated enum AgentReceiptPrivacy {
-    private static let replacement = "[REDACTED]"
     private static let maximumTextLength = 800
-
-    private static let secretPatterns: [(pattern: String, template: String)] = [
-        (#"-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?-----END [^-\n]*PRIVATE KEY-----"#, replacement),
-        (#"(?i)(authorization\s*:\s*bearer\s+)[^\s\"']+"#, "$1\(replacement)"),
-        (#"(?i)((?:api[_-]?key|access[_-]?token|auth[_-]?token|token|client[_-]?secret|password|passwd|secret)\s*[:=]\s*[\"']?)[^\s,\"'}]+"#, "$1\(replacement)"),
-        (#"(?i)(--(?:api-key|token|password|secret)(?:=|\s+))[^\s]+"#, "$1\(replacement)"),
-        (#"(?i)\b(?:sk-(?:ant-|proj-)?|github_pat_|gh[pousr]_|xox[baprs]-)[A-Za-z0-9_\-]+"#, replacement),
-        (#"\bAKIA[0-9A-Z]{16}\b"#, replacement),
-        (#"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"#, replacement)
-    ]
 
     private static let absolutePathPatterns: [(pattern: String, template: String)] = [
         (#"(?i)file:///[^\s,;:)\]}>\"']+"#, "[local path]"),
@@ -104,22 +93,9 @@ nonisolated enum AgentReceiptPrivacy {
         return escapeMarkdownCode(redactSecrets(in: normalizedValue))
     }
 
+    /// Shared with the app log and the runner journal.
     private static func redactSecrets(in value: String) -> String {
-        var result = value
-        for item in secretPatterns {
-            guard let expression = try? NSRegularExpression(
-                pattern: item.pattern,
-                options: [.caseInsensitive, .dotMatchesLineSeparators]
-            ) else { continue }
-            let range = NSRange(result.startIndex..<result.endIndex, in: result)
-            result = expression.stringByReplacingMatches(
-                in: result,
-                options: [],
-                range: range,
-                withTemplate: item.template
-            )
-        }
-        return result
+        SecretRedaction.redact(value)
     }
 
     private static func redactAbsolutePaths(in value: String) -> String {

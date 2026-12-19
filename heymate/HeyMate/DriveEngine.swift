@@ -24,10 +24,16 @@ nonisolated struct DriveElement: Equatable, Sendable {
     /// AppKit global coordinates (bottom-left origin).
     let frame: CGRect
     let isFocused: Bool
+    /// A slider's lowest and highest value, when the app says.
+    var range: ClosedRange<Double>? = nil
 
     var isTextEntry: Bool {
         ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role)
     }
+
+    /// Sliders and steppers: moved by setting a number, not by pressing.
+    var isAdjustable: Bool { DriveElement.adjustableRoles.contains(role) }
+    static let adjustableRoles: Set<String> = ["AXSlider", "AXIncrementor"]
 
     /// One line the model reads: `[12] button "Send"`.
     var promptLine: String {
@@ -36,8 +42,15 @@ nonisolated struct DriveElement: Equatable, Sendable {
         if let value, !value.isEmpty, value != label {
             line += " value=\"\(DriveEngine.clipped(value, to: 60))\""
         }
+        if let range { line += " range \(Self.number(range.lowerBound)) to \(Self.number(range.upperBound))" }
         if isFocused { line += " (focused)" }
         return line
+    }
+
+    /// 0.25, -1, 0.4: short enough to read, exact enough to set.
+    static func number(_ value: Double) -> String {
+        let rounded = (value * 100).rounded() / 100
+        return rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%g", rounded)
     }
 }
 
@@ -53,6 +66,29 @@ nonisolated struct DriveSnapshot: Equatable, Sendable {
     func element(withToken token: Int) -> DriveElement? {
         elements.first { $0.token == token }
     }
+
+    /// Elements inside the window's content: not the menu bar, not the
+    /// title bar's close, minimize, zoom and full screen buttons. Apps that
+    /// draw their own interface (Blender, games, canvas editors) show the
+    /// accessibility tree little more than those.
+    var contentElementCount: Int {
+        elements.filter { element in
+            guard element.role != "AXMenuItem", element.role != "AXMenuBarItem" else { return false }
+            return !DriveSnapshot.windowChromeLabels.contains(element.label.lowercased())
+        }.count
+    }
+
+    static let windowChromeLabels: Set<String> = [
+        "close", "close button", "minimize", "minimise", "minimize button", "zoom", "zoom button",
+        "full screen", "full screen button", "enter full screen", "exit full screen", "toolbar",
+    ]
+
+    /// Whether this step should look at pixels: the window shows almost no
+    /// controls, the last step failed, or the drive is already clicking by
+    /// sight.
+    func needsScreenshot(lastStepFailed: Bool, clickingBySight: Bool) -> Bool {
+        lastStepFailed || clickingBySight || contentElementCount < 3
+    }
 }
 
 /// The one step the model chose.
@@ -66,6 +102,8 @@ nonisolated enum DriveDecision: Equatable, Sendable {
     case clickPoint(CGPoint)
     /// Press on one element, carry it, and let go on another.
     case drag(fromToken: Int, toToken: Int)
+    /// Move a slider or stepper to a number.
+    case setValue(token: Int, value: Double)
     case wait
     case done(summary: String)
     case blocked(reason: String)
@@ -143,6 +181,9 @@ nonisolated struct DriveRequest: Equatable, Sendable {
     var maxSteps: Int = DriveEngine.defaultMaxSteps
     /// Where the request came from, for the log: "talk", "agent", "bridge".
     var origin: String = "talk"
+    /// The person asked for this drive in their own words just now (a
+    /// spoken "open Notes and write…"), so no Take over card is shown.
+    var preApproved = false
 }
 
 enum DriveEngine {
@@ -180,11 +221,39 @@ enum DriveEngine {
         return nil
     }
 
+    /// Ends a drive on its expected text only once that text appears.
+    /// Text already on screen before the first step proves nothing: the
+    /// App Store drive "select Get to install" ended done after 0 steps
+    /// because "Get" was showing from the start. Until the text has been
+    /// missing at least once, the model decides when the goal is done.
+    struct ExpectedTextWatch {
+        let required: [String]
+        private var seenMissing = false
+
+        init(_ required: [String]) { self.required = required }
+
+        /// True when this window counts as the goal being done.
+        mutating func observe(_ snapshot: DriveSnapshot) -> Bool {
+            if DriveEngine.successContainsMatched(required, in: snapshot) { return seenMissing }
+            seenMissing = true
+            return false
+        }
+    }
+
     /// True when every required string is somewhere in the window.
     static func successContainsMatched(_ required: [String], in snapshot: DriveSnapshot) -> Bool {
         let wanted = required.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard !wanted.isEmpty else { return false }
+        // Text sitting in a field (often what the drive just typed into a
+        // search box) isn't a result: the App Store drive "found" DaVinci
+        // Resolve the moment it typed it. Window text that is exactly a
+        // field's value is left out (the window read lists it more than
+        // once); the model still judges done from the whole window.
+        let fieldValues = Set(snapshot.elements.filter(\.isTextEntry)
+            .compactMap { $0.value?.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty })
         let present = snapshot.visibleStrings.map { $0.lowercased() }
+            .filter { !fieldValues.contains($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
         return wanted.allSatisfy { needle in present.contains { $0.contains(needle.lowercased()) } }
     }
 
@@ -234,6 +303,17 @@ enum DriveEngine {
                 }
             }
             return fromToken == toToken ? .untrustedAnswer("a drag onto itself") : nil
+        case .setValue(let token, _):
+            guard let element = snapshot.element(withToken: token) else {
+                return .untrustedAnswer("there is no element \(token)")
+            }
+            guard element.isAdjustable else {
+                return .untrustedAnswer("\"set\" on \(element.label), which is not a slider")
+            }
+            if refusedLabel(for: element, neverPress: request.neverPress) != nil {
+                return .refusedControl(label: element.label)
+            }
+            return nil
         case .scroll, .openApplication, .wait:
             return nil
         case .done(let summary):
@@ -248,7 +328,7 @@ enum DriveEngine {
     static let systemPrompt = """
     You are HeyMate's drive engine. You operate ONE app window on the user's Mac toward a goal, one step per reply.
     Each turn you get the goal, the steps already taken, and a fresh list of the window's interactive elements as `[token] kind "label"`. Tokens change every turn; only use tokens from this turn's list.
-    Reply with exactly ONE JSON object and nothing else. No prose, no code fences, no tool calls. Choose one:
+    Reply with JSON actions only, one object per line (see the rule on extra steps below). No prose, no code fences, no tool calls. Each action is one of:
     {"action":"press","element":12,"reason":"..."}
     {"action":"type","element":4,"text":"exact text","submit":false,"reason":"..."}   (element optional: types into the focused field)
     {"action":"key","keys":"cmd+n","reason":"..."}   (menus are reached by shortcut)
@@ -256,12 +336,15 @@ enum DriveEngine {
     {"action":"open_app","app":"Notes","reason":"..."}
     {"action":"click","x":640,"y":320,"reason":"..."}   (ONLY when a screenshot is attached; pixel coordinates in that image)
     {"action":"drag","from":7,"to":12,"reason":"..."}   (drag element 7 and drop it on element 12: move a file into a folder, reorder a row, move a slider to a mark)
+    {"action":"set","element":9,"value":0.4,"reason":"..."}   (sliders and steppers only: the number to move it to; the list shows its value and, when known, its range)
     {"action":"wait","reason":"..."}   (something is loading)
     {"action":"done","summary":"one sentence of what is now true"}
     {"action":"blocked","reason":"a login wall, dialog, permission prompt, or missing information is in the way"}
     Rules:
     - Prefer press over click. Name nothing you cannot see in the list.
+    - A slider is never pressed or clicked: use "set" with a number. Make small, natural changes (a few tenths) unless the goal asks for more.
     - On a "press" you may add "plan":["label","label"], the exact labels of the next presses, when you are certain of them (calculator keys, a fixed sequence of buttons). They run one at a time, only while each label is still in the window and unique; a stale plan is dropped and you are asked again. Never plan past a step whose outcome you need to read, and never plan a control that sends, pays, or deletes.
+    - Speed matters: the person is watching and waiting. Whenever the next steps don't depend on reading what the first one does (click a field, type, press Return; open a menu by shortcut then type; fill several fields), write them all in this reply, up to 8 more JSON objects after the first, one per line, each a complete action from the list above. They start as soon as each is written, are checked against the window again before each runs, and are dropped once an element is gone or changed, and you are asked again. Never write a step after one whose outcome you need to read, never write "done" or "blocked" after another step, and never use both extra lines and "plan" in one reply.
     - Before "done", check the elements or the window text actually show the goal is met. Once they do, answer "done" at once; do not press anything else.
     - Never type passwords, card numbers, codes, or keys. Use "blocked" instead.
     - Do not repeat a step that the history shows already happened unless the window clearly did not change.
@@ -273,7 +356,8 @@ enum DriveEngine {
         snapshot: DriveSnapshot,
         step: Int,
         history: [String],
-        hasScreenshot: Bool
+        hasScreenshot: Bool,
+        appNotes: String? = nil
     ) -> String {
         var lines: [String] = []
         lines.append("Goal: \(request.goal)")
@@ -286,6 +370,7 @@ enum DriveEngine {
         }
         let neverPress = request.neverPress + defaultNeverPress
         lines.append("Never press: \(neverPress.joined(separator: ", "))")
+        if let appNotes { lines.append(appNotes) }
         if history.isEmpty {
             lines.append("History: nothing done yet.")
         } else {
@@ -306,7 +391,7 @@ enum DriveEngine {
         lines.append(hasScreenshot
             ? "A screenshot of the screen is attached. Use \"click\" with its pixel coordinates only if no element fits."
             : "No screenshot this step.")
-        lines.append("Reply with one JSON object.")
+        lines.append("Reply with the next action as one JSON object, then on the following lines every later step you can already be sure of, one JSON object per line (see the rule on extra steps).")
         return lines.joined(separator: "\n")
     }
 
@@ -355,6 +440,9 @@ enum DriveEngine {
         case "drag", "drag_and_drop":
             guard let from = integer(object["from"] ?? object["element"]), let to = integer(object["to"]) else { return nil }
             return .drag(fromToken: from, toToken: to)
+        case "set", "set_value", "adjust":
+            guard let element, let value = double(object["value"]) else { return nil }
+            return .setValue(token: element, value: value)
         case "wait":
             return .wait
         case "done":
@@ -445,6 +533,8 @@ enum DriveEngine {
             let source = snapshot.element(withToken: from)?.label ?? "element \(from)"
             let target = snapshot.element(withToken: to)?.label ?? "element \(to)"
             return "dragged \"\(source)\" onto \"\(target)\""
+        case .setValue(let token, let value):
+            return "set \"\(snapshot.element(withToken: token)?.label ?? "element \(token)")\" to \(DriveElement.number(value))"
         case .wait: return "waited"
         case .done(let summary): return "done: \(summary)"
         case .blocked(let reason): return "blocked: \(reason)"

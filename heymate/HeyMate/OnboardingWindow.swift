@@ -331,6 +331,16 @@ private struct OnboardingMateAgentSetupStep: View {
                     .font(DS.Fonts.body)
                     .foregroundColor(DS.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if !tour.isStepDone {
+                    HStack(spacing: 8) {
+                        Button(SetupLocalization.text("Show me a quick demo first")) { tour.playNoKeyDemo() }
+                            .dsCapsuleButtonStyle(.secondary)
+                            .disabled(tour.isPlayingNoKeyDemo)
+                        Text("No AI needed. Nothing leaves your Mac.")
+                            .font(DS.Fonts.caption)
+                            .foregroundColor(DS.Colors.textTertiary)
+                    }
+                }
                 MateAgentSetupPane(executablePath: $executablePath, profilePath: $profilePath,
                     runtimePath: $runtimePath, isWorking: $isWorking,
                     onReady: { tour.mateAgentReadinessChanged($0) })

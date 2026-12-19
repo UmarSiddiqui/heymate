@@ -6,6 +6,14 @@ import Testing
 
 @MainActor
 struct ScreenAnnotationAnchorTests {
+    @Test func screenMarkIDsReadTheEnginesNames() {
+        #expect(ExplainerWindowController.screenMarkID("s12") == 12)
+        #expect(ExplainerWindowController.screenMarkID(7) == 7)
+        #expect(ExplainerWindowController.screenMarkID("12") == 12)
+        #expect(ExplainerWindowController.screenMarkID("card3") == nil)
+        #expect(ExplainerWindowController.screenMarkID(nil) == nil)
+    }
+
     @Test func originallyVisibleSmallestTargetWinsEvenWhenGeometryOverlaps() throws {
         let window = AXUIElementCreateApplication(101)
         let body = AXUIElementCreateApplication(102)
