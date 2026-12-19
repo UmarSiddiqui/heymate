@@ -191,6 +191,9 @@ enum HeyMateAppLauncher {
             return open(url: systemApplications)
         }
 
+        if let installed = InstalledApplications.url(named: trimmed) {
+            return open(url: installed)
+        }
         return false
     }
 

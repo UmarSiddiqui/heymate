@@ -339,7 +339,10 @@ final class DriveTakeOverController: ObservableObject {
             if let target {
                 processIdentifier = target.processIdentifier
                 Self.bringForward(target)
-            } else if let name = request.applicationName {
+            } else if let spoken = request.applicationName {
+                // "Claude Duet", "claude duet" or a misheard "Cloud Duet":
+                // open the installed app whose name is closest.
+                let name = InstalledApplications.url(named: spoken)?.deletingPathExtension().lastPathComponent ?? spoken
                 overlay.update(step: 0, status: "Opening \(name)")
                 syntheticInputUntil = Date().addingTimeInterval(2)
                 let opened = try await driver.perform(.openApplication(name), in: Self.emptySnapshot, request: request, screenshot: nil)
@@ -379,6 +382,12 @@ final class DriveTakeOverController: ObservableObject {
                 // window; no window yet doesn't mean it quit.
                 var waited = 0
                 while latest == nil, waited < 10, Self.isRunning(processIdentifier) {
+                    // Running with no window (Finder showing only the
+                    // desktop): ask it to reopen one, as a Dock click does.
+                    if waited == 2, !HeyMateDataDirectory.isUnitTestHost,
+                       let app = NSRunningApplication(processIdentifier: processIdentifier) {
+                        await MacWindowArranger.reopen(app)
+                    }
                     try await Task.sleep(for: .milliseconds(300))
                     waited += 1
                     latest = await driver.snapshot(processIdentifier: processIdentifier)
@@ -659,8 +668,10 @@ final class DriveTakeOverController: ObservableObject {
     static func runningApplication(named name: String) -> NSRunningApplication? {
         let wanted = name.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
         let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
-        return apps.first { $0.localizedName?.lowercased() == wanted }
-            ?? apps.first { ($0.localizedName?.lowercased()).map { $0.contains(wanted) || wanted.contains($0) } ?? false }
+        if let exact = apps.first(where: { $0.localizedName?.lowercased() == wanted }) { return exact }
+        let names = apps.compactMap(\.localizedName)
+        guard let match = InstalledApplications.bestMatch(for: name, in: names) else { return nil }
+        return apps.first { $0.localizedName == match }
     }
 }
 

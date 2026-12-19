@@ -54,6 +54,7 @@ enum TalkToolCatalog {
     static let useChromeToolName = "use_chrome"
     static let useBrowserToolName = "use_browser"
     static let driveAppToolName = "drive_app"
+    static let arrangeWindowsToolName = "arrange_windows"
 
     /// Local tools a Pi turn also gets through the scoped bridge, so one mate
     /// can hand work to another or add a new one. start_mate_work is left out
@@ -62,7 +63,14 @@ enum TalkToolCatalog {
     static let piDelegationToolNames: Set<String> = [sendToMateToolName, getMateStatusToolName, answerRequestToolName, createMateToolName, manageRoutinesToolName, askPersonToolName]
     /// Every local tool a Pi turn reaches through the scoped bridge: the
     /// delegation tools plus Chrome.
-    static let piBridgeLocalToolNames: Set<String> = piDelegationToolNames.union([useChromeToolName, useBrowserToolName, driveAppToolName])
+    /// Native Mac controls a mate chat can use directly, without a drive.
+    static let nativeControlToolNames: Set<String> = [
+        openApplicationToolName, arrangeWindowsToolName, setSystemVolumeToolName,
+        startTimerToolName, setReminderToolName, startPomodoroToolName, stopTimerToolName,
+    ]
+    static let piBridgeLocalToolNames: Set<String> = piDelegationToolNames
+        .union([useChromeToolName, useBrowserToolName, driveAppToolName])
+        .union(nativeControlToolNames)
 
     /// Every tool available this turn: the local actions, always present,
     /// plus one per tool from every connector `ConnectorRuntime` currently
@@ -180,7 +188,7 @@ enum TalkToolCatalog {
         TalkTool(
             toolDefinition: AssistantToolDefinition(
                 name: openApplicationToolName,
-                description: "Open or switch to a macOS application by name.",
+                description: "Open or switch to a Mac app by name. Matches installed apps loosely, so \"Claude Duet\" or a misheard name still opens the right one. Use this, not drive_app, just to open apps.",
                 inputSchemaJSON: """
                 {"type":"object","properties":{"name":{"type":"string","description":"Application name, e.g. \\"Safari\\""}},"required":["name"]}
                 """
@@ -190,9 +198,19 @@ enum TalkToolCatalog {
         TalkTool(
             toolDefinition: AssistantToolDefinition(
                 name: driveAppToolName,
-                description: "Do a task inside a Mac app (Photos, Notes, Mail, Finder, System Settings, any app) by clicking and typing in its window. Opens the app if needed. The person sees a consent card and must press Take over; they can take control back by moving the mouse. Never presses Send, Pay, Delete and similar. Returns the outcome and the steps taken. Use this for any request to open, find, change or fill something in a Mac app; websites in Chrome use use_chrome instead.",
+                description: "Do a task inside one Mac app's window (Photos, Notes, Mail, Finder, System Settings, any app) by clicking and typing. Opens the app if needed. To open apps use open_app; to place or tile windows use arrange_windows; both are instant and need no drive. The person sees a consent card and must press Take over; they can take control back by moving the mouse. Never presses Send, Pay, Delete and similar. Returns the outcome and the steps taken. Use this for any request to open, find, change or fill something in a Mac app; websites in Chrome use use_chrome instead.",
                 inputSchemaJSON: """
                 {"type":"object","properties":{"goal":{"type":"string","description":"One literal sentence of what should be true when done, e.g. \\"Photos shows search results for beach\\""},"app":{"type":"string","description":"The app's name, e.g. Photos. Omit for the app in front."},"never_press":{"type":"array","items":{"type":"string"},"description":"Extra labels that must never be pressed."},"expect_text":{"type":"array","items":{"type":"string"},"description":"Done as soon as every string appears in the window."}},"required":["goal"]}
+                """
+            ),
+            origin: .local
+        ),
+        TalkTool(
+            toolDefinition: AssistantToolDefinition(
+                name: arrangeWindowsToolName,
+                description: "Open Mac apps if needed and lay out their front windows on the screen: side by side (left to right in the order given), fill the screen, or the left or right half. Instant, no clicking, no consent card.",
+                inputSchemaJSON: """
+                {"type":"object","properties":{"apps":{"type":"array","items":{"type":"string"},"description":"App names, e.g. [\\"Claude\\", \\"Claude Duet\\"]"},"layout":{"type":"string","enum":["side_by_side","fill","left","right"],"description":"Default side_by_side."}},"required":["apps"]}
                 """
             ),
             origin: .local

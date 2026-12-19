@@ -5632,6 +5632,12 @@ final class CompanionManager: ObservableObject {
                 }
             }
             if toolCall.toolName == TalkToolCatalog.driveAppToolName { return await driveAppFromTalkTool(arguments: arguments) }
+            if toolCall.toolName == TalkToolCatalog.arrangeWindowsToolName {
+                let apps = (arguments["apps"] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                guard !apps.isEmpty else { return ("Name at least one app.", true) }
+                let layout = MacWindowArranger.Layout(rawValue: arguments["layout"] as? String ?? "") ?? .sideBySide
+                return await MacWindowArranger.arrange(appNames: Array(apps.prefix(4)), layout: layout)
+            }
             return executeLocalTalkTool(named: toolCall.toolName, arguments: arguments, resultOwner: resultOwner, completion: completion)
         case .connector(let connectorIdentifier, let connectorDisplayName, let maximumRisk):
             return await executeConnectorTalkTool(
