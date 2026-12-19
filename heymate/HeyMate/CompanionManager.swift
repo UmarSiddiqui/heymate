@@ -448,6 +448,8 @@ final class CompanionManager: ObservableObject {
     @Published var pendingDrawingBatch: [ResolvedAnnotation] = []
     /// A 3D model window mid-build: the buddy taps along with the parts.
     @Published var modelBuildEvent: ModelBuildEvent?
+    /// Screen marks of the reply still streaming in, already drawing and speaking.
+    var guidedStepFeed: GuidedStepFeed?
     private var annotationExpiryTask: Task<Void, Never>?
     // lazy so the closure can capture self (stored-property initializers cannot).
     private lazy var annotationClearKeyMonitor = AnnotationClearKeyMonitor(
@@ -2166,8 +2168,14 @@ final class CompanionManager: ObservableObject {
     }
 
     @Published var streamingAssistantText: String = "" {
-        didSet { mirrorStreamingTextIntoCursorCaption() }
+        didSet {
+            if streamingAssistantText.isEmpty, streamingAssistantReel != nil { streamingAssistantReel = nil }
+            mirrorStreamingTextIntoCursorCaption()
+        }
     }
+    /// The reel of the reply still streaming in, drawn in the chat stop by stop.
+    /// Kept apart from `streamingAssistantText`, which the notch caption reads.
+    @Published var streamingAssistantReel: ChatReel?
 
     /// Reply caption beside the buddy cursor. Follows the streamed text, then
     /// lingers after the reply finishes until it has been spoken and read.
@@ -2963,6 +2971,7 @@ final class CompanionManager: ObservableObject {
         }
         let completion = currentResponseCompletion
         let cancelDrawing = completion?.didComplete == false && explainerWindowController.streamSpeaker != nil
+        if let completion, !completion.didComplete { abandonStreamedDrawings(owner: ObjectIdentifier(completion)) }
         if let id = currentResponseChatID { independentChatTurns.removeValue(forKey: id) }
         currentResponseChatID = nil
         completion?.didComplete = true
@@ -5340,6 +5349,8 @@ final class CompanionManager: ObservableObject {
                 }
 
                     talkTiming.lap("prepare")
+                    // A model built while the reply streams is this turn's own window.
+                    let previousModelPresentation = model3DWindowController.presentationID
                     (rawResponseText, _) = try await talkClient.analyzeImageStreaming(
                         images: labeledImages,
                         systemPrompt: systemPrompt,
@@ -5352,7 +5363,14 @@ final class CompanionManager: ObservableObject {
                             self.publishStreamingAssistantText(GuidedReplyParser.streamingDisplayText(
                                 VisualActionParser.extract(from: chunk).spokenText
                             ))
+                            self.publishStreamingReel(chunk)
                             self.streamExplainer(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
+                            // Models and screen marks draw as they arrive, not after the whole reply.
+                            guard self.activeRoutineTurn == nil, self.activeHandoffMateID == nil else { return }
+                            self.streamModel(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
+                            if !(teachingRequest && !screenCaptures.isEmpty) {
+                                self.streamGuidance(chunk, completion: completion, screenCaptures: screenCaptures)
+                            }
                         }
                     )
                     talkTiming.lap("AI answer")
@@ -5439,6 +5457,7 @@ final class CompanionManager: ObservableObject {
                     }
                     if let activeDocumentExcerpt { rememberActiveDocument(activeDocumentExcerpt, for: turnSession.id) }
                     if independentChat && !ownsCurrentResponse(completion) {
+                        abandonStreamedDrawings(owner: ObjectIdentifier(completion))
                         if drawn.program != nil {
                             let said = ([drawn.text.trimmingCharacters(in: .whitespacesAndNewlines)] + drawn.lines)
                                 .filter { !$0.isEmpty }.joined(separator: " ")
@@ -5477,7 +5496,6 @@ final class CompanionManager: ObservableObject {
                     if let delivery { try serveClient?.acknowledgeDelivery(delivery.id) }
                     rememberFinishedTalkExchange(user: transcript, assistant: shownText, conversationID: turnSession.id)
                     updateRollingSessionSummary(ownerID: turnMemoryOwner, conversationID: turnSession.id)
-                    let previousModelPresentation = model3DWindowController.presentationID
                     if activeRoutineTurn != nil {
                         completeActiveRoutineTurn(.success(fullResponseText))
                     } else if activeHandoffMateID != nil {

@@ -75,6 +75,27 @@ struct Model3DTests {
         #expect(empty.text.contains("model3d"))
     }
 
+    @Test func aStreamingModelGrowsOneWholePartAtATimeAndEndsAsTheFinishedModel() throws {
+        let finished = try #require(GuidedReplyParser.parse(engineReply).model3D)
+        var counts: [Int] = []
+        var last: Model3DSpec?
+        for end in engineReply.indices {
+            let partial = String(engineReply[...end])
+            guard let model = Model3DParser.streamingModel(in: partial) else { continue }
+            if counts.last != model.parts.count { counts.append(model.parts.count) }
+            // Every part shown is already the part the finished model has.
+            #expect(Array(finished.parts.prefix(model.parts.count)) == model.parts)
+            last = model
+        }
+        #expect(counts == [1, 2, 3, 4])
+        #expect(last == finished)
+    }
+
+    @Test func noStreamingModelBeforeItsFirstPartCloses() {
+        #expect(Model3DParser.streamingModel(in: #"{"model3d": {"title": "Piston engine", "parts": [{"name": "cyl"#) == nil)
+        #expect(Model3DParser.streamingModel(in: "a reply about a model3d with no block") == nil)
+    }
+
     @MainActor
     @Test func sceneHasANamedNodePerPartCentredAndACamera() throws {
         let model = try #require(GuidedReplyParser.parse(engineReply).model3D)

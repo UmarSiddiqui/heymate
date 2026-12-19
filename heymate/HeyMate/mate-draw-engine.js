@@ -1494,7 +1494,7 @@ const unionBox = boxes => { const bs = boxes.filter(Boolean); if (!bs.length) re
 const overlapArea = (a, b) => Math.max(0, Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]));
 
 // ---------------------------------------------------------------- pen timing
-const PEN_DEFAULTS = { speed: 900, base: 0.12, min: 0.12, max: 1.6, ease: [0.3, 0.1, 0.3, 1], halo: 3, wash: 0.22, washMax: 160000 };
+const PEN_DEFAULTS = { speed: 1400, base: 0.08, min: 0.1, max: 1.1, ease: [0.3, 0.1, 0.3, 1], halo: 3, wash: 0.22, washMax: 160000 };
 let PEN = Object.assign({}, PEN_DEFAULTS);
 function setPen(s) {
   if (s && typeof s === 'object') for (const k of Object.keys(PEN_DEFAULTS)) {
@@ -1521,10 +1521,10 @@ function inkLength(m) {
 function natural(m) {
   if (!m) return { dur: 0, adv: 0 };
   let dur;
-  if (m.do === 'edit') dur = m.op && m.op.op === 'turn' ? 0 : 0.5;
-  else if (IS3D.has(m.do)) dur = m.do === 'part3d' ? 0.35 : m.do === 'stage3d' ? 0.5 : 0.05;
-  else if (m.do === 'dot') dur = isSignal(m) ? 0.02 : 0.25;
-  else if (m.do === 'image' || m.do === 'window' || m.do === 'molecule') dur = 0.45;
+  if (m.do === 'edit') dur = m.op && m.op.op === 'turn' ? 0 : 0.35;
+  else if (IS3D.has(m.do)) dur = m.do === 'part3d' ? 0.22 : m.do === 'stage3d' ? 0.3 : 0.05;
+  else if (m.do === 'dot') dur = isSignal(m) ? 0.02 : 0.16;
+  else if (m.do === 'image' || m.do === 'window' || m.do === 'molecule') dur = 0.3;
   else dur = Math.max(PEN.min, Math.min(PEN.max, PEN.base + inkLength(m) / PEN.speed));
   const adv = m.together ? 0 : m.do === 'edit' && m.op && m.op.op === 'turn' ? 0 : Math.min(dur, 0.12 + dur * 0.7);
   return { dur, adv };
@@ -2073,7 +2073,7 @@ function defaultClock() {
 }
 
 // ---------------------------------------------------------------- pacing to speech
-const PACE = { lead: 0.15, tail: 0.3, minPace: 0.35, maxSlow: 1, rushPace: 0.15, maxSpread: 6, wps: 2.6 };
+const PACE = { lead: 0.06, tail: 0.3, minPace: 0.35, maxSlow: 1, rushPace: 0.15, maxSpread: 6, wps: 2.6 };
 function Pacer(options) {
   const o = Object.assign({}, PACE, options || {});
   const lines = [];

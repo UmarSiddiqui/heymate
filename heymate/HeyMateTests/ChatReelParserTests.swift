@@ -68,6 +68,14 @@ struct ChatReelParserTests {
         #expect(hoiAn.branches == [.init(text: "Mỹ Sơn day trip", photo: "My Son sanctuary", sketch: nil)])
     }
 
+    @Test func aReelStillStreamingDrawsItsFinishedLines() throws {
+        let partial = "Here it is.\n```reel\n" + trip.components(separatedBy: "\n").prefix(3).joined(separator: "\n") + "\n{\"stop\":\"Hội"
+        let reel = try #require(ChatReelParser.firstReel(in: partial))
+        #expect(reel.verdict?.title == "Go with Route A")
+        #expect(reel.runnerUp?.title == "Route B")
+        #expect(reel.items.count == 1)
+    }
+
     @Test func aHalfWrittenLineMidStreamIsSkipped() {
         let streaming = """
         {"verdict":"Phở in 3½ hours"}

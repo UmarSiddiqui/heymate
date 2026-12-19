@@ -79,6 +79,18 @@ nonisolated enum VisualActionParser {
         return (cleanedText, actions)
     }
 
+    /// The actions of a block still arriving, as far as each has closed, so a
+    /// drawing can start on its first mark. Same validation as `extract`.
+    static func streamingActions(in text: String) -> [VisualAction] {
+        guard let keyRange = text.range(of: #"\"visualActions\""#, options: .regularExpression) else { return [] }
+        let tail = text[keyRange.lowerBound...]
+        guard let start = StreamingJSON.arrayStart(of: "visualActions", in: tail) else { return [] }
+        let decoder = JSONDecoder()
+        return StreamingJSON.closedObjects(in: tail, arrayStart: start).compactMap { object in
+            (try? decoder.decode(WireAction.self, from: Data(object.utf8))).flatMap { validate(decode($0)) }
+        }
+    }
+
     /// Locates the last balanced JSON object containing "visualActions".
     private static func jsonBlock(in text: String) -> (json: String, range: Range<String.Index>)? {
         guard let keyRange = text.range(of: #"\"visualActions\""#, options: .regularExpression) else {

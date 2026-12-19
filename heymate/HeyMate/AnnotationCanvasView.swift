@@ -418,7 +418,8 @@ nonisolated enum DrawingInkTiming {
             let points = DrawingStrokeSampler.points(for: annotation)
             length = zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
         }
-        return min(max(Double(length / 640), 0.15), 0.75) + (annotation.kind == .arrow ? 0.12 : 0)
+        // Same pen as `DrawingStroke`: quick enough to keep up with a streaming reply.
+        return min(max(Double(length / 1000), 0.1), 0.5) + (annotation.kind == .arrow ? 0.08 : 0)
     }
     static func bounds(_ annotation: ResolvedAnnotation) -> CGRect {
         switch annotation.kind {

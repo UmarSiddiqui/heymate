@@ -738,6 +738,13 @@ extension CompanionManager: MateRoutineRunning {
         streamingAssistantText = text
     }
 
+    /// Draws a ```reel block in the chat as each of its lines arrives.
+    func publishStreamingReel(_ replySoFar: String) {
+        guard backgroundRoutineSession == nil else { return }
+        let reel = replySoFar.contains("```") ? ChatReelParser.firstReel(in: replySoFar) : nil
+        if streamingAssistantReel != reel { streamingAssistantReel = reel }
+    }
+
     /// Mate and routine commands stay on this Mac. They do not call the model.
     func acceptLocalMateCommand(_ text: String) -> Bool {
         guard activeRoutineTurn == nil else { return false }
