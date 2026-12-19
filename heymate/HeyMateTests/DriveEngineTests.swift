@@ -73,6 +73,41 @@ struct DriveEngineTests {
         #expect(!DriveEngine.successContainsMatched([], in: window))
     }
 
+    @Test func spokenAppTasksBecomeDrives() {
+        let installed = ["Notes", "Safari", "Claude Duet", "System Settings"]
+        #expect(VoiceDriveCommand.parse("Open Notes and write milk, eggs, bread", installed: installed)
+            == VoiceDriveCommand(applicationName: "Notes", goal: "In Notes: write milk, eggs, bread"))
+        #expect(VoiceDriveCommand.parse("in safari, search for flights to Lisbon.", installed: installed)?.applicationName == "Safari")
+        #expect(VoiceDriveCommand.parse("open system settings then turn on dark mode", installed: installed)?.applicationName == "System Settings")
+        // A layout, a question, an unknown app, or a bare open stay out.
+        #expect(VoiceDriveCommand.parse("open Claude Duet and Notes side by side", installed: installed) == nil)
+        #expect(VoiceDriveCommand.parse("in my opinion, what is this", installed: installed) == nil)
+        #expect(VoiceDriveCommand.parse("open the pod bay doors and play music", installed: installed) == nil)
+        #expect(VoiceDriveCommand.parse("open Notes", installed: installed) == nil)
+    }
+
+    @Test func oneYesCoversTheTasksNextDrives() {
+        let now = Date()
+        #expect(DriveTakeOverController.withinApprovalGrace(origin: "mate", lastApproval: now.addingTimeInterval(-30), now: now))
+        #expect(!DriveTakeOverController.withinApprovalGrace(origin: "mate", lastApproval: now.addingTimeInterval(-200), now: now))
+        #expect(!DriveTakeOverController.withinApprovalGrace(origin: "agent", lastApproval: now, now: now))
+        #expect(!DriveTakeOverController.withinApprovalGrace(origin: "mate", lastApproval: nil, now: now))
+    }
+
+    @Test func fastModelReadsTheChatGPTSignInAndItsStream() {
+        let signedIn = Data(#"{"auth_mode":"chatgpt","tokens":{"access_token":"abc","account_id":"acct"}}"#.utf8)
+        #expect(FastDriveDecider.credentials(fromAuthJSON: signedIn) == .init(accessToken: "abc", accountID: "acct"))
+        let apiKey = Data(#"{"auth_mode":"apikey","tokens":{"access_token":"abc"}}"#.utf8)
+        #expect(FastDriveDecider.credentials(fromAuthJSON: apiKey) == nil)
+        #expect(FastDriveDecider.event(fromSSELine: #"data: {"type":"response.output_text.delta","delta":"{\"a"}"#) == .delta(#"{"a"#))
+        #expect(FastDriveDecider.event(fromSSELine: #"data: {"type":"response.completed"}"#) == .completed)
+        #expect(FastDriveDecider.event(fromSSELine: "event: response.created") == nil)
+        let body = FastDriveDecider.requestBody(systemPrompt: "sys", prompt: "go", images: [(Data([0x89, 0x50, 0x4E, 0x47]), "Screen")])
+        #expect(body["model"] as? String == "gpt-6-luna")
+        let content = ((body["input"] as? [[String: Any]])?.first?["content"] as? [[String: Any]]) ?? []
+        #expect((content.last?["image_url"] as? String)?.hasPrefix("data:image/png;base64,") == true)
+    }
+
     @Test func expectedTextAlreadyShowingDoesNotEndTheDrive() {
         let before = snapshot([element(1, "AXButton", "Get")], visible: ["DaVinci Resolve"])
         let installing = snapshot([element(1, "AXButton", "Cancel")], visible: ["DaVinci Resolve", "Installing"])

@@ -29,6 +29,8 @@ final class DriveTakeOverOverlay {
     let model = DriveTakeOverOverlayModel()
     private var framePanels: [NSPanel] = []
     private var consentPanel: NSPanel?
+    /// How long the Take over card waits before counting as "not now".
+    static let consentTimeout: Duration = .seconds(45)
     private var consentContinuation: CheckedContinuation<Bool, Never>?
 
     var isShowingDrive: Bool { !framePanels.isEmpty }
@@ -67,6 +69,14 @@ final class DriveTakeOverOverlay {
         panel.orderFrontRegardless()
         panel.makeKey()
         NSSound(named: "Tink")?.play()
+        // An unanswered card doesn't hold a turn open forever.
+        let shown = panel
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.consentTimeout)
+            guard let self, self.consentPanel === shown else { return }
+            HeyMateLog.log("🚗 Drive: Take over card unanswered, so not now")
+            self.dismissConsent(answer: false)
+        }
         return await withCheckedContinuation { consentContinuation = $0 }
     }
 

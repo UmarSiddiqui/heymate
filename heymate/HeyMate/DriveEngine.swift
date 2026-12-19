@@ -143,6 +143,9 @@ nonisolated struct DriveRequest: Equatable, Sendable {
     var maxSteps: Int = DriveEngine.defaultMaxSteps
     /// Where the request came from, for the log: "talk", "agent", "bridge".
     var origin: String = "talk"
+    /// The person asked for this drive in their own words just now (a
+    /// spoken "open Notes and write…"), so no Take over card is shown.
+    var preApproved = false
 }
 
 enum DriveEngine {
@@ -276,7 +279,7 @@ enum DriveEngine {
     static let systemPrompt = """
     You are HeyMate's drive engine. You operate ONE app window on the user's Mac toward a goal, one step per reply.
     Each turn you get the goal, the steps already taken, and a fresh list of the window's interactive elements as `[token] kind "label"`. Tokens change every turn; only use tokens from this turn's list.
-    Reply with ONE JSON object and nothing else (see the rule on extra steps below). No prose, no code fences, no tool calls. Choose one:
+    Reply with JSON actions only, one object per line (see the rule on extra steps below). No prose, no code fences, no tool calls. Each action is one of:
     {"action":"press","element":12,"reason":"..."}
     {"action":"type","element":4,"text":"exact text","submit":false,"reason":"..."}   (element optional: types into the focused field)
     {"action":"key","keys":"cmd+n","reason":"..."}   (menus are reached by shortcut)
@@ -290,7 +293,7 @@ enum DriveEngine {
     Rules:
     - Prefer press over click. Name nothing you cannot see in the list.
     - On a "press" you may add "plan":["label","label"], the exact labels of the next presses, when you are certain of them (calculator keys, a fixed sequence of buttons). They run one at a time, only while each label is still in the window and unique; a stale plan is dropped and you are asked again. Never plan past a step whose outcome you need to read, and never plan a control that sends, pays, or deletes.
-    - When you are just as certain of the next few steps (fill a field, then press a button already in the list), you may put up to 8 more JSON objects after the first, one per line, each a complete action from the list above. They start as soon as each is written, are checked against the window again before each runs, and are dropped once an element is gone or changed, and you are asked again. Never write a step after one whose outcome you need to read, never write "done" or "blocked" after another step, and never use both extra lines and "plan" in one reply.
+    - Speed matters: the person is watching and waiting. Whenever the next steps don't depend on reading what the first one does (click a field, type, press Return; open a menu by shortcut then type; fill several fields), write them all in this reply, up to 8 more JSON objects after the first, one per line, each a complete action from the list above. They start as soon as each is written, are checked against the window again before each runs, and are dropped once an element is gone or changed, and you are asked again. Never write a step after one whose outcome you need to read, never write "done" or "blocked" after another step, and never use both extra lines and "plan" in one reply.
     - Before "done", check the elements or the window text actually show the goal is met. Once they do, answer "done" at once; do not press anything else.
     - Never type passwords, card numbers, codes, or keys. Use "blocked" instead.
     - Do not repeat a step that the history shows already happened unless the window clearly did not change.
@@ -337,7 +340,7 @@ enum DriveEngine {
         lines.append(hasScreenshot
             ? "A screenshot of the screen is attached. Use \"click\" with its pixel coordinates only if no element fits."
             : "No screenshot this step.")
-        lines.append("Reply with one JSON object. When you are just as sure of the next steps, add them on the following lines, one JSON object per line (see the rule on extra steps).")
+        lines.append("Reply with the next action as one JSON object, then on the following lines every later step you can already be sure of, one JSON object per line (see the rule on extra steps).")
         return lines.joined(separator: "\n")
     }
 

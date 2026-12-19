@@ -4705,6 +4705,14 @@ final class CompanionManager: ObservableObject {
         isHeyMateTalkTurn = true
         if activeSpatialSelection == nil, acceptReplyFollowUpPreference(trimmedTranscript) { return }
         if activeSpatialSelection == nil, acceptLocalMateCommand(trimmedTranscript) { return }
+        // "open Notes and write milk, eggs": straight into a drive, no chat
+        // turn first and no Take over card, since it was just said out loud.
+        if activeSpatialSelection == nil, activeWalkthrough == nil, computerUseCoordinator.isEnabled,
+           let command = VoiceDriveCommand.parse(trimmedTranscript, installed: InstalledApplications.all().map(\.name)) {
+            dispatch(.interactionFinished)
+            startVoiceDrive(command)
+            return
+        }
         // "scroll down", "next tab", "open Safari", "volume up": a keyboard
         // shortcut or system call does these at once, with no model call.
         if activeSpatialSelection == nil, activeWalkthrough == nil,
@@ -4762,6 +4770,29 @@ final class CompanionManager: ObservableObject {
             imageAttachments: imageAttachments,
             analyticsContext: analyticsContext
         )
+    }
+
+    private func startVoiceDrive(_ command: VoiceDriveCommand) {
+        if let busy = InputLease.shared.holder {
+            let utterance = InputLease.busyMessage(holder: busy.owner)
+            Task { [weak self] in try? await self?.voiceSynthesisClient.speakText(utterance) }
+            return
+        }
+        HeyMateLog.log("⚡ Voice drive: \(command.goal)")
+        var request = DriveRequest(goal: command.goal, applicationName: command.applicationName, origin: "voice")
+        request.preApproved = true
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.driveController.run(request)
+            // Say how it went in one short line; the steps were on screen.
+            let spoken: String
+            switch outcome.ending {
+            case .completed: spoken = "done."
+            case .takenBack: spoken = "okay, it's yours."
+            default: spoken = outcome.status.summary
+            }
+            try? await self.voiceSynthesisClient.speakText(spoken)
+        }
     }
 
     private func performLocalVoiceAction(_ action: LocalVoiceAction) {

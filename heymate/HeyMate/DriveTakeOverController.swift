@@ -153,6 +153,8 @@ final class DriveTakeOverController: ObservableObject {
     static let streamedStepsDisabledKey = "heymate.drive.streamedStepsDisabled"
     /// Between queued presses the next key is already on screen.
     static let plannedSettleDelay: Duration = .milliseconds(120)
+    /// How often to look again while the window hasn't changed yet.
+    static let changePollInterval: Duration = .milliseconds(100)
     /// Skipped steps in a row, because the target moved or changed between
     /// reading the window and acting, before the drive gives up.
     static let maximumTargetChanges = 3
@@ -187,7 +189,11 @@ final class DriveTakeOverController: ObservableObject {
             if let executable = CuaDriverClient.installedExecutable { return CuaDriveAppDriver(executable: executable) }
             return DriveAppDriver()
         }
-        self.makeDecider = makeDecider ?? { MateAgentDriveDecider() }
+        self.makeDecider = makeDecider ?? {
+            guard FastDriveDecider.isAvailable else { return MateAgentDriveDecider() }
+            HeyMateLog.log("🚗 Drive: steps on \(FastDriveDecider.model) via the ChatGPT sign-in")
+            return FastDriveDecider(fallback: MateAgentDriveDecider())
+        }
         self.pointerDriver = pointerDriver ?? DrivePointerEvaluationDriver()
         self.accessibilityTrusted = accessibilityTrusted
         self.captureScreen = captureScreen
@@ -310,9 +316,17 @@ final class DriveTakeOverController: ObservableObject {
             let applicationName = target?.localizedName ?? request.applicationName ?? "the app"
             HeyMateLog.log("🚗 Drive: offered \"\(request.goal)\" in \(applicationName) (\(request.origin))")
 
-            guard await requestConsent(request, applicationName) else {
-                return finish(identifier: identifier, goal: request.goal, steps: 0, status: .declined)
+            if request.preApproved {
+                HeyMateLog.log("🚗 Drive: asked for out loud, no card")
+            } else if Self.withinApprovalGrace(origin: request.origin, lastApproval: lastApprovalAt, now: Date()) {
+                // One yes covers the follow-up drives of the same task.
+                HeyMateLog.log("🚗 Drive: already approved for this task, no card")
+            } else {
+                guard await requestConsent(request, applicationName) else {
+                    return finish(identifier: identifier, goal: request.goal, steps: 0, status: .declined)
+                }
             }
+            lastApprovalAt = Date()
             try Task.checkCancellation()
 
             // One acting job at a time: if something else is clicking or
@@ -370,6 +384,8 @@ final class DriveTakeOverController: ObservableObject {
             var streamedFollowUps = 0
             defer { stream?.cancel() }
             var finalStatus: DriveStatus?
+            // The window the last action ran on, to see when it has changed.
+            var actedOn: DriveSnapshot?
             var expectedTextWatch = DriveEngine.ExpectedTextWatch(request.expectedText)
             // The person's own app notes, read once per drive.
             let personalNotes = AppNotes.personal()
@@ -392,12 +408,24 @@ final class DriveTakeOverController: ObservableObject {
                     waited += 1
                     latest = await driver.snapshot(processIdentifier: processIdentifier)
                 }
-                guard let snapshot = latest else {
+                guard var snapshot = latest else {
                     finalStatus = .blocked(reason: Self.isRunning(processIdentifier)
                         ? "\(applicationName) has no window open"
                         : "\(applicationName) isn't running any more")
                     break
                 }
+                // Wait for the window to answer the last action instead of a
+                // fixed pause: look again soon, and only while it still
+                // looks exactly as it did before the action.
+                if let before = actedOn, snapshot == before, settleDelay > .zero {
+                    let deadline = ContinuousClock.now + settleDelay * 2
+                    while snapshot == before, ContinuousClock.now < deadline {
+                        try await Task.sleep(for: Self.changePollInterval)
+                        guard let again = await driver.snapshot(processIdentifier: processIdentifier) else { break }
+                        snapshot = again
+                    }
+                }
+                actedOn = nil
                 timer.lap("read window")
                 // Something else came to the front (often HeyMate's own chat
                 // window): bring the driven app back so the person sees it.
@@ -526,6 +554,7 @@ final class DriveTakeOverController: ObservableObject {
                 do {
                     let outcome = try await driver.perform(decision, in: snapshot, request: request, screenshot: screenshot)
                     log(decision, snapshot: snapshot, outcome: outcome)
+                    actedOn = snapshot
                     consecutiveFailures = 0
                     consecutiveTargetChanges = 0
                     lastStepFailed = false
@@ -556,8 +585,8 @@ final class DriveTakeOverController: ObservableObject {
                 }
                 timer.lap("act")
                 syntheticInputUntil = Date().addingTimeInterval(0.4)
-                let quick = plan?.isEmpty == false && !lastStepFailed
-                try await Task.sleep(for: quick ? min(settleDelay, Self.plannedSettleDelay) : settleDelay)
+                // A short first look; the next read waits on for a change.
+                try await Task.sleep(for: min(settleDelay, actedOn == nil ? settleDelay : Self.plannedSettleDelay))
                 timer.lap("wait")
                 // One line per step: where its time went, to find slow parts
                 // and compare runs (for example with streamed steps on or off).
@@ -623,6 +652,12 @@ final class DriveTakeOverController: ObservableObject {
         controlFinished = outcome
         isStoppingControl = ending
         lastControlEndedAt = Date()
+        // Taking the mouse back or saying not now ends the approval; a drive
+        // that finished or handed back keeps it for the task's next drive.
+        switch ending {
+        case .takenBack, .declined, .cancelled: lastApprovalAt = nil
+        default: if lastApprovalAt != nil { lastApprovalAt = Date() }
+        }
         controlSessionID = nil
         driver = nil
         phase = .idle
@@ -659,6 +694,16 @@ final class DriveTakeOverController: ObservableObject {
         if app.isHidden { app.unhide() }
         NSApp.yieldActivation(to: app)
         app.activate(options: [.activateAllWindows])
+    }
+
+    /// When the person last said yes to a drive (or a drive they approved
+    /// ended); a follow-up drive soon after needs no second card.
+    private var lastApprovalAt: Date?
+    static let approvalGrace: TimeInterval = 90
+
+    nonisolated static func withinApprovalGrace(origin: String, lastApproval: Date?, now: Date) -> Bool {
+        guard ["mate", "voice", "talk"].contains(origin), let lastApproval else { return false }
+        return now.timeIntervalSince(lastApproval) <= approvalGrace
     }
 
     static func isRunning(_ processIdentifier: pid_t) -> Bool {
