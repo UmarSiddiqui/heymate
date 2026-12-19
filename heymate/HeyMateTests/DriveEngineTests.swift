@@ -86,6 +86,41 @@ struct DriveEngineTests {
         #expect(VoiceDriveCommand.parse("open Notes", installed: installed) == nil)
     }
 
+    @Test func slidersAreSetNotPressed() {
+        #expect(DriveEngine.parseDecision(#"{"action":"set","element":3,"value":0.4}"#) == .setValue(token: 3, value: 0.4))
+        #expect(DriveEngine.parseDecision(#"{"action":"adjust","element":3,"value":"-0.2"}"#) == .setValue(token: 3, value: -0.2))
+        #expect(DriveEngine.parseDecision(#"{"action":"set","element":3}"#) == nil)
+
+        let light = DriveElement(token: 3, role: "AXSlider", label: "Light", value: "0.25",
+                                 frame: CGRect(x: 0, y: 0, width: 200, height: 20), isFocused: false, range: -1...1)
+        #expect(light.promptLine == #"[3] slider "Light" value="0.25" range -1 to 1"#)
+        let window = snapshot([light, element(4, "AXButton", "Done")])
+        let request = DriveRequest(goal: "brighten")
+        #expect(DriveEngine.vet(.setValue(token: 3, value: 0.4), snapshot: window, request: request, hasScreenshot: false) == nil)
+        #expect(DriveEngine.vet(.setValue(token: 4, value: 0.4), snapshot: window, request: request, hasScreenshot: false) != nil)
+        #expect(DriveEngine.historyLine(for: .setValue(token: 3, value: 0.4), snapshot: window) == #"set "Light" to 0.4"#)
+        #expect(DriveActionError.slider("Light").localizedDescription.contains(#""action":"set""#))
+    }
+
+    @Test func finderPlacesOpenLikeApps() {
+        let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
+        #expect(HeyMateAppLauncher.placeURL(named: "Bin", home: home)?.path == "/Users/someone/.Trash")
+        #expect(HeyMateAppLauncher.placeURL(named: "the trash", home: home)?.path == "/Users/someone/.Trash")
+        #expect(HeyMateAppLauncher.placeURL(named: "Downloads", home: home)?.path == "/Users/someone/Downloads")
+        #expect(HeyMateAppLauncher.placeURL(named: "Photos", home: home) == nil)
+    }
+
+    @Test func aSliderIsFoundAcrossReadersByPlace() {
+        let cua = DriveElement(token: 9, role: "AXSlider", label: "Adjust the amount of lightening", value: nil,
+                               frame: CGRect(x: 100, y: 100, width: 200, height: 20), isFocused: false)
+        let native = [
+            DriveElement(token: 1, role: "AXSlider", label: "Brilliance", value: nil, frame: CGRect(x: 100, y: 70, width: 200, height: 20), isFocused: false),
+            DriveElement(token: 2, role: "AXSlider", label: "Light", value: nil, frame: CGRect(x: 101, y: 101, width: 200, height: 20), isFocused: false),
+        ]
+        #expect(CuaDriveAppDriver.sameControl(as: cua, in: native)?.label == "Light")
+        #expect(CuaDriveAppDriver.sameControl(as: cua, in: [native[0]]) == nil)
+    }
+
     @Test func oneYesCoversTheTasksNextDrives() {
         let now = Date()
         #expect(DriveTakeOverController.withinApprovalGrace(origin: "mate", lastApproval: now.addingTimeInterval(-30), now: now))

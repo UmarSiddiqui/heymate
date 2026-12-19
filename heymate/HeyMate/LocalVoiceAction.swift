@@ -194,7 +194,22 @@ enum HeyMateAppLauncher {
         if let installed = InstalledApplications.url(named: trimmed) {
             return open(url: installed)
         }
+        if let place = placeURL(named: trimmed) {
+            return open(url: place)
+        }
         return false
+    }
+
+    /// Finder places people say as if they were apps: "open the bin".
+    static func placeURL(named name: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+        let key = name.lowercased().replacingOccurrences(of: "the ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let folders = [
+            "trash": ".Trash", "bin": ".Trash", "recycle bin": ".Trash", "rubbish bin": ".Trash",
+            "downloads": "Downloads", "desktop": "Desktop", "documents": "Documents",
+            "home": "", "home folder": "",
+        ]
+        guard let folder = folders[key] else { return nil }
+        return folder.isEmpty ? home : home.appendingPathComponent(folder, isDirectory: true)
     }
 
     private static func open(url: URL) -> Bool {

@@ -169,6 +169,7 @@ final class CuaDriveAppDriver: DriveAppDriving {
         switch decision {
         case .press(let token):
             let (element, _) = try target(token, in: snapshot)
+            if element.isAdjustable { throw DriveActionError.slider(element.label) }
             let cuaToken = try await confirmUnchanged([element], pid: pid)[0]
             point(at: element)
             try await client.call("click", ["pid": pid, "element_token": cuaToken])
@@ -249,9 +250,34 @@ final class CuaDriveAppDriver: DriveAppDriving {
             onWillAct?(lastPoint!)
             return "Dragged \"\(from.label)\" onto \"\(to.label)\"."
 
+        case .setValue(let token, let value):
+            // Cua sets text; a slider's number goes through its own AX
+            // element, found in HeyMate's read by role and position.
+            let (element, _) = try target(token, in: snapshot)
+            _ = try await confirmUnchanged([element], pid: pid)
+            guard let native = await fallback.snapshot(processIdentifier: pid_t(pid)),
+                  let match = Self.sameControl(as: element, in: native.elements) else {
+                throw DriveActionError.unsupported("setting \"\(element.label)\"")
+            }
+            point(at: element)
+            let summary = try await fallback.perform(.setValue(token: match.token, value: value), in: native,
+                                                     request: request, screenshot: screenshot)
+            return summary.replacingOccurrences(of: "\"\(match.label)\"", with: "\"\(element.label)\"")
+
         case .clickPoint, .wait, .done, .blocked:
             return try await fallback.perform(decision, in: snapshot, request: request, screenshot: screenshot)
         }
+    }
+
+    /// The control in another read of the same window: same role, center
+    /// within a few points. Labels differ between readers, frames don't.
+    nonisolated static func sameControl(as element: DriveElement, in elements: [DriveElement]) -> DriveElement? {
+        let center = CGPoint(x: element.frame.midX, y: element.frame.midY)
+        return elements
+            .filter { $0.role == element.role }
+            .map { ($0, hypot($0.frame.midX - center.x, $0.frame.midY - center.y)) }
+            .filter { $0.1 <= 6 }
+            .min { $0.1 < $1.1 }?.0
     }
 
     private func target(_ token: Int, in snapshot: DriveSnapshot) throws -> (DriveElement, String) {

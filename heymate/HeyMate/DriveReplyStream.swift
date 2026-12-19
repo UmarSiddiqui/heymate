@@ -93,6 +93,8 @@ nonisolated enum DriveStreamedSteps {
         case .drag(let fromToken, let toToken):
             guard let from = carry(fromToken), let to = carry(toToken) else { return nil }
             return .drag(fromToken: from, toToken: to)
+        case .setValue(let token, let value):
+            return carry(token).map { .setValue(token: $0, value: value) }
         case .key, .scroll, .openApplication, .wait:
             return decision
         case .clickPoint, .done, .blocked:

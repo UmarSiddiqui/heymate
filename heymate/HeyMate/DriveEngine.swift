@@ -24,10 +24,16 @@ nonisolated struct DriveElement: Equatable, Sendable {
     /// AppKit global coordinates (bottom-left origin).
     let frame: CGRect
     let isFocused: Bool
+    /// A slider's lowest and highest value, when the app says.
+    var range: ClosedRange<Double>? = nil
 
     var isTextEntry: Bool {
         ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(role)
     }
+
+    /// Sliders and steppers: moved by setting a number, not by pressing.
+    var isAdjustable: Bool { DriveElement.adjustableRoles.contains(role) }
+    static let adjustableRoles: Set<String> = ["AXSlider", "AXIncrementor"]
 
     /// One line the model reads: `[12] button "Send"`.
     var promptLine: String {
@@ -36,8 +42,15 @@ nonisolated struct DriveElement: Equatable, Sendable {
         if let value, !value.isEmpty, value != label {
             line += " value=\"\(DriveEngine.clipped(value, to: 60))\""
         }
+        if let range { line += " range \(Self.number(range.lowerBound)) to \(Self.number(range.upperBound))" }
         if isFocused { line += " (focused)" }
         return line
+    }
+
+    /// 0.25, -1, 0.4: short enough to read, exact enough to set.
+    static func number(_ value: Double) -> String {
+        let rounded = (value * 100).rounded() / 100
+        return rounded == rounded.rounded() ? String(Int(rounded)) : String(format: "%g", rounded)
     }
 }
 
@@ -66,6 +79,8 @@ nonisolated enum DriveDecision: Equatable, Sendable {
     case clickPoint(CGPoint)
     /// Press on one element, carry it, and let go on another.
     case drag(fromToken: Int, toToken: Int)
+    /// Move a slider or stepper to a number.
+    case setValue(token: Int, value: Double)
     case wait
     case done(summary: String)
     case blocked(reason: String)
@@ -265,6 +280,17 @@ enum DriveEngine {
                 }
             }
             return fromToken == toToken ? .untrustedAnswer("a drag onto itself") : nil
+        case .setValue(let token, _):
+            guard let element = snapshot.element(withToken: token) else {
+                return .untrustedAnswer("there is no element \(token)")
+            }
+            guard element.isAdjustable else {
+                return .untrustedAnswer("\"set\" on \(element.label), which is not a slider")
+            }
+            if refusedLabel(for: element, neverPress: request.neverPress) != nil {
+                return .refusedControl(label: element.label)
+            }
+            return nil
         case .scroll, .openApplication, .wait:
             return nil
         case .done(let summary):
@@ -287,11 +313,13 @@ enum DriveEngine {
     {"action":"open_app","app":"Notes","reason":"..."}
     {"action":"click","x":640,"y":320,"reason":"..."}   (ONLY when a screenshot is attached; pixel coordinates in that image)
     {"action":"drag","from":7,"to":12,"reason":"..."}   (drag element 7 and drop it on element 12: move a file into a folder, reorder a row, move a slider to a mark)
+    {"action":"set","element":9,"value":0.4,"reason":"..."}   (sliders and steppers only: the number to move it to; the list shows its value and, when known, its range)
     {"action":"wait","reason":"..."}   (something is loading)
     {"action":"done","summary":"one sentence of what is now true"}
     {"action":"blocked","reason":"a login wall, dialog, permission prompt, or missing information is in the way"}
     Rules:
     - Prefer press over click. Name nothing you cannot see in the list.
+    - A slider is never pressed or clicked: use "set" with a number. Make small, natural changes (a few tenths) unless the goal asks for more.
     - On a "press" you may add "plan":["label","label"], the exact labels of the next presses, when you are certain of them (calculator keys, a fixed sequence of buttons). They run one at a time, only while each label is still in the window and unique; a stale plan is dropped and you are asked again. Never plan past a step whose outcome you need to read, and never plan a control that sends, pays, or deletes.
     - Speed matters: the person is watching and waiting. Whenever the next steps don't depend on reading what the first one does (click a field, type, press Return; open a menu by shortcut then type; fill several fields), write them all in this reply, up to 8 more JSON objects after the first, one per line, each a complete action from the list above. They start as soon as each is written, are checked against the window again before each runs, and are dropped once an element is gone or changed, and you are asked again. Never write a step after one whose outcome you need to read, never write "done" or "blocked" after another step, and never use both extra lines and "plan" in one reply.
     - Before "done", check the elements or the window text actually show the goal is met. Once they do, answer "done" at once; do not press anything else.
@@ -389,6 +417,9 @@ enum DriveEngine {
         case "drag", "drag_and_drop":
             guard let from = integer(object["from"] ?? object["element"]), let to = integer(object["to"]) else { return nil }
             return .drag(fromToken: from, toToken: to)
+        case "set", "set_value", "adjust":
+            guard let element, let value = double(object["value"]) else { return nil }
+            return .setValue(token: element, value: value)
         case "wait":
             return .wait
         case "done":
@@ -479,6 +510,8 @@ enum DriveEngine {
             let source = snapshot.element(withToken: from)?.label ?? "element \(from)"
             let target = snapshot.element(withToken: to)?.label ?? "element \(to)"
             return "dragged \"\(source)\" onto \"\(target)\""
+        case .setValue(let token, let value):
+            return "set \"\(snapshot.element(withToken: token)?.label ?? "element \(token)")\" to \(DriveElement.number(value))"
         case .wait: return "waited"
         case .done(let summary): return "done: \(summary)"
         case .blocked(let reason): return "blocked: \(reason)"
