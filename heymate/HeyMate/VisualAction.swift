@@ -68,12 +68,13 @@ nonisolated enum VisualActionParser {
             return (responseText, [])
         }
 
-        var cleanedText = String(responseText[..<blockRange.lowerBound])
-            + String(responseText[blockRange.upperBound...])
-        cleanedText = cleanedText
-            .replacingOccurrences(of: "```json", with: "")
-            .replacingOccurrences(of: "```", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Only the fence around this block goes: other fences (a ```reel the
+        // chat draws, code they asked for) stay whole for their own parsers.
+        let before = String(responseText[..<blockRange.lowerBound])
+            .replacingOccurrences(of: #"```[ \t]*(?:json)?[ \t]*\s*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+        let after = String(responseText[blockRange.upperBound...])
+            .replacingOccurrences(of: #"^\s*```"#, with: "", options: .regularExpression)
+        let cleanedText = (before + after).trimmingCharacters(in: .whitespacesAndNewlines)
 
         let actions = wireActions.map { validate(decode($0)) }.compactMap { $0 }
         return (cleanedText, actions)
