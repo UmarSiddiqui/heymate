@@ -473,10 +473,11 @@ final class NotchCompanionController {
             .store(in: &cancellables)
 
         // Main-queue hop: @Published emits before the property is stored.
-        Publishers.Merge3(
+        Publishers.Merge4(
             companionManager.$cursorCaptionText.removeDuplicates().map { _ in () },
             companionManager.$cursorCaptionProgress.removeDuplicates().map { _ in () },
-            companionManager.$cursorCaptionReel.removeDuplicates().map { _ in () }
+            companionManager.$cursorCaptionReel.removeDuplicates().map { _ in () },
+            NotificationCenter.default.publisher(for: DriveTakeOverOverlay.visibilityDidChange).map { _ in () }
         )
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in
@@ -518,10 +519,22 @@ final class NotchCompanionController {
     func syncCaption() {
         guard let companionManager else { return }
         guard !companionManager.cursorCaptionText.isEmpty else {
+            DriveTakeOverOverlay.active?.model.caption = ""
             isCaptionDismissed = false
             companionManager.isCursorCaptionHeld = false
             if isExpanded, presentedSurface == .caption {
                 collapseAndUnpin()
+            }
+            return
+        }
+        // While HeyMate drives an app, the notch caption would sit over that
+        // app's menus and toolbar, and the person can't move the mouse to
+        // close it without stopping the drive. The words go to the drive
+        // pill at the bottom of the screen instead.
+        if let drive = DriveTakeOverOverlay.active {
+            drive.model.caption = companionManager.cursorCaptionText
+            if isExpanded, presentedSurface == .caption {
+                collapseAndUnpin(dismissCaption: false)
             }
             return
         }

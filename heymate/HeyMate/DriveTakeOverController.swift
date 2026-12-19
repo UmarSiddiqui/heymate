@@ -375,6 +375,10 @@ final class DriveTakeOverController: ObservableObject {
             var consecutiveFailures = 0
             var consecutiveTargetChanges = 0
             var lastStepFailed = false
+            // Set once the drive clicks by sight, or the model stops for
+            // want of a picture: every later step gets a screenshot.
+            var clickingBySight = false
+            var screenshotRetries = 0
             var plan: DrivePlan?
             let fastLaneEnabled = !UserDefaults.standard.bool(forKey: Self.fastLaneDisabledKey)
             let streamingEnabled = !UserDefaults.standard.bool(forKey: Self.streamedStepsDisabledKey)
@@ -483,7 +487,8 @@ final class DriveTakeOverController: ObservableObject {
                         plan?.labels.removeFirst()
                     } else {
                         plan = nil
-                        screenshot = (snapshot.elements.count < 3 || lastStepFailed) ? await captureScreen() : nil
+                        screenshot = snapshot.needsScreenshot(lastStepFailed: lastStepFailed, clickingBySight: clickingBySight)
+                            ? await captureScreen() : nil
                         if screenshot != nil { timer.lap("screenshot") }
                         let prompt = DriveEngine.stepPrompt(
                             request: request, snapshot: snapshot, step: steps,
@@ -539,6 +544,23 @@ final class DriveTakeOverController: ObservableObject {
                         }
                     }
                 }
+                // Stopped for lack of controls with no picture to go on: look
+                // again with a screenshot before giving up. Apps that draw their
+                // own interface list almost nothing to the accessibility tree.
+                if case .blocked = decision, screenshot == nil, screenshotRetries < 2 {
+                    screenshotRetries += 1
+                    clickingBySight = true
+                    HeyMateLog.log("🚗 Drive: stopped without a screenshot, looking again with one")
+                    overlay.update(step: steps, status: "Looking at the screen")
+                    plan = nil
+                    if let pending = stream {
+                        await pending.stop()
+                        stream = nil
+                        streamOrigin = nil
+                    }
+                    continue
+                }
+                if case .clickPoint = decision { clickingBySight = true }
                 // Every step, whoever chose it, is vetted against the snapshot it will act on.
                 if let end = DriveEngine.vet(decision, snapshot: snapshot, request: request, hasScreenshot: screenshot != nil) {
                     finalStatus = end

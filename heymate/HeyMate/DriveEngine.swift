@@ -66,6 +66,29 @@ nonisolated struct DriveSnapshot: Equatable, Sendable {
     func element(withToken token: Int) -> DriveElement? {
         elements.first { $0.token == token }
     }
+
+    /// Elements inside the window's content: not the menu bar, not the
+    /// title bar's close, minimize, zoom and full screen buttons. Apps that
+    /// draw their own interface (Blender, games, canvas editors) show the
+    /// accessibility tree little more than those.
+    var contentElementCount: Int {
+        elements.filter { element in
+            guard element.role != "AXMenuItem", element.role != "AXMenuBarItem" else { return false }
+            return !DriveSnapshot.windowChromeLabels.contains(element.label.lowercased())
+        }.count
+    }
+
+    static let windowChromeLabels: Set<String> = [
+        "close", "close button", "minimize", "minimise", "minimize button", "zoom", "zoom button",
+        "full screen", "full screen button", "enter full screen", "exit full screen", "toolbar",
+    ]
+
+    /// Whether this step should look at pixels: the window shows almost no
+    /// controls, the last step failed, or the drive is already clicking by
+    /// sight.
+    func needsScreenshot(lastStepFailed: Bool, clickingBySight: Bool) -> Bool {
+        lastStepFailed || clickingBySight || contentElementCount < 3
+    }
 }
 
 /// The one step the model chose.

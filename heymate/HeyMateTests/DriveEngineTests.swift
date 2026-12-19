@@ -102,6 +102,22 @@ struct DriveEngineTests {
         #expect(DriveActionError.slider("Light").localizedDescription.contains(#""action":"set""#))
     }
 
+    @Test func appsThatDrawTheirOwnInterfaceGetAScreenshot() {
+        // Blender: a menu bar and the title bar buttons, nothing in the window.
+        let blender = snapshot([
+            element(1, "AXButton", "close button"), element(2, "AXButton", "minimize button"),
+            element(3, "AXButton", "zoom button"), element(4, "AXButton", "full screen button"),
+            element(5, "AXMenuBarItem", "File"), element(6, "AXMenuBarItem", "Edit"),
+        ])
+        #expect(blender.contentElementCount == 0)
+        #expect(blender.needsScreenshot(lastStepFailed: false, clickingBySight: false))
+
+        let notes = snapshot([element(1, "AXButton", "New Note"), element(2, "AXTextArea", "Body"),
+                              element(3, "AXButton", "Share"), element(4, "AXButton", "close button")])
+        #expect(!notes.needsScreenshot(lastStepFailed: false, clickingBySight: false))
+        #expect(notes.needsScreenshot(lastStepFailed: false, clickingBySight: true))
+    }
+
     @Test func finderPlacesOpenLikeApps() {
         let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
         #expect(HeyMateAppLauncher.placeURL(named: "Bin", home: home)?.path == "/Users/someone/.Trash")

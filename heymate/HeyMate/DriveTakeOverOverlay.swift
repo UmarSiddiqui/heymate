@@ -22,6 +22,9 @@ final class DriveTakeOverOverlayModel: ObservableObject {
     @Published var maxSteps = 0
     @Published var status = ""
     @Published var target: CGPoint?
+    /// What HeyMate is saying while it drives. The notch caption would
+    /// cover the app's toolbar, so the words ride in the pill instead.
+    @Published var caption = ""
 }
 
 @MainActor
@@ -34,6 +37,11 @@ final class DriveTakeOverOverlay {
     private var consentContinuation: CheckedContinuation<Bool, Never>?
 
     var isShowingDrive: Bool { !framePanels.isEmpty }
+
+    /// The overlay framing a drive right now, if any. Captions go to its
+    /// pill while it is up, and the notch stays folded.
+    private(set) static weak var active: DriveTakeOverOverlay?
+    static let visibilityDidChange = Notification.Name("HeyMateDriveOverlayVisibilityDidChange")
 
     // MARK: Consent
 
@@ -104,11 +112,14 @@ final class DriveTakeOverOverlay {
             panel.contentView = NSHostingView(rootView: DriveFrameView(
                 model: model,
                 screenFrame: screen.frame,
+                bottomInset: screen.visibleFrame.minY - screen.frame.minY,
                 showsPill: index == 0
             ))
             panel.orderFrontRegardless()
             framePanels.append(panel)
         }
+        Self.active = self
+        NotificationCenter.default.post(name: Self.visibilityDidChange, object: nil)
     }
 
     func update(step: Int, status: String) {
@@ -125,6 +136,11 @@ final class DriveTakeOverOverlay {
         framePanels.forEach { $0.orderOut(nil) }
         framePanels.removeAll()
         model.target = nil
+        model.caption = ""
+        if Self.active === self {
+            Self.active = nil
+            NotificationCenter.default.post(name: Self.visibilityDidChange, object: nil)
+        }
     }
 
     private static func makePanel(interactive: Bool) -> NSPanel {
@@ -239,44 +255,61 @@ struct DriveTakeOverConsentCard: View {
     }
 }
 
-/// The frame around one display while a drive runs.
+/// The frame around one display while a drive runs. The pill sits at the
+/// bottom, above the Dock: menus and toolbars, where drives click most, stay
+/// clear, and the person can read it without moving the mouse.
 private struct DriveFrameView: View {
     @ObservedObject var model: DriveTakeOverOverlayModel
     let screenFrame: CGRect
+    let bottomInset: CGFloat
     let showsPill: Bool
     @State private var pulse = false
 
     var body: some View {
-        ZStack(alignment: .top) {
+        ZStack(alignment: .bottom) {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .stroke(DS.Colors.textPrimary.opacity(pulse ? 0.85 : 0.45), lineWidth: 3)
                 .padding(2)
                 .animation(.easeInOut(duration: 1.1).repeatForever(autoreverses: true), value: pulse)
 
             if showsPill {
-                HStack(spacing: DS.Spacing.sm) {
-                    Circle().fill(DS.Colors.textPrimary).frame(width: 7, height: 7)
-                    Text("HeyMate is driving \(model.applicationName)")
-                        .font(DS.Fonts.titleCompact)
-                        .foregroundColor(DS.Colors.textPrimary)
-                    Text("step \(model.step)/\(model.maxSteps)")
-                        .font(DS.Fonts.numeric)
-                        .foregroundColor(DS.Colors.textSecondary)
-                    Text("·").foregroundColor(DS.Colors.textTertiary)
-                    Text(model.status)
-                        .font(DS.Fonts.caption)
-                        .foregroundColor(DS.Colors.textSecondary)
-                        .lineLimit(1)
-                        .frame(maxWidth: 320, alignment: .leading)
-                    Text("Move the mouse to take back")
-                        .font(DS.Fonts.caption)
-                        .foregroundColor(DS.Colors.textTertiary)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: DS.Spacing.sm) {
+                        Circle().fill(DS.Colors.textPrimary).frame(width: 7, height: 7)
+                        Text("HeyMate is driving \(model.applicationName)")
+                            .font(DS.Fonts.titleCompact)
+                            .foregroundColor(DS.Colors.textPrimary)
+                        Text("step \(model.step)/\(model.maxSteps)")
+                            .font(DS.Fonts.numeric)
+                            .foregroundColor(DS.Colors.textSecondary)
+                        Text("·").foregroundColor(DS.Colors.textTertiary)
+                        Text(model.status)
+                            .font(DS.Fonts.caption)
+                            .foregroundColor(DS.Colors.textSecondary)
+                            .lineLimit(1)
+                            .frame(maxWidth: 320, alignment: .leading)
+                        Text("Move the mouse to take back")
+                            .font(DS.Fonts.caption)
+                            .foregroundColor(DS.Colors.textTertiary)
+                    }
+                    let caption = CaptionText.display(model.caption)
+                    if !caption.isEmpty {
+                        Text(caption)
+                            .font(.system(size: 14))
+                            .foregroundColor(DS.Colors.textPrimary)
+                            .lineLimit(2)
+                            .truncationMode(.head)
+                            .frame(maxWidth: 640, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .transition(.opacity)
+                    }
                 }
                 .padding(.horizontal, DS.Spacing.md)
                 .padding(.vertical, DS.Spacing.sm)
-                .background(Capsule(style: .continuous).fill(DS.Colors.surface1.opacity(0.94)))
-                .overlay(Capsule(style: .continuous).stroke(DS.Colors.borderStrong, lineWidth: 1))
-                .padding(.top, 40)
+                .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(DS.Colors.surface1.opacity(0.94)))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(DS.Colors.borderStrong, lineWidth: 1))
+                .animation(.easeOut(duration: 0.2), value: model.caption.isEmpty)
+                .padding(.bottom, max(bottomInset, 0) + 18)
             }
 
             if let target = model.target, screenFrame.contains(target) {
