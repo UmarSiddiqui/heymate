@@ -22,7 +22,7 @@ struct ReelCaptionOverlay: View {
     static let keyYellow = Color(red: 0.98, green: 0.80, blue: 0.08)
     static let inkRed = Color(red: 0.96, green: 0.25, blue: 0.37)
 
-    private var fontSize: CGFloat { min(76, max(40, screenSize.width * 0.045)) }
+    private var fontSize: CGFloat { min(46, max(28, screenSize.width * 0.028)) }
 
     var body: some View {
         ZStack {
