@@ -139,6 +139,33 @@ nonisolated enum Model3DParser {
         ["model3d", "model3d_patch"].compactMap { openBlockStart(in: text, key: $0) }.min()
     }
 
+    /// The model so far while its block is still arriving: the title once it
+    /// has closed, and every part whose object has closed. A part still being
+    /// written is left out until its closing brace arrives, so each part shows
+    /// up whole. Nil until the first usable part is in.
+    static func streamingModel(in text: String) -> Model3DSpec? {
+        guard let start = openBlockStart(in: text, key: "model3d") else { return nil }
+        let block = text[start...]
+        guard let partsKey = block.range(of: #""parts"\s*:\s*\["#, options: .regularExpression) else { return nil }
+        let header = block[..<partsKey.lowerBound]
+        func headerString(_ key: String) -> String? {
+            guard let match = header.range(of: "\"\(key)\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"", options: .regularExpression),
+                  let data = String(header[match]).data(using: .utf8).map({ Data("{".utf8) + $0 + Data("}".utf8) }),
+                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return object[key] as? String
+        }
+        let spin: Bool? = header.range(of: #""spin"\s*:\s*false"#, options: .regularExpression) != nil ? false : nil
+        let decoder = JSONDecoder()
+        let parts = StreamingJSON.closedObjects(in: block, arrayStart: partsKey.upperBound, limit: Model3DSpec.maximumParts)
+            .map { object in
+                // An element that does not decode keeps its place, so names and ids match the finished model.
+                (try? decoder.decode(WirePart.self, from: Data(object.utf8)))
+                    ?? WirePart(name: nil, shape: nil, size: nil, at: nil, rotate: nil, from: nil, to: nil,
+                                color: nil, material: nil, motion: nil, about: nil, id: nil, role: nil)
+            }
+        return validate(WireModel(title: headerString("title"), parts: parts, spin: spin))
+    }
+
     private static func openBlockStart(in text: String, key: String) -> String.Index? {
         guard let keyRange = text.range(of: "\"\(key)\"", options: .regularExpression),
               let brace = text[..<keyRange.lowerBound].lastIndex(of: "{") else { return nil }

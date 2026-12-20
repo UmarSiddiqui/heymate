@@ -170,7 +170,7 @@ test('path timing follows the true pen length', () => {
   assert.ok(Math.abs(t('M0 0 A50 50 0 0 1 100 0') - Math.PI * 50 / 100) < 0.02);
   assert.ok(t('M0 0 C0 100 100 100 100 0') < (300 / 100) - 0.5);
   assert.ok(Math.abs(t('M0 0 l100 0') - 1) < 0.01);
-  M.setPen({ speed: 900, base: 0.12, min: 0.12, max: 1.6 });
+  M.setPen({ speed: 1400, base: 0.08, min: 0.1, max: 1.1 });
 });
 
 test('setPen ignores invalid settings', () => {

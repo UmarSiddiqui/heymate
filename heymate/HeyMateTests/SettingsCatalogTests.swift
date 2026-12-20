@@ -16,8 +16,7 @@ struct SettingsCatalogTests {
     // MARK: Catalog
 
     @Test func everySectionHasSearchableSettings() {
-        // The Utilities overview only links to each utility's own page.
-        for tab in DesktopSettingsTab.allCases where tab != .utilities {
+        for tab in DesktopSettingsTab.allCases {
             #expect(SettingsItem.allCases.contains { $0.tab == tab }, "No searchable settings in \(tab.title)")
         }
     }
@@ -83,6 +82,45 @@ struct SettingsCatalogTests {
     @Test func pairingSearchOpensDevices() {
         #expect(SettingsSearch.results(for: "iPhone companion").first?.tab == .devices)
         #expect(SettingsSearch.results(for: "local browser").first?.tab == .devices)
+    }
+
+    @Test func approvalsAndChromeLiveOnControl() {
+        #expect(SettingsSearch.results(for: "Approvals").first == .approvalMode)
+        #expect(SettingsItem.approvalMode.tab == .control)
+        #expect(SettingsItem.chrome.tab == .control)
+        #expect(SettingsItem.permissionList.tab == .permissions)
+    }
+
+    @Test func captionStyleIsSearchableOnVoice() {
+        #expect(SettingsSearch.results(for: "caption style").first == .captionStyle)
+        #expect(SettingsSearch.results(for: "punch").contains(.captionStyle))
+        #expect(SettingsItem.captionStyle.tab == .voice)
+    }
+
+    @Test func talkingEssentialsAreNotUnderAdvanced() {
+        for item in [SettingsItem.silentMode, .microphone, .speakProvider, .captions, .captionStyle, .dictationLanguage] {
+            #expect(item.tab == .voice)
+            #expect(!SettingsVoicePane.advancedItems.contains(item))
+        }
+        #expect(SettingsVoicePane.advancedItems.contains(.elevenLabsKey))
+    }
+
+    @Test func lookAndUtilitiesHoldWhatMoved() {
+        #expect(SettingsItem.accentColor.tab == .notch)
+        #expect(SettingsItem.noNotchPlacement.tab == .notch)
+        #expect(SettingsItem.microApps.tab == .utilities)
+        #expect(SettingsItem.shakeToOpenShelf.tab == .utilities)
+    }
+
+    @Test func collapsedVoiceRowKeepsTheChosenVoice() {
+        let all = OnDeviceVoiceOption.all
+        guard all.count > OnDeviceVoiceGrid.collapsedCount else { return }
+        let last = all[all.count - 1]
+        let shown = OnDeviceVoiceGrid.collapsedVoices(all, selectedID: last.id)
+        #expect(shown.count == OnDeviceVoiceGrid.collapsedCount)
+        #expect(shown.contains { $0.id == last.id })
+        let first = OnDeviceVoiceGrid.collapsedVoices(all, selectedID: all[0].id)
+        #expect(first.map(\.id) == all.prefix(OnDeviceVoiceGrid.collapsedCount).map(\.id))
     }
 
     @Test func nonsenseFindsNothing() {

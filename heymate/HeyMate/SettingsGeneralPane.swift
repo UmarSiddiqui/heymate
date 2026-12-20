@@ -2,9 +2,8 @@
 //  SettingsGeneralPane.swift
 //  HeyMate
 //
-//  Settings › General: how HeyMate looks, how it starts and shows up on the
-//  Mac, updates, and help. Talking, shortcuts, and voices have their own
-//  sections now.
+//  Settings › General: how HeyMate starts and shows up on the Mac,
+//  updates, and help. How it looks is on Look & notch.
 //
 
 import AppKit
@@ -18,13 +17,9 @@ struct SettingsGeneralPane: View {
     @ObservedObject private var updateController = AppUpdateController.shared
 
     @AppStorage(QuietPolicy.presentationModeKey) private var presentationMode = false
-    @AppStorage(CompanionAppearancePreference.idleAnimationsKey) private var idleAnimations = true
-    @AppStorage(CompanionAppearancePreference.floatingAgentsKey) private var floatingAgents = true
-    @AppStorage(ReplyFollowUps.preferenceKey) private var suggestReplyFollowUps = true
 
     var body: some View {
         SettingsPage(tab: .general, navigation: navigation) {
-            appearanceSection
             presenceSection
             updatesSection
             helpSection
@@ -33,43 +28,6 @@ struct SettingsGeneralPane: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             presencePreferences.refreshLoginItemStatus()
         }
-    }
-
-    // MARK: Appearance
-
-    private var appearanceSection: some View {
-        SettingsSection("Appearance") {
-            SettingsRow(
-                SettingsItem.accentColor.title,
-                subtitle: currentSwatchName,
-                item: .accentColor
-            ) {
-                SettingsAccentSwatches(companionManager: companionManager)
-            }
-            SettingsDivider()
-            SettingsToggleRow(
-                SettingsItem.cursorCompanion.title,
-                subtitle: "Show HeyMate beside the pointer.",
-                item: .cursorCompanion,
-                isOn: Binding(
-                    get: { companionManager.isCursorCompanionEnabled },
-                    set: { companionManager.setCursorCompanionEnabled($0) }
-                )
-            )
-            SettingsDivider()
-            SettingsToggleRow("Idle character animation", isOn: $idleAnimations)
-            SettingsDivider()
-            SettingsToggleRow("Floating agent cards", isOn: $floatingAgents)
-            SettingsDivider()
-            SettingsToggleRow("Suggest follow-ups", isOn: $suggestReplyFollowUps)
-                .onChange(of: suggestReplyFollowUps) { _, _ in companionManager.resetReplyFollowUpPause() }
-        }
-    }
-
-    private var currentSwatchName: String {
-        AppTheme.swatches.first {
-            $0.hex.caseInsensitiveCompare(companionManager.themeColorHex) == .orderedSame
-        }?.name ?? "Signal"
     }
 
     // MARK: Startup & presence
@@ -93,17 +51,6 @@ struct SettingsGeneralPane: View {
             )
             SettingsDivider()
             SettingsToggleRow("Presentation mode", subtitle: "Hides task notices and pauses announcements. Approvals wait in chat.", isOn: $presentationMode)
-            SettingsDivider()
-            SettingsRow(
-                SettingsItem.noNotchPlacement.title,
-                item: .noNotchPlacement
-            ) {
-                DSSegmentedControl(
-                    accessibilityTitle: SettingsItem.noNotchPlacement.title,
-                    selection: $presencePreferences.noNotchPlacement,
-                    segments: NoNotchPlacement.allCases.map { DSSegment(value: $0, title: $0.title) }
-                )
-            }
 
         }
     }

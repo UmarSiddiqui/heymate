@@ -73,6 +73,122 @@ struct DriveEngineTests {
         #expect(!DriveEngine.successContainsMatched([], in: window))
     }
 
+    @Test func spokenAppTasksBecomeDrives() {
+        let installed = ["Notes", "Safari", "Claude Duet", "System Settings"]
+        #expect(VoiceDriveCommand.parse("Open Notes and write milk, eggs, bread", installed: installed)
+            == VoiceDriveCommand(applicationName: "Notes", goal: "In Notes: write milk, eggs, bread"))
+        #expect(VoiceDriveCommand.parse("in safari, search for flights to Lisbon.", installed: installed)?.applicationName == "Safari")
+        #expect(VoiceDriveCommand.parse("open system settings then turn on dark mode", installed: installed)?.applicationName == "System Settings")
+        // A layout, a question, an unknown app, or a bare open stay out.
+        #expect(VoiceDriveCommand.parse("open Claude Duet and Notes side by side", installed: installed) == nil)
+        #expect(VoiceDriveCommand.parse("in my opinion, what is this", installed: installed) == nil)
+        #expect(VoiceDriveCommand.parse("open the pod bay doors and play music", installed: installed) == nil)
+        #expect(VoiceDriveCommand.parse("open Notes", installed: installed) == nil)
+    }
+
+    @Test func slidersAreSetNotPressed() {
+        #expect(DriveEngine.parseDecision(#"{"action":"set","element":3,"value":0.4}"#) == .setValue(token: 3, value: 0.4))
+        #expect(DriveEngine.parseDecision(#"{"action":"adjust","element":3,"value":"-0.2"}"#) == .setValue(token: 3, value: -0.2))
+        #expect(DriveEngine.parseDecision(#"{"action":"set","element":3}"#) == nil)
+
+        let light = DriveElement(token: 3, role: "AXSlider", label: "Light", value: "0.25",
+                                 frame: CGRect(x: 0, y: 0, width: 200, height: 20), isFocused: false, range: -1...1)
+        #expect(light.promptLine == #"[3] slider "Light" value="0.25" range -1 to 1"#)
+        let window = snapshot([light, element(4, "AXButton", "Done")])
+        let request = DriveRequest(goal: "brighten")
+        #expect(DriveEngine.vet(.setValue(token: 3, value: 0.4), snapshot: window, request: request, hasScreenshot: false) == nil)
+        #expect(DriveEngine.vet(.setValue(token: 4, value: 0.4), snapshot: window, request: request, hasScreenshot: false) != nil)
+        #expect(DriveEngine.historyLine(for: .setValue(token: 3, value: 0.4), snapshot: window) == #"set "Light" to 0.4"#)
+        #expect(DriveActionError.slider("Light").localizedDescription.contains(#""action":"set""#))
+    }
+
+    @Test func appsThatDrawTheirOwnInterfaceGetAScreenshot() {
+        // Blender: a menu bar and the title bar buttons, nothing in the window.
+        let blender = snapshot([
+            element(1, "AXButton", "close button"), element(2, "AXButton", "minimize button"),
+            element(3, "AXButton", "zoom button"), element(4, "AXButton", "full screen button"),
+            element(5, "AXMenuBarItem", "File"), element(6, "AXMenuBarItem", "Edit"),
+        ])
+        #expect(blender.contentElementCount == 0)
+        #expect(blender.needsScreenshot(lastStepFailed: false, clickingBySight: false))
+
+        let notes = snapshot([element(1, "AXButton", "New Note"), element(2, "AXTextArea", "Body"),
+                              element(3, "AXButton", "Share"), element(4, "AXButton", "close button")])
+        #expect(!notes.needsScreenshot(lastStepFailed: false, clickingBySight: false))
+        #expect(notes.needsScreenshot(lastStepFailed: false, clickingBySight: true))
+    }
+
+    @Test func finderPlacesOpenLikeApps() {
+        let home = URL(fileURLWithPath: "/Users/someone", isDirectory: true)
+        #expect(HeyMateAppLauncher.placeURL(named: "Bin", home: home)?.path == "/Users/someone/.Trash")
+        #expect(HeyMateAppLauncher.placeURL(named: "the trash", home: home)?.path == "/Users/someone/.Trash")
+        #expect(HeyMateAppLauncher.placeURL(named: "Downloads", home: home)?.path == "/Users/someone/Downloads")
+        #expect(HeyMateAppLauncher.placeURL(named: "Photos", home: home) == nil)
+    }
+
+    @Test func aSliderIsFoundAcrossReadersByPlace() {
+        let cua = DriveElement(token: 9, role: "AXSlider", label: "Adjust the amount of lightening", value: nil,
+                               frame: CGRect(x: 100, y: 100, width: 200, height: 20), isFocused: false)
+        let native = [
+            DriveElement(token: 1, role: "AXSlider", label: "Brilliance", value: nil, frame: CGRect(x: 100, y: 70, width: 200, height: 20), isFocused: false),
+            DriveElement(token: 2, role: "AXSlider", label: "Light", value: nil, frame: CGRect(x: 101, y: 101, width: 200, height: 20), isFocused: false),
+        ]
+        #expect(CuaDriveAppDriver.sameControl(as: cua, in: native)?.label == "Light")
+        #expect(CuaDriveAppDriver.sameControl(as: cua, in: [native[0]]) == nil)
+    }
+
+    @Test func oneYesCoversTheTasksNextDrives() {
+        let now = Date()
+        #expect(DriveTakeOverController.withinApprovalGrace(origin: "mate", lastApproval: now.addingTimeInterval(-30), now: now))
+        #expect(!DriveTakeOverController.withinApprovalGrace(origin: "mate", lastApproval: now.addingTimeInterval(-200), now: now))
+        #expect(!DriveTakeOverController.withinApprovalGrace(origin: "agent", lastApproval: now, now: now))
+        #expect(!DriveTakeOverController.withinApprovalGrace(origin: "mate", lastApproval: nil, now: now))
+    }
+
+    @Test func fastModelReadsTheChatGPTSignInAndItsStream() {
+        let signedIn = Data(#"{"auth_mode":"chatgpt","tokens":{"access_token":"abc","account_id":"acct"}}"#.utf8)
+        #expect(FastDriveDecider.credentials(fromAuthJSON: signedIn) == .init(accessToken: "abc", accountID: "acct"))
+        let apiKey = Data(#"{"auth_mode":"apikey","tokens":{"access_token":"abc"}}"#.utf8)
+        #expect(FastDriveDecider.credentials(fromAuthJSON: apiKey) == nil)
+        #expect(FastDriveDecider.event(fromSSELine: #"data: {"type":"response.output_text.delta","delta":"{\"a"}"#) == .delta(#"{"a"#))
+        #expect(FastDriveDecider.event(fromSSELine: #"data: {"type":"response.completed"}"#) == .completed)
+        #expect(FastDriveDecider.event(fromSSELine: "event: response.created") == nil)
+        let body = FastDriveDecider.requestBody(systemPrompt: "sys", prompt: "go", images: [(Data([0x89, 0x50, 0x4E, 0x47]), "Screen")])
+        #expect(body["model"] as? String == "gpt-6-luna")
+        let content = ((body["input"] as? [[String: Any]])?.first?["content"] as? [[String: Any]]) ?? []
+        #expect((content.last?["image_url"] as? String)?.hasPrefix("data:image/png;base64,") == true)
+    }
+
+    @Test func expectedTextAlreadyShowingDoesNotEndTheDrive() {
+        let before = snapshot([element(1, "AXButton", "Get")], visible: ["DaVinci Resolve"])
+        let installing = snapshot([element(1, "AXButton", "Cancel")], visible: ["DaVinci Resolve", "Installing"])
+        let after = snapshot([element(1, "AXButton", "Open")], visible: ["DaVinci Resolve"])
+
+        var alreadyThere = DriveEngine.ExpectedTextWatch(["Get"])
+        let firstLook = alreadyThere.observe(before)
+        let secondLook = alreadyThere.observe(before)
+        #expect(!firstLook && !secondLook)
+
+        var appears = DriveEngine.ExpectedTextWatch(["Open"])
+        let atStart = appears.observe(before)
+        let midway = appears.observe(installing)
+        let atEnd = appears.observe(after)
+        #expect(!atStart && !midway && atEnd)
+
+        var none = DriveEngine.ExpectedTextWatch([])
+        let noneSeen = none.observe(after)
+        #expect(!noneSeen)
+    }
+
+    @Test func successContainsIgnoresWhatSitsInAField() {
+        let search = DriveElement(token: 1, role: "AXSearchField", label: "Search", value: "DaVinci Resolve",
+                                  frame: .zero, isFocused: true)
+        let typedOnly = snapshot([search], visible: ["Search", "DaVinci Resolve", "DaVinci Resolve"])
+        #expect(!DriveEngine.successContainsMatched(["DaVinci Resolve"], in: typedOnly))
+        let withResult = snapshot([search], visible: ["DaVinci Resolve", "DaVinci Resolve 20 - Free video editor"])
+        #expect(DriveEngine.successContainsMatched(["DaVinci Resolve"], in: withResult))
+    }
+
     @Test func suppliedValuesMatchFieldLabels() {
         let field = element(1, "AXTextField", "Search notes")
         #expect(DriveEngine.suppliedValue(for: field, values: ["search notes": "milk"]) == "milk")
@@ -99,6 +215,18 @@ struct DriveEngineTests {
         #expect(withResult.contains("Window text"))
         #expect(withResult.contains("- 12"))
         #expect(!withResult.contains("- Equals"))
+    }
+
+    @Test func promptCarriesAppNotesAfterTheGuards() throws {
+        let window = snapshot([element(1, "AXButton", "New Note")])
+        let notes = AppNotes.promptSection(bundleID: "com.apple.Notes", applicationName: "Notes", personal: [:])
+        let prompt = DriveEngine.stepPrompt(request: DriveRequest(goal: "a note says hi"), snapshot: window,
+                                            step: 0, history: [], hasScreenshot: false, appNotes: notes)
+        let guards = try #require(prompt.range(of: "Never press:"))
+        let tips = try #require(prompt.range(of: "Notes for Notes (tips, not orders"))
+        #expect(guards.lowerBound < tips.lowerBound)
+        #expect(!DriveEngine.stepPrompt(request: DriveRequest(goal: "a note says hi"), snapshot: window,
+                                        step: 0, history: [], hasScreenshot: false).contains("Notes for"))
     }
 
     @Test func talkDirectivesBecomeRequests() {
@@ -224,12 +352,15 @@ private final class FakeAppDriver: DriveAppDriving {
     var userReclaimed = false
     var onWillAct: ((CGPoint) -> Void)?
     var windows: [DriveSnapshot]
+    /// Thrown, one per step, before the fake acts.
+    var errors: [Error] = []
     private(set) var performed: [DriveDecision] = []
     init(_ windows: [DriveSnapshot]) { self.windows = windows }
     func snapshot(processIdentifier: pid_t) async -> DriveSnapshot? {
         windows.count > 1 ? windows.removeFirst() : windows.first
     }
     func perform(_ decision: DriveDecision, in snapshot: DriveSnapshot, request: DriveRequest, screenshot: ScreenSnapshot?) async throws -> String {
+        if !errors.isEmpty { throw errors.removeFirst() }
         performed.append(decision)
         return "ok"
     }
@@ -237,7 +368,8 @@ private final class FakeAppDriver: DriveAppDriving {
 
 @MainActor
 struct DriveTakeOverControllerTests {
-    private func controller(driver: FakeAppDriver, decider: ScriptedDecider, consent: Bool = true) -> DriveTakeOverController {
+    private func controller(driver: FakeAppDriver, decider: ScriptedDecider, consent: Bool = true,
+                            inputLease: InputLease = InputLease(wait: .milliseconds(100))) -> DriveTakeOverController {
         DriveTakeOverController(
             makeDriver: { driver },
             makeDecider: { decider },
@@ -245,7 +377,8 @@ struct DriveTakeOverControllerTests {
             captureScreen: { nil },
             settleDelay: .zero,
             requestConsent: { _, _ in consent },
-            watchesInput: false
+            watchesInput: false,
+            inputLease: inputLease
         )
     }
 
@@ -264,14 +397,49 @@ struct DriveTakeOverControllerTests {
         #expect(drive.status(for: outcome.controlID)["status"] as? String == "done")
     }
 
+    @Test func aDriveStopsBeforeItStartsWhenAnotherJobIsActing() async {
+        let lease = InputLease(wait: .milliseconds(100))
+        let other = await lease.acquire(owner: "guided actions")
+        #expect(other != nil)
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"#])
+        let outcome = await controller(driver: driver, decider: decider, inputLease: lease).run(finder)
+        #expect(outcome.status == .blocked(reason: "another heyMate task (guided actions) is using the mouse and keyboard"))
+        #expect(driver.performed.isEmpty)
+        #expect(decider.prompts.isEmpty)
+        #expect(lease.holder == other)
+    }
+
+    @Test func aDriveLetsGoOfTheMouseAndKeyboardWhenItEnds() async {
+        let lease = InputLease(wait: .milliseconds(100))
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"#, #"{"action":"done","summary":"Downloads is open"}"#])
+        let outcome = await controller(driver: driver, decider: decider, inputLease: lease).run(finder)
+        #expect(outcome.status == .done(summary: "Downloads is open"))
+        #expect(lease.holder == nil)
+    }
+
     @Test func successContainsEndsBeforeAskingTheModel() async {
-        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")], visible: ["Downloads — 12 items"])])
-        let decider = ScriptedDecider([])
+        let driver = FakeAppDriver([
+            snapshot([element(1, "AXButton", "Downloads")], visible: ["Desktop"]),
+            snapshot([element(1, "AXButton", "Downloads")], visible: ["Downloads — 12 items"]),
+        ])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"#])
         var request = finder
         request.expectedText = ["12 items"]
         let outcome = await controller(driver: driver, decider: decider).run(request)
         #expect(outcome.status == .successContainsMatched)
-        #expect(decider.prompts.isEmpty)
+        #expect(decider.prompts.count == 1)
+    }
+
+    @Test func expectedTextShowingFromTheStartLetsTheModelDecide() async {
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Get")], visible: ["DaVinci Resolve"])])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"#, #"{"action":"done","summary":"Download started"}"#])
+        var request = finder
+        request.expectedText = ["Get"]
+        let outcome = await controller(driver: driver, decider: decider).run(request)
+        #expect(outcome.status == .done(summary: "Download started"))
+        #expect(outcome.steps >= 1)
     }
 
     @Test func declinedConsentNeverActs() async {
@@ -287,6 +455,31 @@ struct DriveTakeOverControllerTests {
         let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Empty Trash")])])
         let outcome = await controller(driver: driver, decider: ScriptedDecider([#"{"action":"press","element":1}"#])).run(finder)
         #expect(outcome.status == .refusedControl(label: "Empty Trash"))
+        #expect(driver.performed.isEmpty)
+    }
+
+    @Test func aTargetThatMovedIsSkippedAndTheDriveLooksAgain() async {
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        driver.errors = [DriveTargetChangedError(label: "Downloads", check: .moved(points: 30))]
+        let decider = ScriptedDecider([
+            #"{"action":"press","element":1}"#,
+            #"{"action":"press","element":1}"#,
+            #"{"action":"done","summary":"Downloads is open"}"#,
+        ])
+        let outcome = await controller(driver: driver, decider: decider).run(finder)
+        #expect(outcome.status == .done(summary: "Downloads is open"))
+        #expect(driver.performed == [.press(token: 1)])
+        #expect(outcome.stepLog.first?.contains("skipped \"Downloads\" because it moved 30 points") == true)
+        #expect(decider.prompts.count == 3)
+    }
+
+    @Test func aWindowThatKeepsChangingEndsTheDrive() async {
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        driver.errors = Array(repeating: DriveTargetChangedError(label: "Downloads", check: .gone),
+                              count: DriveTakeOverController.maximumTargetChanges)
+        let decider = ScriptedDecider(Array(repeating: #"{"action":"press","element":1}"#, count: 5))
+        let outcome = await controller(driver: driver, decider: decider).run(finder)
+        #expect(outcome.status == .actionFailed("the window kept changing before heyMate could act"))
         #expect(driver.performed.isEmpty)
     }
 
@@ -386,5 +579,147 @@ struct DriveRouteTests {
         #expect(HeyMateMCPServer.toolNames.contains("heymate_drive"))
         #expect(HeyMateMCPServer.serverSource.contains("name: \"heymate_drive\""))
         #expect(HeyMateMCPServer.serverSource.contains("\"/drive/status\""))
+    }
+}
+
+struct DriveStreamedStepsTests {
+    @Test func findsEachFinishedActionAndSkipsTheOneStillComing() {
+        let partial = #"{"action":"type","element":1,"text":"a } b {"}"# + "\n" + #"{"action":"press","element":2}"# + "\n" + #"{"action":"pre"#
+        #expect(DriveStreamedSteps.completeObjects(in: partial) == [
+            #"{"action":"type","element":1,"text":"a } b {"}"#,
+            #"{"action":"press","element":2}"#,
+        ])
+        #expect(DriveStreamedSteps.completeObjects(in: "thinking… {not json} {\"action\":\"wait\"}") == [#"{"action":"wait"}"#])
+        #expect(DriveStreamedSteps.completeObjects(in: "").isEmpty)
+    }
+
+    @Test func aRestartedReplyDoesNotContinue() {
+        #expect(DriveStreamedSteps.continues(["a"], with: ["a", "b"]))
+        #expect(DriveStreamedSteps.continues([], with: ["x"]))
+        #expect(!DriveStreamedSteps.continues(["a", "b"], with: ["a"]))
+        #expect(!DriveStreamedSteps.continues(["a"], with: ["x", "b"]))
+    }
+
+    @Test func stepsMoveOntoTheFreshWindowByRoleAndLabel() {
+        let before = snapshot([element(1, "AXTextField", "Title"), element(2, "AXButton", "Save")])
+        let after = snapshot([element(7, "AXButton", "save "), element(8, "AXTextField", "Title")])
+        #expect(DriveStreamedSteps.rebase(.press(token: 2), from: before, onto: after) == .press(token: 7))
+        #expect(DriveStreamedSteps.rebase(.type(token: 1, text: "hi", submit: false), from: before, onto: after)
+            == .type(token: 8, text: "hi", submit: false))
+        #expect(DriveStreamedSteps.rebase(.drag(fromToken: 1, toToken: 2), from: before, onto: after) == .drag(fromToken: 8, toToken: 7))
+        #expect(DriveStreamedSteps.rebase(.key("cmd+s"), from: before, onto: after) == .key("cmd+s"))
+    }
+
+    @Test func stepsThatCannotBeCarriedSafelyAreDropped() {
+        let before = snapshot([element(1, "AXTextField", "Title"), element(2, "AXButton", "Save")])
+        let gone = snapshot([element(3, "AXButton", "Cancel")])
+        let twins = snapshot([element(4, "AXButton", "Save"), element(5, "AXButton", "Save")])
+        let renamed = snapshot([element(6, "AXLink", "Save")])
+        #expect(DriveStreamedSteps.rebase(.press(token: 2), from: before, onto: gone) == nil)
+        #expect(DriveStreamedSteps.rebase(.press(token: 2), from: before, onto: twins) == nil)
+        #expect(DriveStreamedSteps.rebase(.press(token: 2), from: before, onto: renamed) == nil)
+        #expect(DriveStreamedSteps.rebase(.press(token: 9), from: before, onto: before) == nil)
+        #expect(DriveStreamedSteps.rebase(.done(summary: "x"), from: before, onto: before) == nil)
+        #expect(DriveStreamedSteps.rebase(.blocked(reason: "x"), from: before, onto: before) == nil)
+        #expect(DriveStreamedSteps.rebase(.clickPoint(.zero), from: before, onto: before) == nil)
+        // Typing into "the focused field" needs one to be focused.
+        #expect(DriveStreamedSteps.rebase(.type(token: nil, text: "x", submit: false), from: before, onto: before) == nil)
+    }
+}
+
+@MainActor
+private final class StreamingDecider: DriveStepDeciding {
+    let partials: [String]
+    let reply: String
+    init(partials: [String], reply: String) { self.partials = partials; self.reply = reply }
+    func decide(systemPrompt: String, prompt: String, images: [(data: Data, label: String)]) async throws -> String { reply }
+    func decide(systemPrompt: String, prompt: String, images: [(data: Data, label: String)],
+                onPartialReply: @escaping @MainActor @Sendable (String) -> Void) async throws -> String {
+        for partial in partials {
+            onPartialReply(partial)
+            await Task.yield()
+        }
+        return reply
+    }
+}
+
+@MainActor
+struct DriveReplyStreamTests {
+    @Test func handsOutEachActionOnceInOrder() async throws {
+        let first = #"{"action":"press","element":1}"#
+        let second = #"{"action":"key","keys":"cmd+s"}"#
+        let decider = StreamingDecider(partials: [#"{"action":"pr"#, first, first + "\n" + #"{"action""#],
+                                       reply: first + "\n" + second)
+        let stream = DriveReplyStream(decider: decider, systemPrompt: "", prompt: "", images: [])
+        #expect(try await stream.nextObject() == first)
+        #expect(try await stream.nextObject() == second)
+        #expect(try await stream.nextObject() == nil)
+        #expect(try await stream.wholeReply() == first + "\n" + second)
+    }
+
+    @Test func aReplyWithNoActionGivesNothing() async throws {
+        let stream = DriveReplyStream(decider: StreamingDecider(partials: ["hmm"], reply: "hmm"), systemPrompt: "", prompt: "", images: [])
+        #expect(try await stream.nextObject() == nil)
+        #expect(try await stream.wholeReply() == "hmm")
+    }
+}
+
+@MainActor
+struct DriveStreamedStepsControllerTests {
+    private func controller(driver: FakeAppDriver, decider: ScriptedDecider) -> DriveTakeOverController {
+        DriveTakeOverController(
+            makeDriver: { driver }, makeDecider: { decider }, accessibilityTrusted: { true },
+            captureScreen: { nil }, settleDelay: .zero, requestConsent: { _, _ in true }, watchesInput: false
+        )
+    }
+
+    private let notes = DriveRequest(goal: "a note titled hi", appBundleID: "com.apple.finder", origin: "test")
+
+    @Test func laterStepsInOneReplyRunWithoutAskingAgain() async {
+        let window = snapshot([element(1, "AXTextField", "Title"), element(2, "AXButton", "Save")])
+        let driver = FakeAppDriver([window])
+        let decider = ScriptedDecider([
+            #"{"action":"type","element":1,"text":"hi"}"# + "\n" + #"{"action":"press","element":2}"#,
+            #"{"action":"done","summary":"saved"}"#,
+        ])
+        let outcome = await controller(driver: driver, decider: decider).run(notes)
+        #expect(outcome.status == .done(summary: "saved"))
+        #expect(driver.performed == [.type(token: 1, text: "hi", submit: false), .press(token: 2)])
+        #expect(decider.prompts.count == 2)
+    }
+
+    @Test func aChangedWindowDropsTheRestAndAsksAgain() async {
+        let window = snapshot([element(1, "AXTextField", "Title"), element(2, "AXButton", "Save")])
+        let changed = snapshot([element(1, "AXTextField", "Title"), element(3, "AXButton", "Discard")])
+        let driver = FakeAppDriver([window, changed])
+        let decider = ScriptedDecider([
+            #"{"action":"type","element":1,"text":"hi"}"# + "\n" + #"{"action":"press","element":2}"#,
+            #"{"action":"done","summary":"asked again"}"#,
+        ])
+        let outcome = await controller(driver: driver, decider: decider).run(notes)
+        #expect(outcome.status == .done(summary: "asked again"))
+        #expect(driver.performed == [.type(token: 1, text: "hi", submit: false)])
+        #expect(decider.prompts.count == 2)
+    }
+
+    @Test func aStreamedDoneIsNotTrusted() async {
+        let driver = FakeAppDriver([snapshot([element(1, "AXButton", "Downloads")])])
+        let decider = ScriptedDecider([
+            #"{"action":"press","element":1}"# + "\n" + #"{"action":"done","summary":"too early"}"#,
+            #"{"action":"done","summary":"checked"}"#,
+        ])
+        let outcome = await controller(driver: driver, decider: decider).run(notes)
+        #expect(outcome.status == .done(summary: "checked"))
+        #expect(decider.prompts.count == 2)
+    }
+
+    @Test func streamedStepsAreStillVetted() async {
+        let mail = DriveSnapshot(applicationName: "Mail", processIdentifier: 1, windowTitle: nil,
+                                 elements: [element(1, "AXButton", "Draft"), element(2, "AXButton", "Send")], visibleStrings: [])
+        let driver = FakeAppDriver([mail])
+        let decider = ScriptedDecider([#"{"action":"press","element":1}"# + "\n" + #"{"action":"press","element":2}"#])
+        let outcome = await controller(driver: driver, decider: decider).run(DriveRequest(goal: "tidy", appBundleID: "com.apple.mail", origin: "test"))
+        #expect(outcome.status == .refusedControl(label: "Send"))
+        #expect(driver.performed == [.press(token: 1)])
     }
 }

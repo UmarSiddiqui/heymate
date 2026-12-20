@@ -448,6 +448,8 @@ final class CompanionManager: ObservableObject {
     @Published var pendingDrawingBatch: [ResolvedAnnotation] = []
     /// A 3D model window mid-build: the buddy taps along with the parts.
     @Published var modelBuildEvent: ModelBuildEvent?
+    /// Screen marks of the reply still streaming in, already drawing and speaking.
+    var guidedStepFeed: GuidedStepFeed?
     private var annotationExpiryTask: Task<Void, Never>?
     // lazy so the closure can capture self (stored-property initializers cannot).
     private lazy var annotationClearKeyMonitor = AnnotationClearKeyMonitor(
@@ -735,15 +737,30 @@ final class CompanionManager: ObservableObject {
         let parsedActions = ComputerUseTagParser.parseActions(in: responseText)
         guard !parsedActions.isEmpty else { return driveOutcome }
 
+        // The whole run holds the mouse and keyboard, so another job can't
+        // click between two of its actions. A run that only reads doesn't.
+        let actsOnInput = parsedActions.contains { $0.action.risk > .readOnly }
+        let lease = computerUseCoordinator.inputLease
+        var runLease: InputLeaseHolder?
+        if actsOnInput {
+            guard let acquired = await lease.acquire(owner: "guided actions") else {
+                return ([driveOutcome].compactMap { $0 } + [lease.busyMessage]).joined(separator: "\n")
+            }
+            runLease = acquired
+        }
+        defer { if let runLease { lease.release(runLease) } }
+
         computerUseCoordinator.beginDrive()
         defer { computerUseCoordinator.endDrive() }
         var outcomeLines: [String] = []
         for parsed in parsedActions {
             guard !Task.isCancelled else { return nil }
-            let outcome = await computerUseCoordinator.perform(
-                parsed.action,
-                statedReason: ComputerUseTagParser.strippingActionTags(from: responseText)
-            )
+            let outcome = await InputLeaseContext.$holder.withValue(runLease) {
+                await computerUseCoordinator.perform(
+                    parsed.action,
+                    statedReason: ComputerUseTagParser.strippingActionTags(from: responseText)
+                )
+            }
             guard !Task.isCancelled else { return nil }
             outcomeLines.append(outcome)
             if computerUseCoordinator.takeBackReason != nil { break }
@@ -2151,8 +2168,14 @@ final class CompanionManager: ObservableObject {
     }
 
     @Published var streamingAssistantText: String = "" {
-        didSet { mirrorStreamingTextIntoCursorCaption() }
+        didSet {
+            if streamingAssistantText.isEmpty, streamingAssistantReel != nil { streamingAssistantReel = nil }
+            mirrorStreamingTextIntoCursorCaption()
+        }
     }
+    /// The reel of the reply still streaming in, drawn in the chat stop by stop.
+    /// Kept apart from `streamingAssistantText`, which the notch caption reads.
+    @Published var streamingAssistantReel: ChatReel?
 
     /// Reply caption beside the buddy cursor. Follows the streamed text, then
     /// lingers after the reply finishes until it has been spoken and read.
@@ -2162,12 +2185,17 @@ final class CompanionManager: ObservableObject {
         didSet {
             // The card's reel belongs to the words it came with.
             if cursorCaptionText.isEmpty, cursorCaptionReel != nil { cursorCaptionReel = nil }
+            if cursorCaptionText.isEmpty, reelCaptions.isShowing { reelCaptions.hide() }
             guard QuietPolicy.shouldSilenceAnnouncements(), !cursorCaptionText.isEmpty else { return }
             cursorCaptionText = ""
             cursorCaptionProgress = nil
         }
     }
     var cursorCaptionTask: Task<Void, Never>?
+    /// Settings › Voice › Caption style: big synced words in the lower third (ReelCaption.swift).
+    let reelCaptions = ReelCaptionPlayer()
+    /// A drawing is being told line by line as it streams in; its lines own the caption.
+    var isTellingStreamingDrawing = false
     /// The pointer is on the notch caption; a finished reply waits for it
     /// to leave so the words are not pulled away mid-copy.
     var isCursorCaptionHeld = false
@@ -2379,6 +2407,16 @@ final class CompanionManager: ObservableObject {
     private var currentResponseChatID: UUID?
     /// Guards stale Talk completions after a newer turn cancelled the task.
     private(set) var currentResponseCompletion: HeyMateRequestCompletionState?
+
+    /// The last screen pictures sent into each session's running turn, so a
+    /// follow-up only attaches pictures that changed. Tied to the turn
+    /// they were sent in; any other turn starts with none.
+    struct SentScreenFrames {
+        let turn: ObjectIdentifier
+        var generation: Int
+        var frames: [String: ScreenFrameFingerprint]
+    }
+    var sentScreenFrames: [UUID: SentScreenFrames] = [:]
 
     /// Whether a reply is still being produced. `currentResponseTask` keeps
     /// pointing at a finished turn, so it alone cannot answer this: after the
@@ -2938,6 +2976,7 @@ final class CompanionManager: ObservableObject {
         }
         let completion = currentResponseCompletion
         let cancelDrawing = completion?.didComplete == false && explainerWindowController.streamSpeaker != nil
+        if let completion, !completion.didComplete { abandonStreamedDrawings(owner: ObjectIdentifier(completion)) }
         if let id = currentResponseChatID { independentChatTurns.removeValue(forKey: id) }
         currentResponseChatID = nil
         completion?.didComplete = true
@@ -3090,7 +3129,8 @@ final class CompanionManager: ObservableObject {
             ))
             heyMateTalkSession.updatedAt = Date()
             streamingAssistantText = ""
-            lingerCursorCaption((captionText ?? text).trimmingCharacters(in: .whitespacesAndNewlines))
+            // The chat keeps the reel's source to draw it; the caption never shows it.
+            lingerCursorCaption(ChatReelParser.liftingReels(from: captionText ?? text).trimmingCharacters(in: .whitespacesAndNewlines))
             if isRecordingMeeting {
                 meetingNotes.append(speaker: "HeyMate", text: trimmed)
             }
@@ -3118,7 +3158,7 @@ final class CompanionManager: ObservableObject {
             HeyMateCue.asksBack(trimmed) ? .question : .messageReceived,
             revealsText: streamingAssistantText.isEmpty
         )
-        let captionText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let captionText = ChatReelParser.liftingReels(from: text).trimmingCharacters(in: .whitespacesAndNewlines)
         streamingAssistantText = ""
         lingerCursorCaption(captionText)
         persistCurrentChatIfNeeded()
@@ -3423,6 +3463,46 @@ final class CompanionManager: ObservableObject {
         activateConnectorsIfNeeded()
         await connectorActivationTask?.value
         await retryComposioIfFailed()
+    }
+
+    /// A Talk turn waits for connectors only as long as its question needs them:
+    /// one that names no app goes ahead after a moment, and the tools join later turns.
+    /// A pointing question on the small fast model (ScreenPointingLane). Nil when
+    /// it fails before any words, so the turn goes to the mate's own model.
+    func fastPointingLaneReply(
+        credentials: FastDriveDecider.Credentials, images: [(data: Data, label: String)], prompt: String,
+        onTextChunk: @escaping @MainActor @Sendable (String) -> Void
+    ) async -> String? {
+        let started = Date()
+        var partial = ""
+        do {
+            let reply = try await FastDriveDecider.streamReply(
+                credentials: credentials, systemPrompt: ScreenPointingLane.systemPrompt, prompt: prompt, images: images,
+                effort: ScreenPointingLane.effort, timeout: 20
+            ) { text in
+                partial = text
+                onTextChunk(text)
+            }
+            HeyMateLog.log("⚡️ Talk: fast pointing lane (\(FastDriveDecider.model)) answered in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+            return reply
+        } catch {
+            HeyMateLog.log("⚡️ Talk: fast pointing lane failed (\(error.localizedDescription))\(partial.isEmpty ? "; using the mate's model" : "")")
+            return partial.isEmpty ? nil : partial
+        }
+    }
+
+    func awaitConnectorActivation(for transcript: String) async {
+        let connected = ComposioAgentAttachment.connectedScope().compactMap { $0.split(separator: ":").first.map(String.init) }
+        guard let limit = ConnectorWait.limit(for: transcript, connectedNames: connected) else {
+            await awaitConnectorActivation()
+            return
+        }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            var resumed = false
+            let finish = { if !resumed { resumed = true; done.resume() } }
+            Task { @MainActor in await self.awaitConnectorActivation(); finish() }
+            Task { @MainActor in try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000)); finish() }
+        }
     }
 
     /// A Composio connect that failed (usually a tool-list timeout on a cold
@@ -4470,6 +4550,9 @@ final class CompanionManager: ObservableObject {
 
     /// Mouse-up ends the optional freehand selection while Talk keeps listening.
     private func beginTalkSpatialCapture() {
+        // Connectors take ~5 s to come back after launch and the first turn waits for them:
+        // start while they are still speaking, not once they have finished.
+        activateConnectorsIfNeeded()
         overlayWindowManager.beginSpatialCapture { [weak self] points in
             self?.spatialDraftPoints = points
         } completion: { [weak self] screenFrame, selection in
@@ -4680,6 +4763,22 @@ final class CompanionManager: ObservableObject {
         isHeyMateTalkTurn = true
         if activeSpatialSelection == nil, acceptReplyFollowUpPreference(trimmedTranscript) { return }
         if activeSpatialSelection == nil, acceptLocalMateCommand(trimmedTranscript) { return }
+        // "open Notes and write milk, eggs": straight into a drive, no chat
+        // turn first and no Take over card, since it was just said out loud.
+        if activeSpatialSelection == nil, activeWalkthrough == nil, computerUseCoordinator.isEnabled,
+           let command = VoiceDriveCommand.parse(trimmedTranscript, installed: InstalledApplications.all().map(\.name)) {
+            dispatch(.interactionFinished)
+            startVoiceDrive(command)
+            return
+        }
+        // "scroll down", "next tab", "open Safari", "volume up": a keyboard
+        // shortcut or system call does these at once, with no model call.
+        if activeSpatialSelection == nil, activeWalkthrough == nil,
+           let local = LocalVoiceAction.parse(trimmedTranscript) {
+            dispatch(.interactionFinished)
+            performLocalVoiceAction(local)
+            return
+        }
 
         routeUserTranscript(trimmedTranscript, requiresIdle: false, analyticsContext: analyticsContext)
     }
@@ -4731,8 +4830,39 @@ final class CompanionManager: ObservableObject {
         )
     }
 
+    private func startVoiceDrive(_ command: VoiceDriveCommand) {
+        if let busy = InputLease.shared.holder {
+            let utterance = InputLease.busyMessage(holder: busy.owner)
+            Task { [weak self] in try? await self?.voiceSynthesisClient.speakText(utterance) }
+            return
+        }
+        HeyMateLog.log("⚡ Voice drive: \(command.goal)")
+        var request = DriveRequest(goal: command.goal, applicationName: command.applicationName, origin: "voice")
+        request.preApproved = true
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.driveController.run(request)
+            // Say how it went in one short line; the steps were on screen.
+            let spoken: String
+            switch outcome.ending {
+            case .completed: spoken = "done."
+            case .takenBack: spoken = "okay, it's yours."
+            default: spoken = outcome.status.summary
+            }
+            try? await self.voiceSynthesisClient.speakText(spoken)
+        }
+    }
+
     private func performLocalVoiceAction(_ action: LocalVoiceAction) {
+        // Keys and scrolls must not land in the middle of a drive or another
+        // job's clicks; volume and opening an app don't touch the input.
+        if case .instant = action, let busy = InputLease.shared.holder {
+            let utterance = InputLease.busyMessage(holder: busy.owner)
+            Task { [weak self] in try? await self?.voiceSynthesisClient.speakText(utterance) }
+            return
+        }
         let succeeded = action.perform()
+        HeyMateLog.log("⚡ Instant: \(succeeded ? "ran" : "could not run") \(action.spokenAcknowledgement)")
         let utterance = succeeded ? action.spokenAcknowledgement : "i couldn't do that."
         Task { [weak self] in
             try? await self?.voiceSynthesisClient.speakText(utterance)
@@ -4791,8 +4921,17 @@ final class CompanionManager: ObservableObject {
                         HeyMateLog.log("📸 Talk steer: screen capture failed — \(error.localizedDescription)")
                         unavailableNote = Self.screenCaptureUnavailableNote(error)
                     }
-                    for capture in captures {
+                    // Only pictures that changed since the last one this turn
+                    // saw; the agent still has the earlier ones.
+                    let fresh = await self?.screenPicturesToSend(captures, alwaysSend: selectedFrame, session: steerSession.id) ?? captures
+                    for capture in fresh {
                         images.append((data: capture.imageData, label: await ScreenCapture.annotationLabel(for: capture)))
+                    }
+                    let unchanged = captures.filter { capture in !fresh.contains { $0.captureID == capture.captureID } }
+                    if !unchanged.isEmpty {
+                        let names = unchanged.map(\.label).joined(separator: ", ")
+                        unavailableNote = [unavailableNote, "(Screen unchanged since the last picture you were sent: \(names). It isn't attached again.)"]
+                            .compactMap { $0 }.joined(separator: "\n")
                     }
                     if let frame = selectedFrame, let selected = captures.first(where: { $0.displayFrame == frame }), let selectedFragment {
                         selectionContext = selectedFragment + "\nSelected display image: \(selected.label)."
@@ -4961,6 +5100,9 @@ final class CompanionManager: ObservableObject {
                     return
                 }
 
+                // Times the turn's parts (screen capture, prompt, the AI's
+                // first words and whole answer) for one log line.
+                let talkTiming = StepTimer()
                 let screenCaptures: [ScreenSnapshot]
                 var contextUnavailableNote = ""
                 if let walkthroughSource, !matchesWalkthroughSurface(walkthroughSource) {
@@ -5004,10 +5146,38 @@ final class CompanionManager: ObservableObject {
                 guard !Task.isCancelled, !completion.didComplete else { return }
 
                 if ownsCurrentResponse(completion) { dispatch(.contextCaptured) }
+                talkTiming.lap(screenCaptures.isEmpty ? "context" : "screen capture")
+
+                // "Where's the mute button?": the app's own controls first, then a small fast
+                // model; the mate's own model only for everything else (ScreenPointingLane).
+                let pointingRequest: ScreenPointingLane.Request? = {
+                    guard !screenCaptures.isEmpty, imageAttachments.isEmpty, turnDraft == nil, turnWalkthrough == nil,
+                          walkthroughSource == nil, turnSelectedFrame == nil, activeRoutineTurn == nil,
+                          activeHandoffMateID == nil, conversationClientOverride == nil, !explainerWindowController.isShowing,
+                          !UserDefaults.standard.bool(forKey: ScreenPointingLane.disabledKey) else { return nil }
+                    return ScreenPointingLane.request(in: transcript)
+                }()
+                var pointingControls: [AccessibleElement] = []
+                var instantPointingReply: String?
+                if let pointingRequest {
+                    pointingControls = AccessibilityElementFinder.actionableElements(
+                        matching: "", inApplicationWithProcessIdentifier: screenCaptures.compactMap(\.focusedSourcePID).first)
+                    if let target = pointingRequest.target,
+                       let element = ScreenPointingLane.instantMatch(target: target, in: pointingControls,
+                                                                     within: screenCaptures.map(\.displayFrame)) {
+                        instantPointingReply = ScreenPointingLane.instantReply(for: element, captures: screenCaptures)
+                    }
+                    talkTiming.lap("controls")
+                }
+                let fastPointingCredentials = pointingRequest != nil && instantPointingReply == nil
+                    ? FastDriveDecider.credentials() : nil
+                let usesPointingLane = instantPointingReply != nil || fastPointingCredentials != nil
 
                 var screenImages: [(data: Data, label: String)] = []
                 for capture in screenCaptures {
-                    let label = await ScreenCapture.annotationLabel(for: capture)
+                    // A control found without the model needs no measured text.
+                    let label = instantPointingReply != nil
+                        ? capture.label : await ScreenCapture.annotationLabel(for: capture)
                     guard !Task.isCancelled, !completion.didComplete else { return }
                     screenImages.append((data: capture.imageData, label: label))
                 }
@@ -5023,6 +5193,7 @@ final class CompanionManager: ObservableObject {
                     (data: $0.data, label: $0.modelLabel)
                 }
                 let labeledImages = screenImages + attachedImages
+                rememberScreenPicturesSent(screenCaptures, session: turnSession.id, turn: ObjectIdentifier(completion))
                 HeyMateLog.log("Talk context: \(screenImages.count) screen image(s), \(attachedImages.count) attachment(s), \(labeledImages.reduce(0) { $0 + $1.data.count }) bytes")
 
                 let selectedCapture = turnSelectedFrame.flatMap { frame in
@@ -5083,11 +5254,11 @@ final class CompanionManager: ObservableObject {
                 // The first turn after launch waits for connectors to come back (and Composio to retry a timed-out
                 // tool list), after the screen is captured; otherwise the turn's scope holds no app tools and the
                 // model says Gmail wasn't delivered.
-                if conversationClientOverride == nil { await awaitConnectorActivation() }
+                if conversationClientOverride == nil, !usesPointingLane { await awaitConnectorActivation(for: transcript) }
                 guard !Task.isCancelled, ownsActiveResponse(completion) else { return }
                 // Calendar, Mail and Reminders, read only when this question is about
                 // them, after connectors are back so the first turn after launch has them.
-                turnContext.append(contentsOf: await macAccountContextBlocks(for: transcript))
+                if !usesPointingLane { turnContext.append(contentsOf: await macAccountContextBlocks(for: transcript)) }
                 guard !Task.isCancelled, ownsActiveResponse(completion) else { return }
                 if !imageAttachments.isEmpty {
                     turnContext.append(
@@ -5216,12 +5387,15 @@ final class CompanionManager: ObservableObject {
                     }
                 }
                 let teachingGuide = teachingRequest ? AppTeachingGuides.prompt(for: transcript, appOnScreen: teachingApp) : nil
+                // Tips for the app on screen, when the turn can see (and act on) it.
+                let appNotesSection: String = screenCaptures.isEmpty ? "" : (AppNotes.frontmostSection().map { "\n\n" + $0 } ?? "")
                 let effectiveSystemPrompt = MateAgentConversationClient.interfaceInstructions(mateIdentity: turnIdentity)
                     + (turnStyle.map { "\n\n" + $0 } ?? "")
                     + "\n\n" + MateAgentServeConversationClient.connectorInstructions(
                         tools: scopedToolNames.filter { !TalkToolCatalog.piBridgeLocalToolNames.contains($0) },
                         enabledApps: turnEnabledApps.sorted())
                     + (teachingGuide.map { "\n\n" + $0 } ?? "")
+                    + appNotesSection
                     + browserInstructions(for: talkScopeToken, toolNames: scopedToolNames)
                     // Screen turns need the tag contract the guided-reply parser reads.
                     // A 3D model does not need a screenshot, and it is never a file.
@@ -5250,20 +5424,52 @@ final class CompanionManager: ObservableObject {
                     mateAgent.seedMessages = earlier
                 }
 
-                    (rawResponseText, _) = try await talkClient.analyzeImageStreaming(
-                        images: labeledImages,
-                        systemPrompt: systemPrompt,
-                        conversationHistory: [],
-                        userPrompt: engineUserPrompt,
-                        onTextChunk: { [weak self] chunk in
-                            guard let self, turnDraft == nil, self.ownsCurrentResponse(completion) else { return }
-                            let chunk = offersFollowUps ? ReplyFollowUps.withoutStreamingBlock(chunk) : chunk
-                            self.publishStreamingAssistantText(GuidedReplyParser.streamingDisplayText(
-                                VisualActionParser.extract(from: chunk).spokenText
-                            ))
-                            self.streamExplainer(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
+                    talkTiming.lap("prepare")
+                    // A model built while the reply streams is this turn's own window.
+                    let previousModelPresentation = model3DWindowController.presentationID
+                    let onTextChunk: @MainActor @Sendable (String) -> Void = { [weak self] chunk in
+                        talkTiming.markOnce("first words")
+                        guard let self, turnDraft == nil, self.ownsCurrentResponse(completion) else { return }
+                        let chunk = offersFollowUps ? ReplyFollowUps.withoutStreamingBlock(chunk) : chunk
+                        self.publishStreamingAssistantText(GuidedReplyParser.streamingDisplayText(
+                            VisualActionParser.extract(from: chunk).spokenText
+                        ))
+                        self.publishStreamingReel(chunk)
+                        self.streamExplainer(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
+                        // Models and screen marks draw as they arrive, not after the whole reply.
+                        guard self.activeRoutineTurn == nil, self.activeHandoffMateID == nil else { return }
+                        self.streamModel(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
+                        if !(teachingRequest && !screenCaptures.isEmpty) {
+                            self.streamGuidance(chunk, completion: completion, screenCaptures: screenCaptures)
                         }
-                    )
+                    }
+                    var pointingReply = instantPointingReply
+                    if let instantPointingReply {
+                        HeyMateLog.log("⚡️ Talk: pointed from the app's own controls, no model")
+                        onTextChunk(instantPointingReply)
+                    } else if let fastPointingCredentials {
+                        var earlier = turnSession.messages
+                        if earlier.last?.role == .user, earlier.last?.text == transcript { earlier.removeLast() }
+                        pointingReply = await fastPointingLaneReply(
+                            credentials: fastPointingCredentials, images: labeledImages,
+                            prompt: ScreenPointingLane.prompt(
+                                transcript: transcript,
+                                controls: ScreenPointingLane.controlList(pointingControls, captures: screenCaptures),
+                                earlier: earlier),
+                            onTextChunk: onTextChunk)
+                    }
+                    if let pointingReply {
+                        rawResponseText = pointingReply
+                    } else {
+                        (rawResponseText, _) = try await talkClient.analyzeImageStreaming(
+                            images: labeledImages,
+                            systemPrompt: systemPrompt,
+                            conversationHistory: [],
+                            userPrompt: engineUserPrompt,
+                            onTextChunk: onTextChunk)
+                    }
+                    talkTiming.lap("AI answer")
+                    HeyMateLog.log("⏱️ Talk: \(talkTiming.summary)")
 
 
                 let finalText: String
@@ -5346,6 +5552,7 @@ final class CompanionManager: ObservableObject {
                     }
                     if let activeDocumentExcerpt { rememberActiveDocument(activeDocumentExcerpt, for: turnSession.id) }
                     if independentChat && !ownsCurrentResponse(completion) {
+                        abandonStreamedDrawings(owner: ObjectIdentifier(completion))
                         if drawn.program != nil {
                             let said = ([drawn.text.trimmingCharacters(in: .whitespacesAndNewlines)] + drawn.lines)
                                 .filter { !$0.isEmpty }.joined(separator: " ")
@@ -5384,7 +5591,6 @@ final class CompanionManager: ObservableObject {
                     if let delivery { try serveClient?.acknowledgeDelivery(delivery.id) }
                     rememberFinishedTalkExchange(user: transcript, assistant: shownText, conversationID: turnSession.id)
                     updateRollingSessionSummary(ownerID: turnMemoryOwner, conversationID: turnSession.id)
-                    let previousModelPresentation = model3DWindowController.presentationID
                     if activeRoutineTurn != nil {
                         completeActiveRoutineTurn(.success(fullResponseText))
                     } else if activeHandoffMateID != nil {
@@ -5569,6 +5775,13 @@ final class CompanionManager: ObservableObject {
                     return outcome == .approved && !Task.isCancelled && self.ownsActiveResponse(completion)
                 }
             }
+            if toolCall.toolName == TalkToolCatalog.driveAppToolName { return await driveAppFromTalkTool(arguments: arguments) }
+            if toolCall.toolName == TalkToolCatalog.arrangeWindowsToolName {
+                let apps = (arguments["apps"] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+                guard !apps.isEmpty else { return ("Name at least one app.", true) }
+                let layout = MacWindowArranger.Layout(rawValue: arguments["layout"] as? String ?? "") ?? .sideBySide
+                return await MacWindowArranger.arrange(appNames: Array(apps.prefix(4)), layout: layout)
+            }
             return executeLocalTalkTool(named: toolCall.toolName, arguments: arguments, resultOwner: resultOwner, completion: completion)
         case .connector(let connectorIdentifier, let connectorDisplayName, let maximumRisk):
             return await executeConnectorTalkTool(
@@ -5586,6 +5799,23 @@ final class CompanionManager: ObservableObject {
     /// Local actions run immediately, no approval — the same trust level
     /// "open Safari" already has when spoken directly and matched by
     /// `LocalVoiceAction` outside a tool call entirely.
+    /// drive_app: a mate or Talk turn hands one Mac app task to the drive
+    /// engine. Behind the same consent card as every other drive.
+    private func driveAppFromTalkTool(arguments: [String: Any]) async -> (text: String, isError: Bool) {
+        guard computerUseCoordinator.isEnabled else {
+            return ("Computer control is switched off in HeyMate Settings, so nothing was clicked or typed. Ask the person to turn it on in Settings › Permissions.", true)
+        }
+        guard let goal = (arguments["goal"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !goal.isEmpty else {
+            return ("Missing the goal.", true)
+        }
+        let app = (arguments["app"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        var request = DriveRequest(goal: goal, applicationName: app?.isEmpty == false ? app : nil, origin: "mate")
+        request.neverPress = arguments["never_press"] as? [String] ?? []
+        request.expectedText = arguments["expect_text"] as? [String] ?? []
+        let outcome = await driveController.run(request)
+        return (outcome.report, false)
+    }
+
     private func executeLocalTalkTool(named toolName: String, arguments: [String: Any], resultOwner: AgentChatOwner,
                                       completion: HeyMateRequestCompletionState) -> (text: String, isError: Bool) {
         if let harnessName = HarnessToolName(rawValue: toolName) {

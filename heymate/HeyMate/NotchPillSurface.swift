@@ -243,7 +243,10 @@ struct NotchPillView: View {
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(activity.tintColor)
                 } else if model.todaySuggestionCount > 0 {
-                    Label("\(model.todaySuggestionCount)", systemImage: "rectangle.stack")
+                    HStack(spacing: 3) {
+                        Image(systemName: "rectangle.stack")
+                        Text("\(model.todaySuggestionCount)")
+                    }
                         .font(.system(size: 10, weight: .medium))
                         .monospacedDigit()
                         .fixedSize()

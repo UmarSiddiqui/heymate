@@ -16,14 +16,27 @@ nonisolated enum LocalVoiceAction: Equatable {
     case mute
     case unmute
     case setVolume(percent: Int)
+    /// Scroll, tabs, zoom, back, reload and the like, sent straight to the app in front.
+    case instant(InstantCommand)
 
     static func parse(_ transcript: String) -> LocalVoiceAction? {
+        parse(transcript, recentInstant: InstantCommandMemory.shared.recent())
+    }
+
+    /// `recentInstant` is what "again" repeats; nil when nothing ran lately.
+    static func parse(_ transcript: String, recentInstant: InstantCommand?) -> LocalVoiceAction? {
         let candidate = SpokenText.normalizedCommandCandidate(from: transcript)
         let normalized = SpokenText.normalizedSpokenCommandText(candidate)
         guard !normalized.isEmpty else { return nil }
 
         if let volume = parseVolume(normalized) {
             return volume
+        }
+        if let instant = InstantCommand.parse(normalized) {
+            return .instant(instant)
+        }
+        if let recentInstant, InstantCommand.isRepeatPhrase(normalized) {
+            return .instant(recentInstant)
         }
         return parseOpenApp(normalized)
     }
@@ -42,6 +55,8 @@ nonisolated enum LocalVoiceAction: Equatable {
             return "unmuted."
         case .setVolume(let percent):
             return "set volume to \(percent) percent."
+        case .instant(let command):
+            return command.spokenAcknowledgement
         }
     }
 
@@ -62,6 +77,8 @@ nonisolated enum LocalVoiceAction: Equatable {
             return SystemVolume.setScalar(restored)
         case .setVolume(let percent):
             return SystemVolume.setScalar(Float(percent) / 100)
+        case .instant(let command):
+            return command.perform()
         }
     }
 
@@ -174,7 +191,25 @@ enum HeyMateAppLauncher {
             return open(url: systemApplications)
         }
 
+        if let installed = InstalledApplications.url(named: trimmed) {
+            return open(url: installed)
+        }
+        if let place = placeURL(named: trimmed) {
+            return open(url: place)
+        }
         return false
+    }
+
+    /// Finder places people say as if they were apps: "open the bin".
+    static func placeURL(named name: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL? {
+        let key = name.lowercased().replacingOccurrences(of: "the ", with: "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let folders = [
+            "trash": ".Trash", "bin": ".Trash", "recycle bin": ".Trash", "rubbish bin": ".Trash",
+            "downloads": "Downloads", "desktop": "Desktop", "documents": "Documents",
+            "home": "", "home folder": "",
+        ]
+        guard let folder = folders[key] else { return nil }
+        return folder.isEmpty ? home : home.appendingPathComponent(folder, isDirectory: true)
     }
 
     private static func open(url: URL) -> Bool {

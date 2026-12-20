@@ -37,6 +37,11 @@ final class Model3DWindowController {
 
     var isShowingModel: Bool { panel != nil }
     private(set) var currentModel: Model3DSpec?
+    /// The model the window shows, updated in place while a reply streams parts in.
+    private var live: Model3DLiveSpec?
+    private weak var sceneView: Model3DSceneView?
+    /// The response whose model is still arriving, part by part.
+    private(set) var streamOwner: ObjectIdentifier?
     /// Global frame of the model window while it is up.
     var windowFrame: CGRect? { panel?.frame }
 
@@ -49,12 +54,17 @@ final class Model3DWindowController {
         let presentationID = UUID()
         self.presentationID = presentationID
         let panel = Self.makePanel(keyable: onInspectPart != nil)
+        let live = Model3DLiveSpec(model)
+        self.live = live
         let view = Model3DCardView(
-            model: model,
+            live: live,
             onClose: { [weak self] in self?.close() },
-            onAskAboutPart: savedReplay ? nil : { [weak self] part in self?.onAskAboutPart?(model.title, part) },
+            onAskAboutPart: savedReplay ? nil : { [weak self, weak live] part in
+                self?.onAskAboutPart?(live?.model.title ?? model.title, part)
+            },
             onInspectPart: onInspectPart,
-            followUpFooter: Model3DFollowUpFooter(state: followUpState)
+            followUpFooter: Model3DFollowUpFooter(state: followUpState),
+            onSceneView: { [weak self] view in self?.sceneView = view }
         )
         let hosting = Model3DHostingView(rootView: view)
         panel.contentView = hosting
@@ -73,6 +83,56 @@ final class Model3DWindowController {
             panel.animator().alphaValue = 1
         }
         self.panel = panel
+    }
+
+    /// Shows a model while its reply is still arriving: the window opens at
+    /// the first whole part and each later part grows in as soon as it closes.
+    /// Returns how many parts were added, for the buddy's build taps.
+    @discardableResult
+    func stream(_ model: Model3DSpec, owner: ObjectIdentifier, on screenFrame: CGRect) -> Int {
+        guard streamOwner == owner, panel != nil, let current = currentModel else {
+            show(model, on: screenFrame)
+            streamOwner = owner
+            return model.parts.count
+        }
+        return apply(model, over: current, on: screenFrame)
+    }
+
+    /// The finished reply's model replaces the one built while it streamed.
+    /// Parts already on screen stay; only what changed moves. False when this
+    /// response streamed no model.
+    func finishStream(_ model: Model3DSpec, owner: ObjectIdentifier, on screenFrame: CGRect) -> Bool {
+        guard streamOwner == owner, panel != nil, let current = currentModel else { return false }
+        streamOwner = nil
+        apply(model, over: current, on: screenFrame)
+        return true
+    }
+
+    /// A reply that stopped before its model finished: the half-built model goes.
+    func abandonStream(owner: ObjectIdentifier) {
+        guard streamOwner == owner else { return }
+        streamOwner = nil
+        close()
+    }
+
+    @discardableResult
+    private func apply(_ model: Model3DSpec, over current: Model3DSpec, on screenFrame: CGRect) -> Int {
+        guard model != current else { return 0 }
+        let grows = model.parts.count >= current.parts.count
+            && Array(model.parts.prefix(current.parts.count)) == current.parts
+            && model.explode == current.explode && model.hiddenRoles == current.hiddenRoles
+        guard grows, let sceneView else {
+            let owner = streamOwner
+            show(model, on: screenFrame)
+            streamOwner = owner
+            return model.parts.count
+        }
+        let added = Array(model.parts.dropFirst(current.parts.count))
+        currentModel = model
+        live?.model = model
+        Model3DSceneBuilder.append(added, of: model, in: sceneView)
+        if model.spins != current.spins { Model3DSceneBuilder.setSpinning(model.spins, in: sceneView.scene) }
+        return added.count
     }
 
     func stageFollowUps(_ actions: [ReplyFollowUps.Suggestion], messageID: UUID, presentationID: UUID,
@@ -94,6 +154,9 @@ final class Model3DWindowController {
         guard let panel else { return }
         self.panel = nil
         currentModel = nil
+        live = nil
+        sceneView = nil
+        streamOwner = nil
         isSavedReplay = false
         presentationID = nil
         clearFollowUps()
@@ -134,12 +197,21 @@ private final class Model3DHostingView: NSHostingView<Model3DCardView> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// The model a window shows. A streaming reply replaces it as parts arrive.
+final class Model3DLiveSpec: ObservableObject {
+    @Published var model: Model3DSpec
+    init(_ model: Model3DSpec) { self.model = model }
+}
+
 struct Model3DCardView: View {
-    let model: Model3DSpec
+    @ObservedObject var live: Model3DLiveSpec
     let onClose: () -> Void
     let onAskAboutPart: ((String) -> Void)?
     let onInspectPart: ((String) -> Void)?
     fileprivate let followUpFooter: Model3DFollowUpFooter
+    var onSceneView: (Model3DSceneView) -> Void = { _ in }
+
+    private var model: Model3DSpec { live.model }
 
     @State private var hovered: Model3DSpec.Part?
     @State private var selectedPart = ""
@@ -171,10 +243,10 @@ struct Model3DCardView: View {
             // The header drags the window; the stage below turns the model.
             .background(WindowDragArea())
 
-            Model3DStage(model: model, hovered: $hovered, frozen: onInspectPart != nil, onClickPart: { part in
+            Model3DStage(live: live, hovered: $hovered, frozen: onInspectPart != nil, onClickPart: { part in
                 if onInspectPart != nil { selectedPart = part }
                 else { onAskAboutPart?(part) }
-            })
+            }, onSceneView: onSceneView)
 
             if let onInspectPart, !visibleParts.isEmpty {
                 HStack {
@@ -244,12 +316,14 @@ private struct WindowDragArea: NSViewRepresentable {
 }
 
 private struct Model3DStage: NSViewRepresentable {
-    let model: Model3DSpec
+    let live: Model3DLiveSpec
     @Binding var hovered: Model3DSpec.Part?
     let frozen: Bool
     let onClickPart: (String) -> Void
+    let onSceneView: (Model3DSceneView) -> Void
 
     func makeNSView(context: Context) -> Model3DSceneView {
+        let model = live.model
         let view = Model3DSceneView(frame: .zero, options: nil)
         view.backgroundColor = .clear
         view.allowsCameraControl = true
@@ -257,8 +331,8 @@ private struct Model3DStage: NSViewRepresentable {
         view.antialiasingMode = .multisampling4X
         view.scene = Model3DSceneBuilder.scene(for: model)
         view.pointOfView = view.scene?.rootNode.childNode(withName: Model3DSceneBuilder.cameraName, recursively: false)
-        view.onHover = { name in
-            hovered = name.flatMap { name in model.parts.first(where: { $0.name == name }) }
+        view.onHover = { [weak live] name in
+            hovered = name.flatMap { name in live?.model.parts.first(where: { $0.name == name }) }
         }
         view.onClickPart = onClickPart
         if frozen {
@@ -266,6 +340,7 @@ private struct Model3DStage: NSViewRepresentable {
         } else {
             Model3DSceneBuilder.playBuild(in: view.scene)
         }
+        onSceneView(view)
         return view
     }
 
@@ -339,7 +414,8 @@ enum Model3DSceneBuilder {
     static let modelName = "heymate.model"
     static let turntableKey = "heymate.turntable"
     private static let partPrefix = "part:"
-    static let buildStagger: TimeInterval = 0.12
+    static let buildStagger: TimeInterval = 0.06
+    static let growDuration: TimeInterval = 0.22
 
     static func partName(of node: SCNNode) -> String? {
         guard let name = node.name, name.hasPrefix(partPrefix) else { return nil }
@@ -401,11 +477,78 @@ enum Model3DSceneBuilder {
         for (index, node) in root.childNodes.enumerated() {
             let finalScale = node.scale
             node.scale = SCNVector3(0.001, 0.001, 0.001)
-            let grow = SCNAction.scale(to: CGFloat(finalScale.x), duration: 0.35)
+            let grow = SCNAction.scale(to: CGFloat(finalScale.x), duration: growDuration)
             grow.timingMode = .easeOut
             node.runAction(.sequence([.wait(duration: Double(index) * buildStagger), grow]))
         }
         UISoundPlayer.shared.play(.hatching, volume: 0.35)
+    }
+
+    /// Parts that arrived while the reply streams grow in at once; the model
+    /// re-centres and the camera backs off smoothly to keep it all in frame.
+    static func append(_ added: [Model3DSpec.Part], of model: Model3DSpec, in view: SCNView) {
+        guard let scene = view.scene,
+              let root = scene.rootNode.childNode(withName: modelName, recursively: false) else { return }
+        func shown(_ parts: [Model3DSpec.Part]) -> [Model3DSpec.Part] {
+            parts.filter { part in part.role.map { !model.hiddenRoles.contains($0) } ?? true }
+        }
+        let newParts = shown(added)
+        guard !newParts.isEmpty else { return }
+        let allParts = shown(model.parts)
+        let previous = Array(allParts.dropLast(newParts.count))
+        let before = naturalBounds(of: previous)
+        let after = naturalBounds(of: allParts)
+        let delta = SCNVector3(before.center.x - after.center.x, before.center.y - after.center.y, before.center.z - after.center.z)
+
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = 0.25
+        SCNTransaction.animationTimingFunction = CAMediaTimingFunction(name: .easeOut)
+        for child in root.childNodes {
+            child.position = SCNVector3(child.position.x + delta.x, child.position.y + delta.y, child.position.z + delta.z)
+        }
+        if let camera = scene.rootNode.childNode(withName: cameraName, recursively: false), view.pointOfView === camera {
+            let distance = Double(max(after.radius, 0.2)) / sin(35 / 2 * .pi / 180) * 1.15
+            let current = Double(sqrt(camera.position.x * camera.position.x + camera.position.y * camera.position.y
+                + camera.position.z * camera.position.z))
+            // Only ever back off, so the camera never jitters in and out.
+            if distance > current {
+                let tilt = 15 * Double.pi / 180
+                camera.position = SCNVector3(0, distance * sin(tilt), distance * cos(tilt))
+                camera.look(at: SCNVector3Zero)
+            }
+        }
+        SCNTransaction.commit()
+
+        for (index, part) in newParts.enumerated() {
+            let node = node(for: part.exploded(from: centroid(of: allParts), distance: model.explode))
+            node.position = SCNVector3(node.position.x - after.center.x, node.position.y - after.center.y, node.position.z - after.center.z)
+            let finalScale = node.scale
+            node.scale = SCNVector3(0.001, 0.001, 0.001)
+            root.addChildNode(node)
+            let grow = SCNAction.scale(to: CGFloat(finalScale.x), duration: growDuration)
+            grow.timingMode = .easeOut
+            node.runAction(.sequence([.wait(duration: Double(index) * buildStagger), grow]))
+        }
+    }
+
+    static func setSpinning(_ spins: Bool, in scene: SCNScene?) {
+        guard let root = scene?.rootNode.childNode(withName: modelName, recursively: false) else { return }
+        if spins {
+            if root.action(forKey: turntableKey) == nil {
+                root.runAction(.repeatForever(.rotateBy(x: 0, y: .pi * 2, z: 0, duration: 18)), forKey: turntableKey)
+            }
+        } else {
+            root.removeAction(forKey: turntableKey)
+        }
+    }
+
+    /// Where parts sit before the model is centred, and how far they reach.
+    private static func naturalBounds(of parts: [Model3DSpec.Part]) -> (center: SCNVector3, radius: CGFloat) {
+        let holder = SCNNode()
+        let centroid = centroid(of: parts)
+        for part in parts { holder.addChildNode(node(for: part.exploded(from: centroid, distance: 0))) }
+        let (center, radius) = holder.boundingSphere
+        return (center, CGFloat(radius))
     }
 
     /// A short glow on the part that was clicked.

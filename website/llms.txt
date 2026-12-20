@@ -22,6 +22,17 @@ HeyMate runs on Apple silicon and Intel Macs. Screen guidance needs a vision-cap
 - [Releases](https://github.com/UmarSiddiqui/heymate/releases): Version-specific changes and release assets.
 - [Changelog](https://sayheymate.com/changelog): Website release history.
 
+<!-- alternatives:start -->
+## Alternatives
+
+- [All comparisons](https://sayheymate.com/alternatives): How HeyMate compares with other Mac assistants, dictation and notch apps.
+- [Skydive alternative](https://sayheymate.com/alternatives/skydive): Like ChatGPT Skydive, HeyMate sees your screen, talks back, points, draws and drives your Mac apps. It is free, MIT licensed, runs on macOS 14.2+ including Intel, and uses the AI you already pay for.
+- [HeyClicky alternative](https://sayheymate.com/alternatives/heyclicky): HeyMate is a free, open-source alternative to HeyClicky for Mac. Ask about anything on screen, hear the answer, see it drawn, and let it work your apps, with no monthly plan or daily cap from HeyMate.
+- [Sky alternative](https://sayheymate.com/alternatives/sky): Sky, the screen-aware Mac assistant from the team behind Shortcuts, was bought by OpenAI before it opened to everyone. HeyMate is a free, open-source Mac app that understands your screen and acts across apps today.
+- [Wispr Flow alternative](https://sayheymate.com/alternatives/wispr-flow): HeyMate gives your Mac free dictation that runs on device with Parakeet on Apple silicon and types into any app. No weekly word cap, no monthly plan, open source, plus a screen-aware AI assistant.
+- [NotchNook alternative](https://sayheymate.com/alternatives/notchnook): HeyMate turns your MacBook notch into a home for music, a file shelf with AirDrop, clipboard history, timers and calendar, plus an AI you can ask about anything on screen. Free, open source, Intel too.
+<!-- alternatives:end -->
+
 <!-- blog:start -->
 ## Use cases and comparisons
 

@@ -53,7 +53,7 @@ struct SettingsDetailView: View {
 
     /// AppStorage, not State, so a deep link that writes the key while this
     /// view is on screen switches the page.
-    @AppStorage(DesktopSettingsTab.storageKey) private var selectedTabRawValue = DesktopSettingsTab.general.rawValue
+    @AppStorage(DesktopSettingsTab.storageKey) private var selectedTabRawValue = DesktopSettingsTab.first.rawValue
 
     private var selectedTab: DesktopSettingsTab {
         DesktopSettingsTab.resolve(selectedTabRawValue)
@@ -91,29 +91,27 @@ struct SettingsDetailView: View {
     @ViewBuilder
     private var page: some View {
         switch selectedTab {
-        case .general:
-            SettingsGeneralPane(companionManager: companionManager, navigation: navigation)
-        case .shortcuts:
-            SettingsShortcutsPane(companionManager: companionManager, navigation: navigation)
-        case .voice:
-            SettingsVoicePane(companionManager: companionManager, navigation: navigation)
-        case .notch:
-            SettingsNotchPane(activityCenter: companionManager.notchActivityCenter, navigation: navigation)
-        case .utilities:
-            SettingsUtilitiesPane(navigation: navigation)
-        case .aiUsage:
-            SettingsAIUsagePane(companionManager: companionManager, navigation: navigation)
-        case .fileShelf:
-            SettingsFileShelfPane(navigation: navigation)
         case .brain:
             DesktopSettingsAccountsTab(companionManager: companionManager, navigation: navigation)
-        case .permissions:
-            SettingsPermissionsPane(navigation: navigation)
+        case .voice:
+            SettingsVoicePane(companionManager: companionManager, navigation: navigation)
+        case .control:
+            SettingsControlPane(navigation: navigation)
+        case .shortcuts:
+            SettingsShortcutsPane(companionManager: companionManager, navigation: navigation)
+        case .notch:
+            SettingsLookPane(companionManager: companionManager, navigation: navigation)
+        case .utilities:
+            SettingsUtilitiesPane(companionManager: companionManager, navigation: navigation)
         case .devices:
             SettingsPage(tab: .devices, navigation: navigation) {
                 PhonePilotSettings(worker: companionManager.phonePilot)
                 SettingsPhoneAccessSection(companionManager: companionManager)
             }
+        case .general:
+            SettingsGeneralPane(companionManager: companionManager, navigation: navigation)
+        case .permissions:
+            SettingsPermissionsPane(navigation: navigation)
         case .privacy:
             SettingsPrivacyPane(companionManager: companionManager, navigation: navigation)
         }
@@ -145,8 +143,16 @@ struct SettingsSidebar: View {
     /// can switch back from a header page to Settings.
     var onOpenSettingsPage: (() -> Void)?
 
-    @AppStorage(DesktopSettingsTab.storageKey) private var selectedTabRawValue = DesktopSettingsTab.general.rawValue
+    @AppStorage(DesktopSettingsTab.storageKey) private var selectedTabRawValue = DesktopSettingsTab.first.rawValue
     @FocusState private var isSearchFieldFocused: Bool
+
+    // The essentials show their current value beside their name, so the
+    // model, voice and approval mode can be checked without opening a page.
+    @ObservedObject private var brain = MateAgentSetupController.shared
+    @AppStorage(ApprovalMode.preferenceKey) private var approvalModeRawValue = ApprovalMode.askMe.rawValue
+    @AppStorage(SpeechStylePreferences.onDeviceVoiceKey) private var onDeviceVoiceRawValue = ""
+    @AppStorage(CompanionManager.speakPreferenceKey) private var speakProviderRawValue = ""
+    @AppStorage(SilentModePreferences.userDefaultsKey) private var isSilent = false
     @Namespace private var selectionNamespace
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
@@ -297,6 +303,7 @@ struct SettingsSidebar: View {
                     title: tab.title,
                     symbolName: tab.symbolName,
                     isSelected: isShowingSettingsPage && tab == selectedTab,
+                    detail: detail(for: tab),
                     // Under Reduce Motion the pill fades between items instead.
                     selectionNamespace: accessibilityReduceMotion ? nil : selectionNamespace
                 ) {
@@ -311,12 +318,33 @@ struct SettingsSidebar: View {
     }
 }
 
+extension SettingsSidebar {
+    /// The live value a rail row shows beside its name, if any.
+    func detail(for tab: DesktopSettingsTab) -> String? {
+        switch tab {
+        case .brain:
+            return brain.currentModel.isEmpty ? nil : brain.currentModelName
+        case .voice:
+            if isSilent { return "Silent" }
+            if speakProviderRawValue == VoiceSpeakProvider.elevenLabs.rawValue { return "ElevenLabs" }
+            _ = onDeviceVoiceRawValue // Re-read when the voice changes.
+            return SpeechStylePreferences.onDeviceVoice
+        case .control:
+            return (ApprovalMode(rawValue: approvalModeRawValue) ?? .askMe).title
+        default:
+            return nil
+        }
+    }
+}
+
 /// One rail row. Also used for the desktop window's "Back to chat" and
 /// "Integrations" links so the whole rail reads as one list.
 struct SettingsSidebarItem: View {
     let title: String
     let symbolName: String
     var isSelected = false
+    /// The setting's current value, in small type at the trailing edge.
+    var detail: String?
     /// A count that needs attention, such as integrations with errors.
     var badge = 0
     /// When set, the selected fill is one shape that slides between items.
@@ -343,6 +371,14 @@ struct SettingsSidebarItem: View {
                     .foregroundColor(isSelected ? DS.Colors.textPrimary : DS.Colors.textSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if let detail, badge == 0 {
+                    Text(detail)
+                        .font(DS.Fonts.caption)
+                        .foregroundColor(DS.Colors.textTertiary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .layoutPriority(-1)
+                }
                 if badge > 0 {
                     Text("\(badge)")
                         .font(DS.Fonts.caption)
@@ -359,6 +395,7 @@ struct SettingsSidebarItem: View {
         .pointerCursor()
         .onHover { isHovered = $0 }
         .accessibilityLabel(title)
+        .accessibilityValue(detail ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .animation(.easeOut(duration: DS.Animation.fast), value: isHovered)
     }

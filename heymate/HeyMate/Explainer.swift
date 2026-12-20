@@ -623,9 +623,28 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
         })))
         """) as? String
         let ids = commandInventory.sorted { $0.key < $1.key }.map { "\($0.key) (\($0.value))" }.joined(separator: ", ")
+        // The live state shows the model each figure's and part's own id (a copied wheel is
+        // "st1p71"); a follow-up that moves one by that id must not be refused as unknown.
+        let everyID = try? await webView.evaluateJavaScript(
+            "JSON.stringify(HeyMateCanvas.inspectFigures().map(f => ({id: f.id, parts: f.parts.map(p => ({id: p.id}))})))") as? String
+        for (id, kind) in Self.liveIDs(fromInspection: everyID) where commandInventory[id] == nil { commandInventory[id] = kind }
         let presented = metalOverlay?.diagnostics ?? [:]
         return state + (validationError.map { "\nIncomplete drawing: " + $0 } ?? "") + "\nNative presentation receipt: \(presented)" + (ids.isEmpty ? "" : "\nNamed command ids for follow-up edits: " + ids) +
             (live == nil || live == "[]" ? "" : "\nLive 3D state: " + (live ?? ""))
+    }
+
+    /// Figure and part ids in an `inspectFigures` reading.
+    nonisolated static func liveIDs(fromInspection json: String?) -> [String: String] {
+        guard let data = json?.data(using: .utf8),
+              let figures = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] else { return [:] }
+        var ids: [String: String] = [:]
+        for figure in figures {
+            if let id = figure["id"] as? String { ids[id] = "figure" }
+            for part in figure["parts"] as? [[String: Any]] ?? [] {
+                if let id = part["id"] as? String { ids[id] = "part" }
+            }
+        }
+        return ids
     }
 
     func rendererState() async -> [String: Any] {
@@ -1166,13 +1185,13 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
             let xScale = frame.width / canvasSize.width
             let yScale = frame.height / canvasSize.height
             let previousIDs = screenMarkIDs
-            let visibleIDs = Set(rows.compactMap { $0["id"] as? Int })
+            let visibleIDs = Set(rows.compactMap { Self.screenMarkID($0["id"]) })
             screenMarkIDs = visibleIDs
             screenMarkAnchors = screenMarkAnchors.filter { visibleIDs.contains($0.key) }
             let evidence = captureNeedsRebase || sourcePage?.hasPDFPages == true ? annotationEvidence(allowCompletedDrag: true) : nil
             var validatedMarks: [[String: Any]] = []
             for row in rows.prefix(32) {
-                guard let id = row["id"] as? Int, !previousIDs.contains(id),
+                guard let id = Self.screenMarkID(row["id"]), !previousIDs.contains(id),
                       let box = row["box"] as? [Double], box.count == 4, box.allSatisfy(\.isFinite),
                       let anchor = row["anchor"] as? [Double], anchor.count == 2, anchor.allSatisfy(\.isFinite),
                       let application = sourceApplicationElement, let window = sourceWindowElement else { continue }
@@ -1285,6 +1304,16 @@ final class ExplainerWindowController: NSObject, WKNavigationDelegate, WKScriptM
             return nil
         }
         return try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    /// A screen mark's id from the drawing engine. The engine names marks
+    /// "s12"; an older engine sent the bare number. Reading only numbers
+    /// left every mark unanchored, so a scroll wiped the drawing instead
+    /// of carrying it along with the page.
+    nonisolated static func screenMarkID(_ value: Any?) -> Int? {
+        if let number = value as? Int { return number }
+        guard let text = value as? String else { return nil }
+        return Int(text.hasPrefix("s") ? String(text.dropFirst()) : text)
     }
 
     private static func jsString(_ value: String) -> String {

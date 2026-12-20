@@ -16,6 +16,8 @@ nonisolated enum PushToTalkShortcut {
 
     /// Declaration order is the order Settings lists them in.
     enum Option: String, Hashable, CaseIterable {
+        /// Fn (🌐) on its own, the way dedicated dictation apps do it.
+        case function
         case controlOption
         case controlCommand
         case shiftFunction
@@ -27,6 +29,7 @@ nonisolated enum PushToTalkShortcut {
 
         var keyCapsuleLabels: [String] {
             switch self {
+            case .function: return ["fn"]
             case .controlOption: return ["ctrl", "option"]
             case .controlCommand: return ["ctrl", "command"]
             case .shiftFunction: return ["shift", "fn"]
@@ -41,6 +44,7 @@ nonisolated enum PushToTalkShortcut {
             case .controlOption: return "ctrl + option"
             case .controlCommand: return "ctrl + command"
             case .shiftFunction: return "shift + fn"
+            case .function: return "fn"
             default: return keyCapsuleLabels.joined(separator: " + ")
             }
         }
@@ -52,6 +56,7 @@ nonisolated enum PushToTalkShortcut {
         /// The modifiers that must be down for the chord.
         fileprivate var modifiers: NSEvent.ModifierFlags {
             switch self {
+            case .function: return [.function]
             case .controlOption, .controlOptionSpace: return [.control, .option]
             case .controlCommand: return [.control, .command]
             case .shiftFunction: return [.shift, .function]
@@ -63,6 +68,16 @@ nonisolated enum PushToTalkShortcut {
         fileprivate var includesSpace: Bool {
             self == .controlOptionSpace || self == .shiftControlSpace
         }
+
+        /// Fn alone also starts arrow, delete and F-key combos, so it only
+        /// counts when nothing else is held, and the monitor waits a moment
+        /// before treating it as a hold (`holdDelay`).
+        fileprivate var requiresOnlyItsModifiers: Bool { self == .function }
+
+        /// How long the chord must stay down, with no other key pressed,
+        /// before it counts as pressed. Zero for chords that cannot be
+        /// confused with ordinary typing.
+        var holdDelay: TimeInterval { self == .function ? 0.18 : 0 }
     }
 
     enum Transition {
@@ -81,7 +96,7 @@ nonisolated enum PushToTalkShortcut {
     /// Contextual dictation. Should differ from Talk; if both match, whichever
     /// event tap sees the press first wins.
     static var dictate: Option {
-        get { stored("dictateShortcutOption", default: .shiftFunction) }
+        get { stored("dictateShortcutOption", default: .function) }
         set { store(newValue, "dictateShortcutOption") }
     }
 
@@ -118,6 +133,14 @@ nonisolated enum PushToTalkShortcut {
         let modifiers = NSEvent.ModifierFlags(rawValue: UInt(modifierFlagsRawValue))
             .intersection(.deviceIndependentFlagsMask)
         let modifiersDown = modifiers.isSuperset(of: option.modifiers)
+
+        if option.requiresOnlyItsModifiers {
+            guard eventType == .flagsChanged else { return .none }
+            // Caps Lock and the keypad bit are states, not keys being held.
+            let held = modifiers.subtracting([.capsLock, .numericPad, .help])
+            if wasHeld { return modifiersDown ? .none : .released }
+            return held == option.modifiers ? .pressed : .none
+        }
 
         if !option.includesSpace {
             guard eventType == .flagsChanged, modifiersDown != wasHeld else { return .none }

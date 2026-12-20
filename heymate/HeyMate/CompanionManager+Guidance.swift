@@ -14,6 +14,29 @@
 import AppKit
 import Foundation
 
+/// A screen reply whose drawn steps play while the rest of it is still
+/// arriving. A step joins once its drawing tag has closed, since nothing
+/// written after it can change its words; the finished reply settles the rest.
+@MainActor
+final class GuidedStepFeed {
+    let owner: ObjectIdentifier
+    let completion: HeyMateRequestCompletionState
+    var steps: [GuidanceStep] = []
+    /// visualActions marks already drawn, so the finished reply draws only the rest.
+    var appliedActionCount = 0
+    var finalReply: GuidedReply?
+    /// Once a step is playing, its caption belongs to the step, not to the streaming text.
+    var hasPlayedStep = false
+    var task: Task<(actionOutcome: String?, lastPointedLocation: CGPoint?), Error>?
+
+    init(owner: ObjectIdentifier, completion: HeyMateRequestCompletionState) {
+        self.owner = owner
+        self.completion = completion
+    }
+
+    var isLive: Bool { finalReply == nil }
+}
+
 /// A multi-turn plan the model is guiding the user through.
 struct GuidedWalkthrough: Equatable {
     let id = UUID()
@@ -215,6 +238,70 @@ extension CompanionManager {
         return current.patched(remove: patch.remove, about: patch.about, explode: patch.explode, section: patch.section)
     }
 
+    // MARK: - Drawings that start while the reply streams in
+
+    /// A {"model3d"} block builds in its window part by part as the reply
+    /// writes it: the window opens on the first whole part.
+    func streamModel(_ replySoFar: String, owner: ObjectIdentifier, screenCaptures: [ScreenSnapshot]) {
+        guard replySoFar.contains("\"model3d\""),
+              let model = Model3DParser.streamingModel(in: replySoFar) else { return }
+        let controller = model3DWindowController
+        if controller.streamOwner == owner, controller.currentModel == model { return }
+        let screen = screenCaptures.first(where: \.isCursorScreen) ?? screenCaptures.first
+        guard let frame = screen?.displayFrame ?? NSScreen.main?.frame else { return }
+        let added = controller.stream(model, owner: owner, on: frame)
+        if added > 0, let windowFrame = controller.windowFrame {
+            modelBuildEvent = ModelBuildEvent(id: UUID(), windowFrame: windowFrame, partCount: added)
+        }
+    }
+
+    /// Screen marks ([POINT], [CIRCLE] … tags and visualActions) draw as soon
+    /// as each one has arrived, and their steps are spoken while the reply is
+    /// still being written. The finished reply hands over to the same playback.
+    func streamGuidance(_ replySoFar: String, completion: HeyMateRequestCompletionState, screenCaptures: [ScreenSnapshot]) {
+        guard !screenCaptures.isEmpty else { return }
+        let owner = ObjectIdentifier(completion)
+        let feed: GuidedStepFeed
+        if let current = guidedStepFeed, current.owner == owner {
+            guard current.isLive else { return }
+            feed = current
+        } else {
+            // A walkthrough reads its plan from the finished reply, and a drawing program tells its own lines.
+            guard activeWalkthrough == nil, !replySoFar.contains(ExplanationProgram.fence),
+                  replySoFar.contains("visualActions")
+                    || PointingTagParser.visualTagPrefixes.contains(where: replySoFar.contains) else { return }
+            feed = GuidedStepFeed(owner: owner, completion: completion)
+        }
+        let actions = VisualActionParser.streamingActions(in: replySoFar)
+        let parsed = GuidedReplyParser.parse(replySoFar)
+        let stable = parsed.steps.lastIndex(where: \.pointsSomewhere).map { Array(parsed.steps[...$0]) } ?? []
+        if guidedStepFeed !== feed {
+            guard !stable.isEmpty || !actions.isEmpty else { return }
+            guidedStepFeed?.task?.cancel()
+            guidedStepFeed = feed
+            HeyMateLog.log("🖍️ Guidance streaming: first mark arrived")
+            feed.task = Task { [weak self] in
+                guard let self else { throw CancellationError() }
+                return try await self.playGuidedReply(GuidedReply(steps: [], walkthroughDirectives: []),
+                                                      screenCaptures: screenCaptures, feed: feed)
+            }
+        }
+        if actions.count > feed.appliedActionCount {
+            applyVisualActions(Array(actions[feed.appliedActionCount...]), screenCaptures: screenCaptures)
+            feed.appliedActionCount = actions.count
+        }
+        if stable.count > feed.steps.count { feed.steps = stable }
+    }
+
+    /// The reply stopped: a model still half built and marks still playing go with it.
+    func abandonStreamedDrawings(owner: ObjectIdentifier) {
+        model3DWindowController.abandonStream(owner: owner)
+        if let feed = guidedStepFeed, feed.owner == owner {
+            feed.task?.cancel()
+            guidedStepFeed = nil
+        }
+    }
+
     // MARK: - A drawing told as it streams in
 
     /// A reply drawing an explanation is drawn and told while it is still arriving: the overlay
@@ -261,6 +348,8 @@ extension CompanionManager {
     private func tellStreamingExplainer(replay: Bool = false) async {
         let explainer = explainerWindowController
         HeyMateLog.log("🖍️ Explainer streaming: first line arrived")
+        if !replay { isTellingStreamingDrawing = true }
+        defer { if !replay { isTellingStreamingDrawing = false } }
         var k = 0
         while !Task.isCancelled {
             guard k < explainer.streamLines.count else {
@@ -280,6 +369,7 @@ extension CompanionManager {
                 if replay, !Task.isCancelled { explainer.finish() }
                 return
             }
+            if !replay, !isSilentModeEnabled { playReelCaption(explainer.streamLines[k]) }
             let minimum = isSilentModeEnabled || !voiceSynthesisClient.isPlaying ? CursorCaptionTiming.readingSeconds(for: words) : 0
             while !Task.isCancelled, voiceSynthesisClient.isPlaying || Date().timeIntervalSince(startedAt) < minimum {
                 try? await Task.sleep(nanoseconds: 80_000_000)
@@ -428,15 +518,21 @@ extension CompanionManager {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 let reason = "Type \"\(text.prefix(80))\" into the field you pointed at."
-                self.computerUseCoordinator.beginDrive()
-                defer { self.computerUseCoordinator.endDrive() }
-                var clickRan = false
-                let clicked = await self.computerUseCoordinator.perform(.clickPoint(point), statedReason: reason,
-                    validateTarget: validate, didExecute: { clickRan = true })
-                HeyMateLog.log("🖍️ Drawing typeText click at \(Int(point.x)),\(Int(point.y)): \(clicked)")
-                guard clickRan, self.computerUseCoordinator.takeBackReason == nil else { return }
-                let typed = await self.computerUseCoordinator.perform(.typeText(text), statedReason: reason, validateTarget: focused)
-                HeyMateLog.log("🖍️ Drawing typeText: \(typed)")
+                // Click and type as one job, so nothing else acts in between.
+                let ran = await self.computerUseCoordinator.inputLease.withLease(owner: "typing into a field") {
+                    self.computerUseCoordinator.beginDrive()
+                    defer { self.computerUseCoordinator.endDrive() }
+                    var clickRan = false
+                    let clicked = await self.computerUseCoordinator.perform(.clickPoint(point), statedReason: reason,
+                        validateTarget: validate, didExecute: { clickRan = true })
+                    HeyMateLog.log("🖍️ Drawing typeText click at \(Int(point.x)),\(Int(point.y)): \(clicked)")
+                    guard clickRan, self.computerUseCoordinator.takeBackReason == nil else { return }
+                    let typed = await self.computerUseCoordinator.perform(.typeText(text), statedReason: reason, validateTarget: focused)
+                    HeyMateLog.log("🖍️ Drawing typeText: \(typed)")
+                }
+                if ran == nil {
+                    self.copyForDrawing(text, note: "Copied — another task is using the keyboard, paste it with ⌘V")
+                }
             }
         case "open": openDrawingPage(text)
         case "handoff":
@@ -460,6 +556,28 @@ extension CompanionManager {
         NSWorkspace.shared.open(url)
     }
 
+    /// Shows a line whose voice has just started as a reel caption, when that style is on.
+    func playReelCaption(_ line: String) {
+        reelCaptions.play(
+            line,
+            isSpeaking: { [weak self] in self?.voiceSynthesisClient.isPlaying ?? false },
+            timeline: { [weak self] in (self?.voiceSynthesisClient as? SpeechTimelineReporting)?.spokenProgress }
+        )
+    }
+
+    /// Settings › Voice: hear and see the chosen caption style once.
+    func previewCaptionStyle() {
+        let line = "Your sum **skips** this **45** because it's stored as **text**."
+        let words = GuidedReplyParser.strippingMarkdownEmphasis(line)
+        Task { [weak self] in
+            guard let self else { return }
+            self.cursorCaptionText = words
+            if !self.isSilentModeEnabled { try? await self.voiceSynthesisClient.speakText(words) }
+            self.playReelCaption(line)
+            self.lingerCursorCaption(words)
+        }
+    }
+
     /// Escape: stop the guided sequence and forget the plan.
     func cancelGuidance() {
         guard activeWalkthrough != nil || isGuidancePointerHeld else { return }
@@ -477,9 +595,16 @@ extension CompanionManager {
     // MARK: - Step playback
 
     func showGuidedModel(_ reply: GuidedReply, screenCaptures: [ScreenSnapshot]) {
-        guard let shown = modelToShow(from: reply) else { return }
+        let owner = currentResponseCompletion.map(ObjectIdentifier.init)
+        guard let shown = modelToShow(from: reply) else {
+            // The block never finished as a valid model: the half-built one goes.
+            if let owner { model3DWindowController.abandonStream(owner: owner) }
+            return
+        }
         let screen = screenCaptures.first(where: \.isCursorScreen) ?? screenCaptures.first
         guard let frame = screen?.displayFrame ?? NSScreen.main?.frame else { return }
+        // Built while it streamed: the finished model only settles what changed.
+        if let owner, model3DWindowController.finishStream(shown, owner: owner, on: frame) { return }
         model3DWindowController.show(shown, on: frame)
         if let windowFrame = model3DWindowController.windowFrame {
             modelBuildEvent = ModelBuildEvent(id: UUID(), windowFrame: windowFrame, partCount: shown.parts.count)
@@ -491,13 +616,33 @@ extension CompanionManager {
     /// outcome lines and the last place the buddy pointed.
     func playGuidedReply(
         _ reply: GuidedReply,
-        screenCaptures: [ScreenSnapshot]
+        screenCaptures: [ScreenSnapshot],
+        feed: GuidedStepFeed? = nil
     ) async throws -> (actionOutcome: String?, lastPointedLocation: CGPoint?) {
-        if !reply.visualActions.isEmpty, !screenCaptures.isEmpty {
+        if feed == nil, let live = guidedStepFeed, live.isLive, let task = live.task,
+           currentResponseCompletion === live.completion {
+            // Already drawing and speaking while it streamed: hand the finished reply to that playback.
+            live.finalReply = reply
+            let remaining = reply.visualActions.dropFirst(live.appliedActionCount)
+            if !remaining.isEmpty, !screenCaptures.isEmpty {
+                applyVisualActions(Array(remaining), screenCaptures: screenCaptures)
+            }
+            live.appliedActionCount = max(live.appliedActionCount, reply.visualActions.count)
+            showGuidedModel(reply, screenCaptures: screenCaptures)
+            defer { if guidedStepFeed === live { guidedStepFeed = nil } }
+            let result = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
+            if reply.explainerProgram != nil, let speaker = explainerWindowController.streamSpeaker {
+                explainerWindowController.streamDone = true
+                await withTaskCancellationHandler { await speaker.value } onCancel: { speaker.cancel() }
+                try Task.checkCancellation()
+            }
+            return result
+        }
+        if feed == nil, !reply.visualActions.isEmpty, !screenCaptures.isEmpty {
             applyVisualActions(reply.visualActions, screenCaptures: screenCaptures)
         }
-        showGuidedModel(reply, screenCaptures: screenCaptures)
-        if reply.explainerProgram != nil, let speaker = explainerWindowController.streamSpeaker {
+        if feed == nil { showGuidedModel(reply, screenCaptures: screenCaptures) }
+        if feed == nil, reply.explainerProgram != nil, let speaker = explainerWindowController.streamSpeaker {
             // Drawn and told while it streamed in: the whole program is in now, and the reply ends when its last
             // line has been heard.
             explainerWindowController.streamDone = true
@@ -508,7 +653,7 @@ extension CompanionManager {
             try Task.checkCancellation()
             return (nil, nil)
         }
-        if let program = reply.explainerProgram {
+        if feed == nil, let program = reply.explainerProgram {
             let screen = screenCaptures.first(where: \.isCursorScreen) ?? screenCaptures.first
             if let frame = screen?.displayFrame ?? explainerWindowController.activeFrame ?? NSScreen.main?.frame {
                 explainerWindowController.showOrContinue(program: program, on: frame,
@@ -516,10 +661,34 @@ extension CompanionManager {
                 explainerWindowController.bindCapture(screen)
             }
         }
-        let steps = reply.steps.filter { !$0.displayText.isEmpty || $0.pointsSomewhere }
-        guard !steps.isEmpty else { return (nil, nil) }
+        func playable(_ steps: [GuidanceStep]) -> [GuidanceStep] {
+            steps.filter { !$0.displayText.isEmpty || $0.pointsSomewhere }
+        }
+        var steps = playable(reply.steps)
+        guard feed != nil || !steps.isEmpty else { return (nil, nil) }
         // The program's say() lines close the reply; line k draws while it is spoken.
-        let firstExplainerStep = reply.explainerProgram == nil ? steps.count : steps.count - reply.explainerLineCount
+        // A streamed reply leaves them to the drawing's own stream.
+        let firstExplainerStep = feed != nil || reply.explainerProgram == nil ? Int.max : steps.count - reply.explainerLineCount
+        /// The steps a streamed reply has so far; nil once it is finished and every step has played.
+        func nextSteps(after played: Int) async throws -> [GuidanceStep]? {
+            guard let feed else { return played < steps.count ? steps : nil }
+            let waitStarted = Date()
+            while true {
+                try Task.checkCancellation()
+                guard currentResponseCompletion === feed.completion, !feed.completion.didComplete || feed.finalReply != nil else {
+                    throw CancellationError()
+                }
+                if let final = feed.finalReply {
+                    let all = playable(Array(final.steps.dropLast(final.explainerLineCount)))
+                    return played < all.count ? all : nil
+                }
+                let sofar = playable(feed.steps)
+                if played < sofar.count { return sofar }
+                // A reply that stalls for minutes is not coming back.
+                if Date().timeIntervalSince(waitStarted) > 180 { throw CancellationError() }
+                try await Task.sleep(nanoseconds: 30_000_000)
+            }
+        }
 
         try Task.checkCancellation()
         let responseCompletion = currentResponseCompletion
@@ -532,10 +701,10 @@ extension CompanionManager {
 
         // Without anything to point at there is nothing to keep in sync, so
         // the reply plays as before: start speaking and hand back.
-        let pacesSteps = reply.pointingStepCount > 0 || reply.explainerProgram != nil
+        let pacesSteps = feed != nil || reply.pointingStepCount > 0 || reply.explainerProgram != nil
             || (!screenCaptures.isEmpty && !reply.visualActions.isEmpty)
         let progressPrefix: String? = activeWalkthrough?.progressLabel
-        let pointingStepCount = reply.pointingStepCount
+        var pointingStepCount = reply.pointingStepCount
         var pointingStepNumber = 0
         var outcomeLines: [String] = []
         var lastPointedLocation: CGPoint?
@@ -543,7 +712,14 @@ extension CompanionManager {
         var hasBegunSpeaking = false
         var lastStepStartedAt = Date()
 
-        for (stepIndex, step) in steps.enumerated() {
+        var stepIndex = 0
+        while let current = try await nextSteps(after: stepIndex) {
+            steps = current
+            let step = steps[stepIndex]
+            defer { stepIndex += 1 }
+            feed?.hasPlayedStep = true
+            // A streamed reply knows how many steps point only once it is finished.
+            if let feed { pointingStepCount = feed.finalReply?.pointingStepCount ?? 0 }
             try Task.checkCancellation()
             let explainerLine = stepIndex >= firstExplainerStep ? stepIndex - firstExplainerStep : nil
 
@@ -582,7 +758,7 @@ extension CompanionManager {
                     : nil)
             if !words.isEmpty {
                 cursorCaptionText = words
-                if let reel = reply.reel, cursorCaptionReel != reel { cursorCaptionReel = reel }
+                if let reel = (feed?.finalReply ?? reply).reel, cursorCaptionReel != reel { cursorCaptionReel = reel }
             }
 
             var stepStartedAt = Date()
@@ -596,6 +772,7 @@ extension CompanionManager {
                     try await voiceSynthesisClient.speakText(words)
                 }
                 try Task.checkCancellation()
+                if !isSilentModeEnabled { playReelCaption(step.text) }
                 if !isSilentModeEnabled, !hasBegunSpeaking {
                     hasBegunSpeaking = true
                     dispatch(.beginSpeaking)
@@ -627,11 +804,11 @@ extension CompanionManager {
 
             // Breath between steps so the next flight reads as a new step.
             if pacesSteps {
-                try await Task.sleep(nanoseconds: 250_000_000)
+                try await Task.sleep(nanoseconds: 120_000_000)
             }
         }
 
-        if reply.explainerProgram != nil { explainerWindowController.finish() }
+        if feed == nil, reply.explainerProgram != nil { explainerWindowController.finish() }
         let lastWords = steps.last(where: { !$0.displayText.isEmpty })?.displayText ?? ""
         lingerCursorCaption(
             lastWords,

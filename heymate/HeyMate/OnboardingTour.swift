@@ -123,6 +123,8 @@ final class OnboardingTour: ObservableObject {
     /// Set even when the tour is silent, so typing-only people read it.
     @Published private(set) var speech: String?
     @Published private(set) var hasMarkedRegion = false
+    /// The scripted no-key demo is flying the buddy around the screen.
+    @Published private(set) var isPlayingNoKeyDemo = false
     @Published var typedAnswer = ""
     /// Chose "just type" on the first page: the tour stops talking, and
     /// silent mode comes on when it ends.
@@ -550,6 +552,46 @@ final class OnboardingTour: ObservableObject {
         } else {
             isStepDone = false
             status = "Connect HeyMate Agent to continue, or skip setup."
+        }
+    }
+
+    // MARK: No-key demo
+
+    /// A scripted look at pointing for someone who hasn't connected an AI
+    /// yet: the buddy visits a few real places on the screen under the
+    /// pointer and says what each is for. No model, no screenshot, nothing
+    /// leaves the Mac, and the step still needs an AI to continue.
+    func playNoKeyDemo() {
+        guard step == .ai, !isPlayingNoKeyDemo else { return }
+        let mouse = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
+        let display = screen.frame
+        let beats = NoKeyDemoScript.beats(frame: display, visibleFrame: screen.visibleFrame)
+        guard !beats.isEmpty else { return }
+        // The step's own narration gives way to the demo.
+        stepTask?.cancel()
+        companionManager.stopSpeaking()
+        voiceClips.stop()
+        isPlayingNoKeyDemo = true
+        let statusBefore = status
+        status = "showing you around…"
+        stepTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                self.isPlayingNoKeyDemo = false
+                self.companionManager.clearPointingTarget()
+            }
+            await self.say(NoKeyDemoScript.introLine)
+            for beat in beats {
+                guard !Task.isCancelled else { return }
+                self.companionManager.showNoKeyDemoBeat(beat, on: display)
+                await self.say(beat.line)
+                // Read, not heard: leave the caption up long enough to read.
+                if !self.speaksAloud { try? await Task.sleep(for: .seconds(3)) }
+            }
+            guard !Task.isCancelled else { return }
+            await self.say(NoKeyDemoScript.closingLine)
+            self.status = statusBefore
         }
     }
 

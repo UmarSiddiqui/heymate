@@ -1113,7 +1113,7 @@ struct MateHomeView: View {
             $0.chatOwner?.mateID == mate.id && ($0.status == .planning || $0.status == .running)
         }) { return true }
         guard companionManager.liveStateOwnerMateID == mate.id else { return false }
-        if !companionManager.streamingAssistantText.isEmpty { return true }
+        if !companionManager.streamingAssistantText.isEmpty || companionManager.streamingAssistantReel != nil { return true }
         switch companionManager.state {
         case .thinking, .capturingContext, .speaking, .finalizingTranscript, .agentRunning:
             return true
@@ -1471,6 +1471,7 @@ struct MateHomeView: View {
                 }
                 if companionManager.currentChat.messages.isEmpty
                     && companionManager.streamingAssistantText.isEmpty
+                    && companionManager.streamingAssistantReel == nil
                     && companionManager.currentChat.firstMoment == nil {
                     emptyMate
                         .padding(.top, 36)
@@ -1497,7 +1498,7 @@ struct MateHomeView: View {
                    !companionManager.currentChat.messages.contains(where: { $0.role == .user }) {
                     firstMateStarter(starter)
                 }
-                if !companionManager.streamingAssistantText.isEmpty {
+                if !companionManager.streamingAssistantText.isEmpty || companionManager.streamingAssistantReel != nil {
                     streamingRow
                         .id("mate-streaming")
                 }
@@ -1619,6 +1620,9 @@ struct MateHomeView: View {
             followLatest(proxy)
         }
         .onChange(of: companionManager.streamingAssistantText) { _, _ in
+            followLatest(proxy)
+        }
+        .onChange(of: companionManager.streamingAssistantReel) { _, _ in
             followLatest(proxy)
         }
         .onChange(of: companionManager.focusedTaskRunID) { _, id in
@@ -2085,8 +2089,14 @@ struct MateHomeView: View {
     private var streamingRow: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 6) {
-                ChatMarkdownText(text: companionManager.streamingAssistantText)
-                    .chatReplyBubble(unlessReel: companionManager.streamingAssistantText)
+                if let reel = companionManager.streamingAssistantReel {
+                    // Drawn stop by stop as the reply writes it; the words follow underneath.
+                    ChatReelView(reel: reel)
+                }
+                if !companionManager.streamingAssistantText.isEmpty {
+                    ChatMarkdownText(text: companionManager.streamingAssistantText)
+                        .chatReplyBubble(unlessReel: companionManager.streamingAssistantText)
+                }
                 Label("Replying", systemImage: "ellipsis")
                     .font(DS.Fonts.micro)
                     .foregroundColor(DS.Colors.textTertiary)

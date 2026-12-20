@@ -6,6 +6,7 @@
 //  read back. Nothing here talks to a real browser.
 //
 
+import CoreGraphics
 import Foundation
 import Testing
 @testable import HeyMate
@@ -105,6 +106,42 @@ struct BrowserBridgeTests {
     @Test func piTurnsReachChromeThroughTheScopedBridge() {
         #expect(TalkToolCatalog.piBridgeLocalToolNames.contains(TalkToolCatalog.useChromeToolName))
         #expect(TalkToolCatalog.piBridgeLocalToolNames.isSuperset(of: TalkToolCatalog.piDelegationToolNames))
+    }
+
+    /// A chat with a mate could not open Photos: Pi turns had Chrome but no
+    /// way to act in a Mac app.
+    @Test func piTurnsCanDriveMacApps() throws {
+        #expect(TalkToolCatalog.piBridgeLocalToolNames.contains(TalkToolCatalog.driveAppToolName))
+        let tool = try #require(TalkToolCatalog.localTools.first { $0.toolDefinition.name == TalkToolCatalog.driveAppToolName })
+        let schema = try JSONSerialization.jsonObject(with: Data(tool.toolDefinition.inputSchemaJSON.utf8)) as? [String: Any]
+        #expect((schema?["required"] as? [String]) == ["goal"])
+    }
+
+    @Test func piTurnsHaveNativeMacControls() throws {
+        for name in [TalkToolCatalog.openApplicationToolName, TalkToolCatalog.arrangeWindowsToolName,
+                     TalkToolCatalog.setSystemVolumeToolName, TalkToolCatalog.startTimerToolName] {
+            #expect(TalkToolCatalog.piBridgeLocalToolNames.contains(name))
+            #expect(TalkToolCatalog.localTools.contains { $0.toolDefinition.name == name })
+        }
+        let tool = try #require(TalkToolCatalog.localTools.first { $0.toolDefinition.name == TalkToolCatalog.arrangeWindowsToolName })
+        let schema = try JSONSerialization.jsonObject(with: Data(tool.toolDefinition.inputSchemaJSON.utf8)) as? [String: Any]
+        #expect((schema?["required"] as? [String]) == ["apps"])
+    }
+
+    @Test func spokenAppNamesMatchInstalledApps() {
+        let installed = ["Claude", "Claude Duet", "Notes", "Finder", "Visual Studio Code"]
+        #expect(InstalledApplications.bestMatch(for: "claude duet", in: installed) == "Claude Duet")
+        #expect(InstalledApplications.bestMatch(for: "ClaudeDuet", in: installed) == "Claude Duet")
+        #expect(InstalledApplications.bestMatch(for: "Cloud Dueth", in: installed) == "Claude Duet")
+        #expect(InstalledApplications.bestMatch(for: "claude", in: installed) == "Claude")
+        #expect(InstalledApplications.bestMatch(for: "Photoshop", in: installed) == nil)
+    }
+
+    @Test func sideBySideSplitsTheScreen() {
+        let screen = CGRect(x: 0, y: 25, width: 1000, height: 800)
+        let frames = MacWindowArranger.frames(count: 2, layout: .sideBySide, in: screen)
+        #expect(frames == [CGRect(x: 0, y: 25, width: 500, height: 800), CGRect(x: 500, y: 25, width: 500, height: 800)])
+        #expect(MacWindowArranger.frames(count: 1, layout: .right, in: screen) == [CGRect(x: 500, y: 25, width: 500, height: 800)])
     }
 
     @Test @MainActor func fileWorkflowsValidateInputsAndKeepApprovalFloor() throws {

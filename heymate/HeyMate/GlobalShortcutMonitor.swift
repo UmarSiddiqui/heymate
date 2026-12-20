@@ -26,6 +26,10 @@ final class GlobalShortcutMonitor: SharedKeyboardTapListener, KeyboardShortcutCh
     /// Safety net for a missed key-up: while the chord is held, polls the
     /// live keyboard and synthesizes the release once the keys are up.
     private var releaseWatchdog: Timer?
+    /// A press waiting out its option's `holdDelay`. Another key or a
+    /// release in that window cancels it, so Fn + arrow or a quick Fn tap
+    /// never starts dictation.
+    private var pendingPress: DispatchWorkItem?
 
     init(
         isVoiceOverEnabled: @escaping () -> Bool = { NSWorkspace.shared.isVoiceOverEnabled },
@@ -43,6 +47,7 @@ final class GlobalShortcutMonitor: SharedKeyboardTapListener, KeyboardShortcutCh
 
     func stop() {
         SharedKeyboardTap.shared.remove(self)
+        cancelPendingPress()
         stopWatchdog()
         isHeld = false
         isVoiceOverGesture = false
@@ -50,20 +55,35 @@ final class GlobalShortcutMonitor: SharedKeyboardTapListener, KeyboardShortcutCh
 
     func keyboardTapReceived(_ eventType: CGEventType, keyCode: UInt16, flags: CGEventFlags) {
         if isReservedForVoiceOver(flags) {
+            cancelPendingPress()
             releaseShortcut()
             return
+        }
+        let option = currentOption()
+        if pendingPress != nil {
+            // Waiting to see whether this is a hold. Any key or a change of
+            // modifiers means it was part of something else.
+            if eventType == .keyDown || eventType == .flagsChanged {
+                cancelPendingPress()
+            } else {
+                return
+            }
         }
         let transition = PushToTalkShortcut.transition(
             for: eventType,
             keyCode: keyCode,
             modifierFlagsRawValue: flags.rawValue,
             wasHeld: isHeld,
-            option: currentOption()
+            option: option
         )
         switch transition {
         case .none:
             return
         case .pressed:
+            if option.holdDelay > 0 {
+                schedulePress(after: option.holdDelay)
+                return
+            }
             isHeld = true
             startWatchdog()
         case .released:
@@ -71,6 +91,24 @@ final class GlobalShortcutMonitor: SharedKeyboardTapListener, KeyboardShortcutCh
             return
         }
         shortcutTransitionPublisher.send(transition)
+    }
+
+    private func schedulePress(after delay: TimeInterval) {
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.pendingPress != nil else { return }
+            self.pendingPress = nil
+            guard PushToTalkShortcut.isHeld(self.currentOption()) else { return }
+            self.isHeld = true
+            self.startWatchdog()
+            self.shortcutTransitionPublisher.send(.pressed)
+        }
+        pendingPress = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func cancelPendingPress() {
+        pendingPress?.cancel()
+        pendingPress = nil
     }
 
     /// Key-ups that arrive while the tap is disabled are lost for good.

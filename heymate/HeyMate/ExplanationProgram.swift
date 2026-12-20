@@ -49,7 +49,7 @@ nonisolated enum ExplanationProgram {
     private static let drawingCalls: Set<String> = [
         "point", "ring", "frame", "target", "hover", "label", "num", "underline", "highlight", "check", "cross",
         "connect", "trace", "ink", "line", "curve", "arrow", "rect", "circle", "ellipse", "poly", "path", "dot", "text", "write",
-        "paper", "sticky", "graph", "timeline", "figure"
+        "paper", "sticky", "graph", "timeline", "figure", "photo"
     ]
     private static let shapes: Set<String> = ["box", "cyl", "cone", "sphere", "tube", "torus", "capsule", "lathe", "loft", "pipe", "spring", "gear", "extrude", "blob", "poly", "arrow", "group"]
     private static let methods: Set<String> = ["label", "spin", "bob", "orbit", "pulse", "path", "move", "view", "camera", "sliderCrank", "plot", "line", "point", "area", "band", "at", "slot", "part"]
@@ -60,8 +60,11 @@ nonisolated enum ExplanationProgram {
 
     enum Invalid: Error { case command }
 
-    /// Partial JSON waits for its newline. A malformed complete beat stops the
-    /// stream at its valid prefix, so no part of that beat can execute.
+    /// A beat runs as it streams: its line is spoken once "say" has arrived and
+    /// each op is drawn once its object has closed, so a big beat no longer waits
+    /// for its whole line. Every op is validated on its own before it runs; a bad
+    /// op stops the stream there, keeping what came before it (the source only
+    /// ever grows, so the renderer never has to take back what it drew).
     static func compile(_ reply: String, availableIDs: [String: String]? = nil, projection: Projection = .identity) -> Compiled? {
         guard let opening = reply.range(of: fence) else { return nil }
         var result = Compiled()
@@ -74,72 +77,138 @@ nonisolated enum ExplanationProgram {
             result.closed = true
             return result
         }
-        var rows = body.split(separator: "\n", omittingEmptySubsequences: false)
-        if !result.closed && !body.hasSuffix("\n") { rows = Array(rows.dropLast()) }
+        var rows = body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var arriving: String?
+        if !result.closed && !body.hasSuffix("\n") { arriving = rows.popLast() }
         var seen = Set<String>()
         var parts = 0, figures = 0
         var known = availableIDs ?? [:]
+        // A part may leave out "figure": it goes on the latest figure (~7% fewer tokens to stream).
+        var latestFigure: String? = {
+            let figures = known.filter { $0.value == "figure" }.map(\.key)
+            return figures.count == 1 ? figures[0] : nil
+        }()
+
+        /// Runs one beat; false when the stream must stop at it.
+        func run(_ rawRow: String, complete: Bool) -> Bool {
+            let fail = { () -> Bool in
+                if complete { result.error = "Drawing beat \(result.lines.count + 1) contains an invalid or unsupported command." }
+                result.closed = result.closed || complete
+                return false
+            }
+            guard let beat = streamingBeat(rawRow, complete: complete) else { return complete ? fail() : false }
+            guard result.lines.count < maximumBeats, validID(beat.id), !seen.contains(beat.id),
+                  !beat.say.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, beat.say.count <= 400,
+                  let say = try? json(beat.say) else { return complete ? fail() : false }
+            seen.insert(beat.id)
+            result.source += "step(\(result.lines.count + 1)); say(\(say));\n"
+            result.lines.append(beat.say)
+            var accepted: [[String: Any]] = []
+            var broken = beat.malformed || (complete && beat.commands.count > maximumCommands)
+            for var command in beat.commands.prefix(maximumCommands) {
+                if command["op"] as? String == "part", command["figure"] == nil, let latestFigure { command["figure"] = latestFigure }
+                if command["op"] as? String == "startOver" { latestFigure = nil }
+                guard let statement = validated(command, known: &known, parts: &parts, figures: &figures,
+                                                 checkReferences: availableIDs != nil, projection: projection) else {
+                    broken = true
+                    break
+                }
+                result.source += statement + "\n"
+                accepted.append(command)
+                if command["op"] as? String == "figure", let id = command["id"] as? String { latestFigure = id }
+                if command["op"] as? String == "startOver" { result.inventory.removeAll(); result.resetsInventory = true }
+                else { result.hasDrawingCommands = true }
+                if let name = command["id"] as? String {
+                    result.inventory[name] = (command["kind"] as? String) ?? (command["op"] as? String) ?? "mark"
+                }
+            }
+            if complete {
+                if !broken { result.rows.append(beat.row) }
+                else if let row = try? JSONSerialization.data(withJSONObject: ["id": beat.id, "say": beat.say, "ops": accepted]) {
+                    result.rows.append(String(decoding: row, as: UTF8.self))
+                }
+            }
+            return broken ? fail() : true
+        }
+
         for rawRow in rows where !rawRow.trimmingCharacters(in: .whitespaces).isEmpty {
-            do {
-                let row = repairedPointList(String(rawRow))
-                guard result.lines.count < maximumBeats,
-                      let beat = try JSONSerialization.jsonObject(with: Data(row.utf8)) as? [String: Any],
-                      let id = beat["id"] as? String, validID(id), seen.insert(id).inserted,
-                      let say = beat["say"] as? String, !say.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, say.count <= 400,
-                      let commands = beat["ops"] as? [[String: Any]], commands.count <= maximumCommands else { throw Invalid.command }
-                // Validate the whole beat before appending its speech or commands.
-                var nextKnown = known
-                for command in commands {
-                    if command["op"] as? String == "startOver" { nextKnown.removeAll() }
-                    var references = referencedIDs(command)
-                    for key in ["target", "figure"] {
-                        if let name = command[key] as? String { references.insert(name) }
-                    }
-                    if availableIDs != nil && references.contains(where: { nextKnown[$0] == nil }) { throw Invalid.command }
-                    if let target = command["figure"] as? String, let kind = nextKnown[target], kind != "figure" { throw Invalid.command }
-                    if command["op"] as? String == "call", let target = command["target"] as? String,
-                       let kind = nextKnown[target], let method = command["method"] as? String {
-                        let figureMethods: Set<String> = ["label","view","camera","sliderCrank","part","move"]
-                        if figureMethods.contains(method) && kind != "figure" { throw Invalid.command }
-                    }
-                    if let name = command["id"] as? String {
-                        nextKnown[name] = (command["kind"] as? String) ?? (command["op"] as? String) ?? "mark"
-                    }
-                }
-                let statements = try commands.map { try statement($0, projection: projection) }
-                var nextParts = parts, nextFigures = figures
-                for command in commands {
-                    if command["op"] as? String == "figure" { nextFigures += 1 }
-                    if command["op"] as? String == "part" {
-                        let options = command["options"] as? [String: Any] ?? [:]
-                        let copies = (options["copies"] as? [String: Any])?["count"] as? Int ?? 1
-                        let around = (options["around"] as? [String: Any])?["count"] as? Int ?? 1
-                        let mirrors = (options["mirror"] as? [String])?.count ?? (options["mirror"] == nil ? 0 : 1)
-                        guard mirrors <= 3 else { throw Invalid.command }
-                        nextParts += copies * around * (1 << mirrors)
-                    }
-                }
-                guard nextParts <= 256, nextFigures <= 4 else { throw Invalid.command }
-                parts = nextParts
-                figures = nextFigures
-                known = nextKnown
-                result.source += "step(\(result.lines.count + 1)); say(\(try json(say)));\n" + statements.joined(separator: "\n") + "\n"
-                result.lines.append(say)
-                result.rows.append(row)
-                if commands.contains(where: { $0["op"] as? String != "startOver" }) { result.hasDrawingCommands = true }
-                for command in commands {
-                    if command["op"] as? String == "startOver" { result.inventory.removeAll(); result.resetsInventory = true }
-                    if let name = command["id"] as? String {
-                        result.inventory[name] = (command["kind"] as? String) ?? (command["op"] as? String) ?? "mark"
-                    }
-                }
-            } catch {
-                result.error = "Drawing beat \(result.lines.count + 1) contains an invalid or unsupported command."
-                result.closed = true
+            guard run(rawRow, complete: true) else { return result }
+        }
+        if let arriving, !arriving.trimmingCharacters(in: .whitespaces).isEmpty { _ = run(arriving, complete: false) }
+        return result
+    }
+
+    /// A beat's id, its line and its ops as far as they have arrived. A
+    /// complete row that is not JSON still yields what came before the break.
+    private struct StreamingBeat {
+        let id: String
+        let say: String
+        let commands: [[String: Any]]
+        let row: String
+        let malformed: Bool
+    }
+
+    private static func streamingBeat(_ rawRow: String, complete: Bool) -> StreamingBeat? {
+        let row = repairedPointList(rawRow)
+        if complete, let beat = (try? JSONSerialization.jsonObject(with: Data(row.utf8))) as? [String: Any] {
+            guard let id = beat["id"] as? String, let say = beat["say"] as? String,
+                  let commands = beat["ops"] as? [[String: Any]] else { return nil }
+            return StreamingBeat(id: id, say: say, commands: commands, row: row, malformed: false)
+        }
+        // "say" must come before "ops" for the line to start early.
+        let text = Substring(rawRow)
+        guard let key = text.range(of: #""ops"\s*:\s*\["#, options: .regularExpression) else { return nil }
+        var head = String(text[..<key.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+        if head.hasSuffix(",") { head.removeLast() }
+        guard let header = (try? JSONSerialization.jsonObject(with: Data((head + "}").utf8))) as? [String: Any],
+              let id = header["id"] as? String, let say = header["say"] as? String else { return nil }
+        var commands: [[String: Any]] = []
+        var malformed = complete
+        for object in StreamingJSON.closedObjects(in: text, arrayStart: key.upperBound) {
+            guard let command = (try? JSONSerialization.jsonObject(with: Data(repairedPointList(String(object)).utf8))) as? [String: Any] else {
+                malformed = true
                 break
             }
+            commands.append(command)
         }
-        return result
+        return StreamingBeat(id: id, say: say, commands: commands, row: rawRow, malformed: malformed)
+    }
+
+    /// One op checked against what is drawn so far; its source, or nil when it cannot run.
+    private static func validated(_ command: [String: Any], known: inout [String: String], parts: inout Int, figures: inout Int,
+                                  checkReferences: Bool, projection: Projection) -> String? {
+        var nextKnown = known
+        if command["op"] as? String == "startOver" { nextKnown.removeAll() }
+        var references = referencedIDs(command)
+        for key in ["target", "figure"] {
+            if let name = command[key] as? String { references.insert(name) }
+        }
+        if checkReferences && references.contains(where: { nextKnown[$0] == nil }) { return nil }
+        if let target = command["figure"] as? String, let kind = nextKnown[target], kind != "figure" { return nil }
+        if command["op"] as? String == "call", let target = command["target"] as? String,
+           let kind = nextKnown[target], let method = command["method"] as? String {
+            let figureMethods: Set<String> = ["label","view","camera","sliderCrank","part","move"]
+            if figureMethods.contains(method) && kind != "figure" { return nil }
+        }
+        if let name = command["id"] as? String {
+            nextKnown[name] = (command["kind"] as? String) ?? (command["op"] as? String) ?? "mark"
+        }
+        guard let source = try? statement(command, projection: projection) else { return nil }
+        var nextParts = parts, nextFigures = figures
+        if command["op"] as? String == "figure" { nextFigures += 1 }
+        if command["op"] as? String == "part" {
+            let options = command["options"] as? [String: Any] ?? [:]
+            let copies = (options["copies"] as? [String: Any])?["count"] as? Int ?? 1
+            let around = (options["around"] as? [String: Any])?["count"] as? Int ?? 1
+            let mirrors = (options["mirror"] as? [String])?.count ?? (options["mirror"] == nil ? 0 : 1)
+            guard mirrors <= 3 else { return nil }
+            nextParts += copies * around * (1 << mirrors)
+        }
+        guard nextParts <= 256, nextFigures <= 4 else { return nil }
+        parts = nextParts
+        figures = nextFigures
+        known = nextKnown
+        return source
     }
 
     private static let pointListOps: Set<String> = ["line", "curve", "arrow", "poly", "trace", "ink"]
@@ -246,7 +315,7 @@ nonisolated enum ExplanationProgram {
             }
             let coordinateCount: Int
             switch op {
-            case "figure", "paper", "graph", "ring", "frame", "target", "hover", "rect", "highlight": coordinateCount = 4
+            case "figure", "paper", "graph", "ring", "frame", "target", "hover", "rect", "highlight", "photo": coordinateCount = 4
             case "timeline": coordinateCount = 3
             case "circle", "underline": coordinateCount = 3
             case "ellipse": coordinateCount = 4
@@ -262,7 +331,16 @@ nonisolated enum ExplanationProgram {
                    let field = ref["field"] as? String, ["x","y","w","h"].contains(field) { continue }
                 _ = try number(value)
             }
-            if ["figure","paper","graph","timeline","ring","frame","target","hover","rect","highlight"].contains(op) {
+            if op == "photo" {
+                // photo(x,y,w,h,"search",caption,{tilt,subtitle}): a real picture found by name, never a page or URL.
+                guard let query = args.count > 4 ? args[4] as? String : nil, !query.isEmpty, query.count <= 120,
+                      !query.contains("://") else { throw Invalid.command }
+                if args.count > 6 {
+                    guard let options = args[6] as? [String: Any] else { throw Invalid.command }
+                    args[6] = options.filter { ["tilt", "subtitle", "noPeople"].contains($0.key) }
+                }
+            }
+            if ["figure","paper","graph","timeline","ring","frame","target","hover","rect","highlight","photo"].contains(op) {
                 for value in args[2..<4] {
                     if let n = value as? NSNumber, n.doubleValue <= 0 { throw Invalid.command }
                 }

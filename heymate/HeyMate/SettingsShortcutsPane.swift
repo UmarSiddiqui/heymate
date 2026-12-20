@@ -102,6 +102,15 @@ struct SettingsShortcutsPane: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .settingsRowContentInsets()
                     }
+                    if assignments[role] == .function, !GlobeKeySetting.doesNothing {
+                        SettingsNotice(
+                            text: SetupLocalization.text("When you let go of fn, macOS may also open emoji or switch keyboards. In Keyboard settings, set “Press 🌐 key to” to Do Nothing."),
+                            tone: .attention,
+                            actionTitle: SetupLocalization.text("Open Keyboard Settings"),
+                            action: { GlobeKeySetting.openKeyboardSettings() }
+                        )
+                        .settingsRowContentInsets()
+                    }
                     if NSWorkspace.shared.isVoiceOverEnabled, assignments[role]?.usesVoiceOverModifiers == true {
                         SettingsInlineHelp(
                             SetupLocalization.text("VoiceOver uses Control and Option. Choose another shortcut while VoiceOver is on."),

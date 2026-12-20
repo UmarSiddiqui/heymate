@@ -49,6 +49,11 @@ extension CompanionManager {
     /// new chat, new turn) hides it at once; a finished reply re-shows it
     /// through `lingerCursorCaption`.
     func mirrorStreamingTextIntoCursorCaption() {
+        // Steps already playing while the reply streams caption themselves, one at a time.
+        if let feed = guidedStepFeed, feed.hasPlayedStep, currentResponseCompletion === feed.completion,
+           !feed.completion.didComplete { return }
+        // A drawing told while it streams captions its own lines; the raw stream would blank them.
+        if isTellingStreamingDrawing { return }
         cursorCaptionTask?.cancel()
         cursorCaptionTask = nil
         if !streamingAssistantText.isEmpty || !isGuidancePointerHeld {

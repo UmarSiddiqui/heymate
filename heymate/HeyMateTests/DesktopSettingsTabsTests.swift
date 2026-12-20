@@ -24,9 +24,16 @@ struct DesktopSettingsTabsTests {
 
     @Test func sectionsAreInRailOrder() {
         #expect(DesktopSettingsTab.allCases.map(\.rawValue) == [
-            "general", "shortcuts", "voice", "notch", "devices", "utilities", "aiUsage", "fileShelf",
-            "brain", "permissions", "privacy"
+            "brain", "voice", "control", "shortcuts",
+            "notch", "utilities", "devices", "general",
+            "permissions", "privacy"
         ])
+    }
+
+    @Test func essentialsComeFirstAndSettingsOpensOnBrain() {
+        #expect(DesktopSettingsTabGroup.allCases.first == .essentials)
+        #expect(DesktopSettingsTabGroup.essentials.tabs == [.brain, .voice, .control, .shortcuts])
+        #expect(DesktopSettingsTab.first == .brain)
     }
 
     @Test func rawValuesFromEarlierVersionsStillResolve() {
@@ -35,15 +42,17 @@ struct DesktopSettingsTabsTests {
         #expect(DesktopSettingsTab.resolve("accounts") == .brain)
         #expect(DesktopSettingsTab.resolve("notch") == .notch)
         #expect(DesktopSettingsTab.resolve("privacy") == .privacy)
+        // AI usage and File shelf are sections of Utilities now.
+        #expect(DesktopSettingsTab.resolve("aiUsage") == .utilities)
+        #expect(DesktopSettingsTab.resolve("fileShelf") == .utilities)
         // Integrations is one page now, outside Settings.
-        #expect(DesktopSettingsTab.resolve("connections") == .general)
-        #expect(DesktopSettingsTab.resolve("advanced") == .general)
+        #expect(DesktopSettingsTab.resolve("connections") == .first)
+        #expect(DesktopSettingsTab.resolve("advanced") == .first)
         #expect(DesktopSettingsTab.movedToIntegrations == ["connections", "advanced"])
-        #expect(DesktopSettingsTab.resolve("not-a-section") == .general)
+        #expect(DesktopSettingsTab.resolve("not-a-section") == .first)
     }
 
-    @Test func brainIsTheOnlyIntelligencePageAndOldLinksResolveThere() {
-        #expect(DesktopSettingsTabGroup.intelligence.tabs == [.brain])
+    @Test func oldBrainLinksResolveToBrain() {
         #expect(DesktopSettingsTab.brain.title == "Brain")
         #expect(DesktopSettingsTab.resolve("agents") == .brain)
         #expect(DesktopSettingsTab.resolve("brain") == .brain)

@@ -33,10 +33,10 @@ nonisolated struct DrawingStroke: Equatable, Identifiable {
     /// Pen speed in points/second; a stroke never runs shorter than the
     /// minimum (it would feel like a pop) or longer than the maximum (it
     /// would feel like it stalled).
-    static let pointsPerSecond: CGFloat = 640
-    static let minimumSeconds: TimeInterval = 0.15
-    static let maximumSeconds: TimeInterval = 0.75
-    static let tapSeconds: TimeInterval = 0.35
+    static let pointsPerSecond: CGFloat = 1000
+    static let minimumSeconds: TimeInterval = 0.1
+    static let maximumSeconds: TimeInterval = 0.5
+    static let tapSeconds: TimeInterval = 0.22
 
     init(id: UUID, role: Role, points: [CGPoint], duration durationOverride: TimeInterval? = nil) {
         self.id = id

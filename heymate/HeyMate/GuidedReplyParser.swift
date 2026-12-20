@@ -112,7 +112,14 @@ nonisolated enum GuidedReplyParser {
     /// Text safe to show while a reply is still streaming: complete tags
     /// removed anywhere, and a half-arrived tag at the end dropped.
     static func streamingDisplayText(_ partialText: String) -> String {
-        var text = ExplainerParser.extract(from: partialText).text
+        // A reel is drawn, never shown as its source: lift it, finished or
+        // still arriving, and drop a fence line that has not ended yet.
+        var text = ChatReelParser.liftingReels(from: partialText)
+        let lastLineStart = text.lastIndex(of: "\n") ?? text.startIndex
+        if text[lastLineStart...].trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("```") {
+            text = String(text[..<lastLineStart])
+        }
+        text = ExplainerParser.extract(from: text).text
         if let programStart = ExplainerParser.openBlockStart(in: text) {
             text = String(text[..<programStart])
         }
