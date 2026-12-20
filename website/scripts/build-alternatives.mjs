@@ -27,7 +27,7 @@ const feature = {
   ask_first: ['Asks before it acts', 'Sending, deleting, paying and passwords always wait for your yes. Password fields are blacked out of every screenshot.'],
   byo: ['Your AI, your bill', 'Sign in with ChatGPT (Codex) or Claude, or point it at any compatible API, including a model running on your own Mac. HeyMate adds no fee.'],
   notch: ['Lives in the notch', 'Music, a file shelf with AirDrop, clipboard history, timers, calendar, battery, volume and brightness. Macs without a notch get a top-center pill.'],
-  dictate: ['Dictation in any app', 'Speak into the field you are typing in. Parakeet runs on your Mac on Apple silicon, with smart or literal style and words it learns.'],
+  dictate: ['Hold fn to dictate', 'Hold fn and speak into the field you are typing in. Parakeet runs on your Mac on Apple silicon, with smart or literal style and words it learns.'],
   mates: ['Background tasks', 'Hand longer jobs to HeyMate and keep working. Optional specialist mates can run routines, with a plan you approve first.'],
   local: ['Stays on your Mac', 'Chats, memory and routines live in a folder on your Mac. There is no HeyMate account and no HeyMate server holding your chats.'],
   open: ['Open source, MIT', 'Every line is on GitHub. Read it, build it yourself, or send a fix. Releases are signed with Apple Developer ID and notarized.'],
@@ -165,6 +165,7 @@ const pages = [
       ['Price', 'Free. MIT licensed.', 'Free with a weekly word allowance. Pro $15 a month, or $12 a month billed annually.'],
       ['Where your voice is processed', 'On your Mac with Parakeet on Apple silicon. Apple Speech is the fallback and stays local when your language supports it.', '“Transcription always happens in the cloud.”'],
       ['Word limits', 'None.', 'Free has a weekly limit. Pro is unlimited.'],
+      ['How you start', 'Hold fn, talk, let go.', 'Hold fn, talk, let go.'],
       ['Styles', 'Smart or literal, plus words it learns from you.', 'AI rewrites speech into polished text.'],
       ['Platforms', 'Mac: macOS 14.2 or later.', 'Mac, Windows, Linux, iPhone, iPad and Android.'],
       ['Beyond dictation', 'Ask about your screen, see answers drawn, let it drive apps, notch tools.', 'Also sells a meeting notetaker.'],
@@ -177,7 +178,7 @@ const pages = [
     },
     faq: [
       ['Does HeyMate dictation work offline?', 'On Apple silicon Macs, Parakeet listening downloads once and then runs on your Mac. Apple Speech is the fallback; it uses on-device recognition when your language supports it and can otherwise contact Apple.'],
-      ['How do I start dictating?', 'Set a dictation shortcut in Settings, put your cursor in any text field, and talk. HeyMate pastes the finished text into that field and puts your clipboard back the way it was. It will not type into password fields.'],
+      ['How do I start dictating?', 'Put your cursor in any text field, hold fn, talk, and let go. HeyMate pastes the finished text into that field and puts your clipboard back the way it was. It will not type into password fields. You can pick a different key in Settings › Shortcuts.'],
       sharedFaq.free, sharedFaq.macs, sharedFaq.install,
     ],
     sources: [

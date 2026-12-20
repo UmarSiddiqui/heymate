@@ -481,7 +481,7 @@ enum SettingsShortcutRole: String, CaseIterable, Identifiable {
         switch self {
         case .talk: return .controlOption
         case .chat: return .controlCommand
-        case .dictate: return .shiftFunction
+        case .dictate: return .function
         }
     }
 

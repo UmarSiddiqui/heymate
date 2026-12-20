@@ -38,10 +38,11 @@ struct ShortcutConfigurationTests {
         }
     }
 
-    @Test func dictateOptionDefaultsToShiftFunctionWhenUnset() {
+    @Test func dictateOptionDefaultsToFunctionWhenUnset() {
         withSavedDictateOption {
             UserDefaults.standard.removeObject(forKey: Self.dictateDefaultsKey)
-            #expect(PushToTalkShortcut.dictate == .shiftFunction)
+            #expect(PushToTalkShortcut.dictate == .function)
+            #expect(SettingsShortcutRole.dictate.defaultOption == .function)
         }
     }
 
@@ -100,6 +101,58 @@ struct ShortcutConfigurationTests {
             option: .shiftFunction
         )
         #expect(released == .released)
+    }
+
+    @Test func functionAlonePressesAndReleases() {
+        let pressed = PushToTalkShortcut.transition(
+            for: .flagsChanged, keyCode: 63,
+            modifierFlagsRawValue: flags([.function]),
+            wasHeld: false, option: .function
+        )
+        #expect(pressed == .pressed)
+
+        let released = PushToTalkShortcut.transition(
+            for: .flagsChanged, keyCode: 63,
+            modifierFlagsRawValue: 0,
+            wasHeld: true, option: .function
+        )
+        #expect(released == .released)
+    }
+
+    @Test func functionIgnoresCapsLockButNotOtherModifiers() {
+        let withCapsLock = PushToTalkShortcut.transition(
+            for: .flagsChanged, keyCode: 63,
+            modifierFlagsRawValue: flags([.function, .capsLock]),
+            wasHeld: false, option: .function
+        )
+        #expect(withCapsLock == .pressed)
+
+        // Shift + Fn, Control + Fn and friends belong to other shortcuts.
+        for extra: NSEvent.ModifierFlags in [.shift, .control, .option, .command] {
+            let combo = PushToTalkShortcut.transition(
+                for: .flagsChanged, keyCode: 63,
+                modifierFlagsRawValue: flags([.function, extra]),
+                wasHeld: false, option: .function
+            )
+            #expect(combo == .none)
+        }
+    }
+
+    @Test func functionKeyDownsNeverPress() {
+        // Arrow keys carry the Fn flag on their own key-downs.
+        let arrow = PushToTalkShortcut.transition(
+            for: .keyDown, keyCode: 125,
+            modifierFlagsRawValue: flags([.function, .numericPad]),
+            wasHeld: false, option: .function
+        )
+        #expect(arrow == .none)
+    }
+
+    @Test func onlyFunctionWaitsBeforePressing() {
+        #expect(PushToTalkShortcut.Option.function.holdDelay > 0)
+        for option in PushToTalkShortcut.Option.allCases where option != .function {
+            #expect(option.holdDelay == 0)
+        }
     }
 
     @Test func wrongModifiersProduceNoTransition() {
