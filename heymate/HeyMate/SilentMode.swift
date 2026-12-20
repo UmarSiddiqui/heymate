@@ -55,7 +55,7 @@ nonisolated enum SilentModePreferences {
 /// reminders, failures — goes quiet in one place rather than each call site
 /// remembering to check. The preference is read on every call so toggling
 /// takes effect mid-session without rebuilding the client.
-final class SilentModeAwareTTSClient: TTSClient {
+final class SilentModeAwareTTSClient: TTSClient, SpeechTimelineReporting {
 
     private let wrappedClient: any TTSClient
     private let isSilentModeEnabled: () -> Bool
@@ -75,6 +75,10 @@ final class SilentModeAwareTTSClient: TTSClient {
 
     var isPlaying: Bool {
         wrappedClient.isPlaying
+    }
+
+    var spokenProgress: SpokenProgress? {
+        (wrappedClient as? SpeechTimelineReporting)?.spokenProgress
     }
 
     func stopPlayback() {

@@ -12,6 +12,29 @@
 import Combine
 import Foundation
 
+/// Where a voice is in what it was last asked to say, in seconds of its audio.
+struct SpokenProgress: Equatable {
+    struct Segment: Equatable {
+        /// A sentence as the voice was given it.
+        let text: String
+        let start: TimeInterval
+        /// The sentence's speech, without the breath after it; nil while still being made.
+        let speech: TimeInterval?
+        /// Silences inside the sentence long enough to be a comma's pause, from its start.
+        var pauses: [ClosedRange<TimeInterval>] = []
+    }
+
+    let segments: [Segment]
+    let elapsed: TimeInterval
+    let isFinished: Bool
+}
+
+/// A voice that can say where it is. Phonon can; a streamed cloud voice cannot yet.
+@MainActor
+protocol SpeechTimelineReporting: AnyObject {
+    var spokenProgress: SpokenProgress? { get }
+}
+
 enum CaptionStyle: String, CaseIterable, Identifiable {
     case calm, punch, ink
 
@@ -139,6 +162,69 @@ nonisolated struct ReelCaptionScript: Equatable {
         }
     }
 
+    /// Word times from where the voice put each sentence. A word belongs to the sentence
+    /// at the same share of the text; inside it, words split the sentence's speech by
+    /// syllables and pauses. A sentence still being made is timed at `secondsPerSyllable`.
+    func wordStarts(following progress: SpokenProgress, secondsPerSyllable: TimeInterval) -> [TimeInterval]? {
+        let sentenceLetters = progress.segments.map { max(1, Self.letterCount($0.text)) }
+        let total = Double(sentenceLetters.reduce(0, +))
+        let wordLetters = words.map { max(1, Self.letterCount($0.text)) }
+        let wordTotal = Double(wordLetters.reduce(0, +))
+        guard !progress.segments.isEmpty, wordTotal > 0 else { return nil }
+        var bounds: [Double] = [0]
+        for letters in sentenceLetters { bounds.append(bounds.last! + Double(letters)) }
+        var sentenceOf: [Int] = []
+        var before = 0.0
+        for letters in wordLetters {
+            let middle = (before + Double(letters) / 2) / wordTotal * total
+            before += Double(letters)
+            sentenceOf.append(min(progress.segments.count - 1, max(0, bounds.firstIndex { $0 > middle }.map { $0 - 1 } ?? 0)))
+        }
+        var starts = Array(repeating: 0.0, count: words.count)
+        for (sentence, segment) in progress.segments.enumerated() {
+            let members = words.indices.filter { sentenceOf[$0] == sentence }
+            guard !members.isEmpty else { continue }
+            // Phrases end at a comma or the like; the voice's own silences place them exactly.
+            let breaks = members.dropLast().filter { words[$0].pause > 0 }
+            let heard = segment.speech.map { speech in segment.pauses.filter { $0.lowerBound > 0.05 && $0.upperBound < speech } } ?? []
+            if let speech = segment.speech, !breaks.isEmpty, heard.count >= breaks.count {
+                let silences = heard.sorted { $0.upperBound - $0.lowerBound > $1.upperBound - $1.lowerBound }
+                    .prefix(breaks.count).sorted { $0.lowerBound < $1.lowerBound }
+                var phraseStart = 0.0
+                var first = members.first!
+                for (number, last) in (breaks + [members.last!]).enumerated() {
+                    let phraseEnd = number < silences.count ? silences[number].lowerBound : speech
+                    spread(Array(first...last), from: segment.start + phraseStart, over: phraseEnd - phraseStart, into: &starts)
+                    if number < silences.count { phraseStart = silences[number].upperBound }
+                    first = last + 1
+                }
+            } else {
+                // The last word's pause is the gap after the sentence, not inside it.
+                let weight = members.map { Double(words[$0].syllables) + ($0 == members.last ? 0 : words[$0].pause / secondsPerSyllable) }
+                    .reduce(0, +)
+                spread(members, from: segment.start, over: segment.speech ?? weight * secondsPerSyllable,
+                       pausesPerSyllable: 1 / secondsPerSyllable, into: &starts)
+            }
+        }
+        return starts
+    }
+
+    /// Places words across a stretch of speech by their syllables, plus their pauses when given.
+    private func spread(_ members: [Int], from start: TimeInterval, over length: TimeInterval,
+                        pausesPerSyllable: Double = 0, into starts: inout [TimeInterval]) {
+        let weights = members.map { Double(words[$0].syllables) + ($0 == members.last ? 0 : words[$0].pause * pausesPerSyllable) }
+        let weight = max(weights.reduce(0, +), 0.001)
+        var at = 0.0
+        for (position, index) in members.enumerated() {
+            starts[index] = start + max(0, length) * at / weight
+            at += weights[position]
+        }
+    }
+
+    static func letterCount(_ text: String) -> Int {
+        text.filter { $0.isLetter || $0.isNumber }.count
+    }
+
     var totalSyllables: Int { words.map(\.syllables).reduce(0, +) }
     var totalPauses: TimeInterval { words.map(\.pause).reduce(0, +) }
 
@@ -184,18 +270,25 @@ final class ReelCaptionPlayer: ObservableObject {
     private var serial = 0
     private var task: Task<Void, Never>?
     private var hideTask: Task<Void, Never>?
+    private var shownChunkStart: Int?
 
     var isShowing: Bool { chunk != nil }
 
-    /// Starts the caption for a line whose voice has just started.
-    func play(_ reply: String, style: CaptionStyle = .current, isSpeaking: @escaping @MainActor () -> Bool) {
+    /// Starts the caption for a line whose voice has just started. `timeline` is where
+    /// the voice is, when it can say; otherwise word times are estimated from syllables.
+    func play(
+        _ reply: String,
+        style: CaptionStyle = .current,
+        isSpeaking: @escaping @MainActor () -> Bool,
+        timeline: @escaping @MainActor () -> SpokenProgress? = { nil }
+    ) {
         task?.cancel()
         hideTask?.cancel()
         guard style.isReel else { hide(); return }
         let script = ReelCaptionScript(reply)
         guard !script.words.isEmpty else { return }
         self.style = style
-        task = Task { [weak self] in await self?.run(script, isSpeaking: isSpeaking) }
+        task = Task { [weak self] in await self?.run(script, isSpeaking: isSpeaking, timeline: timeline) }
     }
 
     func hide() {
@@ -204,26 +297,52 @@ final class ReelCaptionPlayer: ObservableObject {
         chunk = nil
     }
 
-    private func run(_ script: ReelCaptionScript, isSpeaking: @escaping @MainActor () -> Bool) async {
+    /// Words light a touch before they are heard: audio leaves the speaker late, eyes read early.
+    static let lead: TimeInterval = 0.08
+
+    private func run(
+        _ script: ReelCaptionScript,
+        isSpeaking: @escaping @MainActor () -> Bool,
+        timeline: @escaping @MainActor () -> SpokenProgress?
+    ) async {
         let started = Date()
-        let starts = script.wordStarts(secondsPerSyllable: secondsPerSyllable)
+        let estimated = script.wordStarts(secondsPerSyllable: secondsPerSyllable)
+        var followedVoice = false
         var heardVoice = isSpeaking()
-        for range in script.chunks {
-            for index in range {
-                // The voice finished early: catch the words up quickly.
-                let due = heardVoice && !isSpeaking() ? 0.07 : starts[index] - Date().timeIntervalSince(started)
-                if due > 0 { try? await Task.sleep(nanoseconds: UInt64(due * 1_000_000_000)) }
-                guard !Task.isCancelled else { return }
-                heardVoice = heardVoice || isSpeaking()
-                if index == range.lowerBound { serial += 1 }
-                chunk = Chunk(words: Array(script.words[range]), spoken: index - range.lowerBound + 1, serial: serial)
+        var shown = -1
+        var caughtUpAt: Date?
+        while !Task.isCancelled {
+            heardVoice = heardVoice || isSpeaking()
+            let progress = timeline()
+            let target: Int
+            if let progress, let starts = script.wordStarts(following: progress, secondsPerSyllable: secondsPerSyllable) {
+                followedVoice = true
+                let now = progress.elapsed + Self.lead
+                target = progress.isFinished ? script.words.count - 1 : (starts.lastIndex { $0 <= now } ?? 0)
+            } else if heardVoice && !isSpeaking() {
+                // No timeline and the voice is done: catch the words up quickly.
+                if Date().timeIntervalSince(caughtUpAt ?? .distantPast) >= 0.07 { caughtUpAt = Date(); target = shown + 1 }
+                else { target = shown }
+            } else {
+                let now = Date().timeIntervalSince(started) + Self.lead
+                target = estimated.lastIndex { $0 <= now } ?? 0
             }
+            let next = min(script.words.count - 1, max(shown, target))
+            if next != shown {
+                shown = next
+                let range = script.chunks.first { $0.contains(next) } ?? next..<(next + 1)
+                if range.lowerBound != shownChunkStart { serial += 1; shownChunkStart = range.lowerBound }
+                chunk = Chunk(words: Array(script.words[range]), spoken: next - range.lowerBound + 1, serial: serial)
+            }
+            if shown == script.words.count - 1, !isSpeaking() { break }
+            try? await Task.sleep(nanoseconds: 30_000_000)
         }
-        // Hold the last chunk until the line has been heard, then learn its pace.
-        while !Task.isCancelled, isSpeaking() { try? await Task.sleep(nanoseconds: 50_000_000) }
+        shownChunkStart = nil
         guard !Task.isCancelled else { return }
+        HeyMateLog.log("Reel caption: \(script.words.count) words, \(followedVoice ? "followed the voice's timeline" : "timed by estimate")")
+        // Without a timeline, learn the voice's pace from how long the line took.
         let heard = Date().timeIntervalSince(started) - script.totalPauses
-        if heardVoice, heard > 0.6, script.totalSyllables >= 4 {
+        if !followedVoice, heardVoice, heard > 0.6, script.totalSyllables >= 4 {
             let measured = min(0.5, max(0.12, heard / Double(script.totalSyllables)))
             secondsPerSyllable = secondsPerSyllable * 0.5 + measured * 0.5
         }

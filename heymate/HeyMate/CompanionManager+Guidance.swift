@@ -556,7 +556,11 @@ extension CompanionManager {
 
     /// Shows a line whose voice has just started as a reel caption, when that style is on.
     func playReelCaption(_ line: String) {
-        reelCaptions.play(line) { [weak self] in self?.voiceSynthesisClient.isPlaying ?? false }
+        reelCaptions.play(
+            line,
+            isSpeaking: { [weak self] in self?.voiceSynthesisClient.isPlaying ?? false },
+            timeline: { [weak self] in (self?.voiceSynthesisClient as? SpeechTimelineReporting)?.spokenProgress }
+        )
     }
 
     /// Settings › Voice: hear and see the chosen caption style once.

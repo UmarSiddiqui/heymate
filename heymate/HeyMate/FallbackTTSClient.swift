@@ -10,7 +10,7 @@
 import Foundation
 
 @MainActor
-final class FallbackTTSClient: TTSClient {
+final class FallbackTTSClient: TTSClient, SpeechTimelineReporting {
     private let primaryClient: any TTSClient
     private let fallbackClient: any TTSClient
     private var isUsingFallback = false
@@ -35,6 +35,10 @@ final class FallbackTTSClient: TTSClient {
 
     var isPlaying: Bool {
         isUsingFallback ? fallbackClient.isPlaying : primaryClient.isPlaying
+    }
+
+    var spokenProgress: SpokenProgress? {
+        ((isUsingFallback ? fallbackClient : primaryClient) as? SpeechTimelineReporting)?.spokenProgress
     }
 
     func stopPlayback() {
