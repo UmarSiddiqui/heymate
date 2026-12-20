@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/heymate-phonon-probe.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 xcrun swiftc -parse-as-library -swift-version 6 \
-  HeyMate/PhononEngine.swift HeyMate/PhononTTSClient.swift \
+  HeyMate/PhononEngine.swift HeyMate/PhononTTSClient.swift HeyMate/SpokenProgress.swift \
   HeyMate/KokoroSpeechProcess.swift HeyMate/SpeechRunnerProtocol.swift \
   HeyMate/HeyMateDataDirectory.swift HeyMate/SpeechStylePreferences.swift \
   HeyMate/SpeechText.swift HeyMate/MacOSSpeechSynthesizerClient.swift \
