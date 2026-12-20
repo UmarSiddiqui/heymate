@@ -3462,6 +3462,30 @@ final class CompanionManager: ObservableObject {
 
     /// A Talk turn waits for connectors only as long as its question needs them:
     /// one that names no app goes ahead after a moment, and the tools join later turns.
+    /// A pointing question on the small fast model (ScreenPointingLane). Nil when
+    /// it fails before any words, so the turn goes to the mate's own model.
+    func fastPointingLaneReply(
+        credentials: FastDriveDecider.Credentials, images: [(data: Data, label: String)], prompt: String,
+        onTextChunk: @escaping @MainActor @Sendable (String) -> Void
+    ) async -> String? {
+        let started = Date()
+        var partial = ""
+        do {
+            let reply = try await FastDriveDecider.streamReply(
+                credentials: credentials, systemPrompt: ScreenPointingLane.systemPrompt, prompt: prompt, images: images,
+                effort: ScreenPointingLane.effort, timeout: 20
+            ) { text in
+                partial = text
+                onTextChunk(text)
+            }
+            HeyMateLog.log("⚡️ Talk: fast pointing lane (\(FastDriveDecider.model)) answered in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+            return reply
+        } catch {
+            HeyMateLog.log("⚡️ Talk: fast pointing lane failed (\(error.localizedDescription))\(partial.isEmpty ? "; using the mate's model" : "")")
+            return partial.isEmpty ? nil : partial
+        }
+    }
+
     func awaitConnectorActivation(for transcript: String) async {
         let connected = ComposioAgentAttachment.connectedScope().compactMap { $0.split(separator: ":").first.map(String.init) }
         guard let limit = ConnectorWait.limit(for: transcript, connectedNames: connected) else {
@@ -5119,9 +5143,36 @@ final class CompanionManager: ObservableObject {
                 if ownsCurrentResponse(completion) { dispatch(.contextCaptured) }
                 talkTiming.lap(screenCaptures.isEmpty ? "context" : "screen capture")
 
+                // "Where's the mute button?": the app's own controls first, then a small fast
+                // model; the mate's own model only for everything else (ScreenPointingLane).
+                let pointingRequest: ScreenPointingLane.Request? = {
+                    guard !screenCaptures.isEmpty, imageAttachments.isEmpty, turnDraft == nil, turnWalkthrough == nil,
+                          walkthroughSource == nil, turnSelectedFrame == nil, activeRoutineTurn == nil,
+                          activeHandoffMateID == nil, conversationClientOverride == nil, !explainerWindowController.isShowing,
+                          !UserDefaults.standard.bool(forKey: ScreenPointingLane.disabledKey) else { return nil }
+                    return ScreenPointingLane.request(in: transcript)
+                }()
+                var pointingControls: [AccessibleElement] = []
+                var instantPointingReply: String?
+                if let pointingRequest {
+                    pointingControls = AccessibilityElementFinder.actionableElements(
+                        matching: "", inApplicationWithProcessIdentifier: screenCaptures.compactMap(\.focusedSourcePID).first)
+                    if let target = pointingRequest.target,
+                       let element = ScreenPointingLane.instantMatch(target: target, in: pointingControls,
+                                                                     within: screenCaptures.map(\.displayFrame)) {
+                        instantPointingReply = ScreenPointingLane.instantReply(for: element, captures: screenCaptures)
+                    }
+                    talkTiming.lap("controls")
+                }
+                let fastPointingCredentials = pointingRequest != nil && instantPointingReply == nil
+                    ? FastDriveDecider.credentials() : nil
+                let usesPointingLane = instantPointingReply != nil || fastPointingCredentials != nil
+
                 var screenImages: [(data: Data, label: String)] = []
                 for capture in screenCaptures {
-                    let label = await ScreenCapture.annotationLabel(for: capture)
+                    // A control found without the model needs no measured text.
+                    let label = instantPointingReply != nil
+                        ? capture.label : await ScreenCapture.annotationLabel(for: capture)
                     guard !Task.isCancelled, !completion.didComplete else { return }
                     screenImages.append((data: capture.imageData, label: label))
                 }
@@ -5198,11 +5249,11 @@ final class CompanionManager: ObservableObject {
                 // The first turn after launch waits for connectors to come back (and Composio to retry a timed-out
                 // tool list), after the screen is captured; otherwise the turn's scope holds no app tools and the
                 // model says Gmail wasn't delivered.
-                if conversationClientOverride == nil { await awaitConnectorActivation(for: transcript) }
+                if conversationClientOverride == nil, !usesPointingLane { await awaitConnectorActivation(for: transcript) }
                 guard !Task.isCancelled, ownsActiveResponse(completion) else { return }
                 // Calendar, Mail and Reminders, read only when this question is about
                 // them, after connectors are back so the first turn after launch has them.
-                turnContext.append(contentsOf: await macAccountContextBlocks(for: transcript))
+                if !usesPointingLane { turnContext.append(contentsOf: await macAccountContextBlocks(for: transcript)) }
                 guard !Task.isCancelled, ownsActiveResponse(completion) else { return }
                 if !imageAttachments.isEmpty {
                     turnContext.append(
@@ -5371,28 +5422,47 @@ final class CompanionManager: ObservableObject {
                     talkTiming.lap("prepare")
                     // A model built while the reply streams is this turn's own window.
                     let previousModelPresentation = model3DWindowController.presentationID
-                    (rawResponseText, _) = try await talkClient.analyzeImageStreaming(
-                        images: labeledImages,
-                        systemPrompt: systemPrompt,
-                        conversationHistory: [],
-                        userPrompt: engineUserPrompt,
-                        onTextChunk: { [weak self] chunk in
-                            talkTiming.markOnce("first words")
-                            guard let self, turnDraft == nil, self.ownsCurrentResponse(completion) else { return }
-                            let chunk = offersFollowUps ? ReplyFollowUps.withoutStreamingBlock(chunk) : chunk
-                            self.publishStreamingAssistantText(GuidedReplyParser.streamingDisplayText(
-                                VisualActionParser.extract(from: chunk).spokenText
-                            ))
-                            self.publishStreamingReel(chunk)
-                            self.streamExplainer(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
-                            // Models and screen marks draw as they arrive, not after the whole reply.
-                            guard self.activeRoutineTurn == nil, self.activeHandoffMateID == nil else { return }
-                            self.streamModel(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
-                            if !(teachingRequest && !screenCaptures.isEmpty) {
-                                self.streamGuidance(chunk, completion: completion, screenCaptures: screenCaptures)
-                            }
+                    let onTextChunk: @MainActor @Sendable (String) -> Void = { [weak self] chunk in
+                        talkTiming.markOnce("first words")
+                        guard let self, turnDraft == nil, self.ownsCurrentResponse(completion) else { return }
+                        let chunk = offersFollowUps ? ReplyFollowUps.withoutStreamingBlock(chunk) : chunk
+                        self.publishStreamingAssistantText(GuidedReplyParser.streamingDisplayText(
+                            VisualActionParser.extract(from: chunk).spokenText
+                        ))
+                        self.publishStreamingReel(chunk)
+                        self.streamExplainer(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
+                        // Models and screen marks draw as they arrive, not after the whole reply.
+                        guard self.activeRoutineTurn == nil, self.activeHandoffMateID == nil else { return }
+                        self.streamModel(chunk, owner: ObjectIdentifier(completion), screenCaptures: screenCaptures)
+                        if !(teachingRequest && !screenCaptures.isEmpty) {
+                            self.streamGuidance(chunk, completion: completion, screenCaptures: screenCaptures)
                         }
-                    )
+                    }
+                    var pointingReply = instantPointingReply
+                    if let instantPointingReply {
+                        HeyMateLog.log("⚡️ Talk: pointed from the app's own controls, no model")
+                        onTextChunk(instantPointingReply)
+                    } else if let fastPointingCredentials {
+                        var earlier = turnSession.messages
+                        if earlier.last?.role == .user, earlier.last?.text == transcript { earlier.removeLast() }
+                        pointingReply = await fastPointingLaneReply(
+                            credentials: fastPointingCredentials, images: labeledImages,
+                            prompt: ScreenPointingLane.prompt(
+                                transcript: transcript,
+                                controls: ScreenPointingLane.controlList(pointingControls, captures: screenCaptures),
+                                earlier: earlier),
+                            onTextChunk: onTextChunk)
+                    }
+                    if let pointingReply {
+                        rawResponseText = pointingReply
+                    } else {
+                        (rawResponseText, _) = try await talkClient.analyzeImageStreaming(
+                            images: labeledImages,
+                            systemPrompt: systemPrompt,
+                            conversationHistory: [],
+                            userPrompt: engineUserPrompt,
+                            onTextChunk: onTextChunk)
+                    }
                     talkTiming.lap("AI answer")
                     HeyMateLog.log("⏱️ Talk: \(talkTiming.summary)")
 

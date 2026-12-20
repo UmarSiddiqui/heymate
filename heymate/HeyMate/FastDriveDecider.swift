@@ -77,7 +77,8 @@ final class FastDriveDecider: DriveStepDeciding {
         return try await fallback.decide(systemPrompt: systemPrompt, prompt: prompt, images: images, onPartialReply: onPartialReply)
     }
 
-    nonisolated static func requestBody(systemPrompt: String, prompt: String, images: [(data: Data, label: String)]) -> [String: Any] {
+    nonisolated static func requestBody(systemPrompt: String, prompt: String, images: [(data: Data, label: String)],
+                                        effort: String = "low") -> [String: Any] {
         var content: [[String: Any]] = [["type": "input_text", "text": prompt]]
         for image in images {
             let mime = image.data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "image/png" : "image/jpeg"
@@ -90,7 +91,7 @@ final class FastDriveDecider: DriveStepDeciding {
             "input": [["role": "user", "content": content]],
             "stream": true,
             "store": false,
-            "reasoning": ["effort": "low"],
+            "reasoning": ["effort": effort],
         ]
     }
 
@@ -105,16 +106,26 @@ final class FastDriveDecider: DriveStepDeciding {
         credentials: Credentials, systemPrompt: String, prompt: String, images: [(data: Data, label: String)],
         onPartialReply: @escaping @MainActor (String) -> Void
     ) async throws -> String {
+        try await Self.streamReply(credentials: credentials, systemPrompt: systemPrompt, prompt: prompt, images: images,
+                                   onPartialReply: onPartialReply)
+    }
+
+    /// One streamed reply from the fast model. Also used by Talk's pointing lane.
+    static func streamReply(
+        credentials: Credentials, systemPrompt: String, prompt: String, images: [(data: Data, label: String)],
+        effort: String = "low", timeout: TimeInterval = 30,
+        onPartialReply: @escaping @MainActor (String) -> Void
+    ) async throws -> String {
         var request = URLRequest(url: Self.endpoint)
         request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
         if let account = credentials.accountID { request.setValue(account, forHTTPHeaderField: "ChatGPT-Account-Id") }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("responses=experimental", forHTTPHeaderField: "OpenAI-Beta")
         request.setValue("codex_cli_rs", forHTTPHeaderField: "originator")
-        request.httpBody = try JSONSerialization.data(withJSONObject: Self.requestBody(systemPrompt: systemPrompt, prompt: prompt, images: images))
+        request.httpBody = try JSONSerialization.data(withJSONObject: Self.requestBody(systemPrompt: systemPrompt, prompt: prompt, images: images, effort: effort))
 
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw ServiceError(message: "no response") }
