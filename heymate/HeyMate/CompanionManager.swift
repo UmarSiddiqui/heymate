@@ -2194,6 +2194,8 @@ final class CompanionManager: ObservableObject {
     var cursorCaptionTask: Task<Void, Never>?
     /// Settings › Voice › Caption style: big synced words in the lower third (ReelCaption.swift).
     let reelCaptions = ReelCaptionPlayer()
+    /// A drawing is being told line by line as it streams in; its lines own the caption.
+    var isTellingStreamingDrawing = false
     /// The pointer is on the notch caption; a finished reply waits for it
     /// to leave so the words are not pulled away mid-copy.
     var isCursorCaptionHeld = false

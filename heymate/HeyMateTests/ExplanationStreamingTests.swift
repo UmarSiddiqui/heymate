@@ -86,3 +86,18 @@ struct ExplanationStreamingTests {
         #expect(compiled.lines.count == 1)
     }
 }
+
+extension ExplanationStreamingTests {
+    @Test func aDrawingCanPinARealPhotoButNeverFetchAPage() throws {
+        let reply = ExplanationProgram.fence + #"""
+        {"id":"a","say":"Start at the lake.","ops":[{"op":"paper","id":"card","args":[100,100,600,400,{"title":"Trip"}]},{"op":"photo","args":[{"ref":"card","field":"x","add":20},{"ref":"card","field":"y","add":20},180,120,"Hoan Kiem Lake Hanoi","Day 1",{"tilt":-3,"from":"https://example.com"}]}]}
+        """# + "\n```"
+        let compiled = try #require(ExplanationProgram.compile(reply, availableIDs: [:]))
+        #expect(compiled.error == nil)
+        #expect(compiled.source.contains("photo("))
+        #expect(compiled.source.contains("Hoan Kiem Lake Hanoi"))
+        #expect(!compiled.source.contains("example.com"))
+        let url = ExplanationProgram.fence + #"{"id":"a","say":"A page.","ops":[{"op":"photo","args":[10,10,100,100,"https://example.com/x.jpg"]}]}"# + "\n```"
+        #expect(try #require(ExplanationProgram.compile(url, availableIDs: [:])).error != nil)
+    }
+}

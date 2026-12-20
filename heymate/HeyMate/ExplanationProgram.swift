@@ -49,7 +49,7 @@ nonisolated enum ExplanationProgram {
     private static let drawingCalls: Set<String> = [
         "point", "ring", "frame", "target", "hover", "label", "num", "underline", "highlight", "check", "cross",
         "connect", "trace", "ink", "line", "curve", "arrow", "rect", "circle", "ellipse", "poly", "path", "dot", "text", "write",
-        "paper", "sticky", "graph", "timeline", "figure"
+        "paper", "sticky", "graph", "timeline", "figure", "photo"
     ]
     private static let shapes: Set<String> = ["box", "cyl", "cone", "sphere", "tube", "torus", "capsule", "lathe", "loft", "pipe", "spring", "gear", "extrude", "blob", "poly", "arrow", "group"]
     private static let methods: Set<String> = ["label", "spin", "bob", "orbit", "pulse", "path", "move", "view", "camera", "sliderCrank", "plot", "line", "point", "area", "band", "at", "slot", "part"]
@@ -315,7 +315,7 @@ nonisolated enum ExplanationProgram {
             }
             let coordinateCount: Int
             switch op {
-            case "figure", "paper", "graph", "ring", "frame", "target", "hover", "rect", "highlight": coordinateCount = 4
+            case "figure", "paper", "graph", "ring", "frame", "target", "hover", "rect", "highlight", "photo": coordinateCount = 4
             case "timeline": coordinateCount = 3
             case "circle", "underline": coordinateCount = 3
             case "ellipse": coordinateCount = 4
@@ -331,7 +331,16 @@ nonisolated enum ExplanationProgram {
                    let field = ref["field"] as? String, ["x","y","w","h"].contains(field) { continue }
                 _ = try number(value)
             }
-            if ["figure","paper","graph","timeline","ring","frame","target","hover","rect","highlight"].contains(op) {
+            if op == "photo" {
+                // photo(x,y,w,h,"search",caption,{tilt,subtitle}): a real picture found by name, never a page or URL.
+                guard let query = args.count > 4 ? args[4] as? String : nil, !query.isEmpty, query.count <= 120,
+                      !query.contains("://") else { throw Invalid.command }
+                if args.count > 6 {
+                    guard let options = args[6] as? [String: Any] else { throw Invalid.command }
+                    args[6] = options.filter { ["tilt", "subtitle", "noPeople"].contains($0.key) }
+                }
+            }
+            if ["figure","paper","graph","timeline","ring","frame","target","hover","rect","highlight","photo"].contains(op) {
                 for value in args[2..<4] {
                     if let n = value as? NSNumber, n.doubleValue <= 0 { throw Invalid.command }
                 }

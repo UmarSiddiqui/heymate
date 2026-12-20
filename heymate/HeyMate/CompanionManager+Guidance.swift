@@ -348,6 +348,8 @@ extension CompanionManager {
     private func tellStreamingExplainer(replay: Bool = false) async {
         let explainer = explainerWindowController
         HeyMateLog.log("🖍️ Explainer streaming: first line arrived")
+        if !replay { isTellingStreamingDrawing = true }
+        defer { if !replay { isTellingStreamingDrawing = false } }
         var k = 0
         while !Task.isCancelled {
             guard k < explainer.streamLines.count else {
