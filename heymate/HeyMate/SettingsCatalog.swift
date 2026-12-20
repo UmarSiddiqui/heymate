@@ -22,24 +22,35 @@ import Foundation
 
 /// The Settings sections, in rail order. Raw values are persisted under
 /// `storageKey` and written by deep links — never rename one.
+///
+/// Essentials come first: the brain, the voice, what HeyMate may do, and
+/// the shortcuts. Anything that changes what HeyMate does sits on one of
+/// those pages, never under an "Advanced" fold.
 enum DesktopSettingsTab: String, CaseIterable, Identifiable {
-    case general
-    case shortcuts
-    case voice
-    case notch
-    case devices
-    case utilities
-    case aiUsage
-    case fileShelf
     case brain
+    case voice
+    case control
+    case shortcuts
+    case notch
+    case utilities
+    case devices
+    case general
     case permissions
     case privacy
 
     /// UserDefaults key holding the selected section's raw value.
     static let storageKey = "desktopSettingsSelectedTab"
 
+    /// The page Settings opens on when nothing was picked before.
+    static let first: DesktopSettingsTab = .brain
+
     /// Raw values earlier versions wrote that no longer name a section.
-    static let legacyAliases: [String: DesktopSettingsTab] = ["accounts": .brain, "agents": .brain]
+    /// AI usage and File shelf were pages of their own; they are sections
+    /// of Utilities now.
+    static let legacyAliases: [String: DesktopSettingsTab] = [
+        "accounts": .brain, "agents": .brain,
+        "aiUsage": .utilities, "fileShelf": .utilities
+    ]
 
     static var accounts: Self { .brain }
     static var agents: Self { .brain }
@@ -49,24 +60,23 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
     static let movedToIntegrations: Set<String> = ["connections", "advanced"]
 
     /// The section a stored or deep-linked raw value means. Unknown values
-    /// fall back to General rather than an empty pane.
+    /// fall back to the first page rather than an empty pane.
     static func resolve(_ rawValue: String) -> DesktopSettingsTab {
-        DesktopSettingsTab(rawValue: rawValue) ?? legacyAliases[rawValue] ?? .general
+        DesktopSettingsTab(rawValue: rawValue) ?? legacyAliases[rawValue] ?? first
     }
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .general: return "General"
-        case .shortcuts: return SetupLocalization.text("Shortcuts")
-        case .voice: return "Voice"
-        case .notch: return "Notch"
-        case .devices: return "Devices"
-        case .utilities: return "All utilities"
-        case .aiUsage: return "AI usage"
-        case .fileShelf: return "File shelf"
         case .brain: return "Brain"
+        case .voice: return "Voice & captions"
+        case .control: return "Control"
+        case .shortcuts: return SetupLocalization.text("Shortcuts")
+        case .notch: return "Look & notch"
+        case .utilities: return "Utilities"
+        case .devices: return "Devices"
+        case .general: return "General"
         case .permissions: return SetupLocalization.text("Permissions")
         case .privacy: return "Privacy & Data"
         }
@@ -74,15 +84,14 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
 
     var symbolName: String {
         switch self {
-        case .general: return "gearshape"
-        case .shortcuts: return "command"
-        case .voice: return "waveform"
-        case .notch: return "rectangle.topthird.inset.filled"
-        case .devices: return "laptopcomputer.and.iphone"
-        case .utilities: return "square.grid.2x2"
-        case .aiUsage: return "gauge.with.dots.needle.67percent"
-        case .fileShelf: return "tray.and.arrow.down"
         case .brain: return "brain"
+        case .voice: return "waveform"
+        case .control: return "cursorarrow.click.2"
+        case .shortcuts: return "command"
+        case .notch: return "paintpalette"
+        case .utilities: return "square.grid.2x2"
+        case .devices: return "laptopcomputer.and.iphone"
+        case .general: return "gearshape"
         case .permissions: return "lock.shield"
         case .privacy: return "hand.raised"
         }
@@ -90,9 +99,8 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
 
     var group: DesktopSettingsTabGroup {
         switch self {
-        case .general, .shortcuts, .voice, .notch, .devices: return .heyMate
-        case .utilities, .aiUsage, .fileShelf: return .utilities
-        case .brain: return .intelligence
+        case .brain, .voice, .control, .shortcuts: return .essentials
+        case .notch, .utilities, .devices, .general: return .app
         case .permissions, .privacy: return .privacy
         }
     }
@@ -100,18 +108,16 @@ enum DesktopSettingsTab: String, CaseIterable, Identifiable {
 
 /// Headings in the section rail.
 enum DesktopSettingsTabGroup: String, CaseIterable, Identifiable {
-    case heyMate
-    case utilities
-    case intelligence
+    case essentials
+    case app
     case privacy
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .heyMate: return "HeyMate"
-        case .utilities: return "Utilities"
-        case .intelligence: return "Intelligence"
+        case .essentials: return "Essentials"
+        case .app: return "App"
         case .privacy: return "Privacy"
         }
     }
@@ -152,6 +158,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
     case focusedWindow
     case interactionSounds
     case captions
+    case captionStyle
     case microphone
     case listenProvider
     case speakProvider
@@ -206,26 +213,25 @@ enum SettingsItem: String, CaseIterable, Identifiable {
 
     var tab: DesktopSettingsTab {
         switch self {
-        case .accentColor, .launchAtLogin, .showInDock, .noNotchPlacement,
-             .cursorCompanion, .softwareUpdates, .helpAndFeedback, .replayIntroduction:
+        case .launchAtLogin, .showInDock, .softwareUpdates, .helpAndFeedback, .replayIntroduction:
             return .general
+        case .accentColor, .cursorCompanion, .noNotchPlacement, .hoverOpensCard:
+            return .notch
         case .talkShortcut, .chatShortcut, .dictateShortcut,
              .doubleTapText, .doubleTapHandsFree, .restoreShortcuts:
             return .shortcuts
-        case .silentMode, .dictationMode, .dictationLanguage, .learnedWords, .focusedWindow, .interactionSounds, .captions,
+        case .silentMode, .dictationMode, .dictationLanguage, .learnedWords, .focusedWindow, .interactionSounds, .captions, .captionStyle,
              .microphone, .listenProvider, .speakProvider, .onDeviceVoice, .speechSpeed, .onDeviceVoiceStyle,
              .macVoice, .elevenLabsKey, .elevenLabsVoice:
             return .voice
-        case .hoverOpensCard:
-            return .notch
-        case .microApps:
-            return .aiUsage
-        case .shakeToOpenShelf:
-            return .fileShelf
+        case .microApps, .shakeToOpenShelf:
+            return .utilities
         case .yourAI, .model, .effort, .voiceChat, .otherEngines, .helperApps:
             return .brain
-        case .agentSignIn, .projectFolder, .computerControl, .approvalMode, .chrome, .backgroundAppControl, .behaviorContract:
-            return .permissions
+        case .approvalMode, .chrome, .computerControl, .backgroundAppControl, .behaviorContract:
+            return .control
+        case .agentSignIn, .projectFolder:
+            return .brain
         case .permissionList, .repairShortcuts:
             return .permissions
         case .iphoneCompanion, .phoneAccess: return .devices
@@ -258,6 +264,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .focusedWindow: return "Look at the front window only"
         case .interactionSounds: return "Interaction sounds"
         case .captions: return "Captions while HeyMate talks"
+        case .captionStyle: return "Caption style"
         case .microphone: return "Microphone"
         case .listenProvider: return "Listen with"
         case .speakProvider: return "Speak with"
@@ -321,6 +328,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .focusedWindow: return "context screen capture focused window front app"
         case .interactionSounds: return "clicks chime blip sound effects feedback audio"
         case .captions: return "subtitles bottom screen read along transcript words hearing"
+        case .captionStyle: return "reel punch ink calm big words subtitles look tiktok"
         case .microphone: return "mic input device audio headset airpods"
         case .listenProvider: return "speech recognition transcription parakeet apple elevenlabs stt"
         case .speakProvider: return "text to speech tts phonon kokoro elevenlabs reply voice"

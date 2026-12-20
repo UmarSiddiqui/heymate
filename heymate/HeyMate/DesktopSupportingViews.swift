@@ -3,7 +3,7 @@
 //  HeyMate
 //
 //  The Memory page. The notch micro-apps and privacy pages that used to live
-//  here are Settings sections now (SettingsNotchPane, SettingsPrivacyPane).
+//  here are Settings sections now (SettingsLookPane, SettingsPrivacyPane).
 //
 
 import AppKit

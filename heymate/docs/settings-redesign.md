@@ -396,3 +396,29 @@ are in `RemoteAccessCore.swift`, tested by `RemoteAccessCoreTests`.
 The historical screenshots from this verification were removed on 2026-11-01
 because they show outdated UI. Capture the current app before preparing new
 documentation or marketing material; do not restore the retired images.
+
+## 2026-12-20: essentials first
+
+Settings opened on General, whose first row was the accent colour, while
+Silent mode, the microphone and the speaking voice sat under Voice ›
+Advanced and the approval mode sat under Privacy › Permissions. The rail is
+now grouped so the things that change what HeyMate does come first.
+
+| Group | Sections |
+| --- | --- |
+| Essentials | Brain, Voice & captions, Control, Shortcuts |
+| App | Look & notch, Utilities, Devices, General |
+| Privacy | Permissions, Privacy & Data |
+
+- Settings opens on Brain. Brain, Voice & captions and Control show their
+  current value (model, voice, approval mode) in the rail.
+- Voice & captions: Talking (Silent mode, Microphone, Speak with), Voice
+  (speed and one row of voices, "Show all" for the rest), Captions (on/off,
+  style, Try it), Dictation, More. Advanced keeps only Listen with and the
+  ElevenLabs key and voice, and opens by itself when ElevenLabs is picked.
+- Control (new, raw value `control`): Approvals as two choices, Chrome and
+  App notes. Permissions keeps only the macOS grants and shortcut repair.
+- Look & notch (raw value `notch`, unchanged): Appearance from General plus
+  the notch switches and "Without a notch".
+- Utilities is one page with File shelf and AI usage sections. The old
+  `aiUsage` and `fileShelf` raw values resolve to Utilities.

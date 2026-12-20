@@ -3,8 +3,9 @@
 //  HeyMate
 //
 //  Utilities: the small things HeyMate does around the notch that are not
-//  a mate's work. One overview page with a card per utility, and a page per
-//  utility with a live preview on top and its settings below.
+//  a mate's work. One page, a section per utility, each with its on/off
+//  beside its name, a live preview, and its settings below. They used to be
+//  an overview plus a page each, three rail entries for two settings.
 //
 
 import SwiftUI
@@ -132,12 +133,12 @@ struct FileShelfPreview: View {
     }
 }
 
-// MARK: - Overview
+// MARK: - Page
 
 struct SettingsUtilitiesPane: View {
+    @ObservedObject var companionManager: CompanionManager
     @ObservedObject var navigation: SettingsNavigationModel
     @ObservedObject private var usage = NotchUsageStore.shared
-    @AppStorage(DesktopSettingsTab.storageKey) private var selectedTabRawValue = DesktopSettingsTab.utilities.rawValue
     @AppStorage(FileDropMouthController.enabledKey) private var shakeOpensShelf = true
 
     private var usageOn: Binding<Bool> {
@@ -152,90 +153,61 @@ struct SettingsUtilitiesPane: View {
 
     var body: some View {
         SettingsPage(tab: .utilities, navigation: navigation) {
-            Text("Small things HeyMate does around the notch, apart from your mates. Each one has its own page with a live preview.")
+            Text("Small things HeyMate does around the notch, apart from your mates.")
                 .font(DS.Fonts.bodyLarge)
                 .foregroundStyle(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 240), spacing: 14)], spacing: 14) {
-                card(.aiUsage, subtitle: "Rings for your coding plans on the notch", isOn: usageOn) {
-                    NotchTab { NotchCompactUsage() }
-                        .frame(maxHeight: .infinity, alignment: .top)
-                }
-                card(.fileShelf, subtitle: "Shake a dragged file, drop it on the notch", isOn: $shakeOpensShelf) {
-                    FileShelfPreview(scale: 0.7, showsFile: false)
-                }
-            }
-        }
-    }
 
-    private func card<Preview: View>(_ tab: DesktopSettingsTab, subtitle: String, isOn: Binding<Bool>,
-                                     @ViewBuilder preview: () -> Preview) -> some View {
-        UtilityCard(title: tab.title, subtitle: subtitle, isOn: isOn, preview: preview()) {
-            selectedTabRawValue = tab.rawValue
+            // Its one switch is the shake row below, so no second one here.
+            UtilityHeader(title: "File shelf",
+                          subtitle: "Shake a dragged file, drop it on the notch.")
+            FileShelfSettings(shakeOpensShelf: $shakeOpensShelf)
+
+            UtilityHeader(title: "AI usage",
+                          subtitle: "Rings for your coding plans on the notch.",
+                          isOn: usageOn)
+                .padding(.top, DS.Spacing.lg)
+            AIUsageSettings(companionManager: companionManager, usage: usage)
         }
     }
 }
 
-private struct UtilityCard<Preview: View>: View {
+/// A utility's name, what it does, and its on/off.
+private struct UtilityHeader: View {
     let title: String
     let subtitle: String
-    @Binding var isOn: Bool
-    let preview: Preview
-    let open: () -> Void
-    @State private var hovered = false
+    var isOn: Binding<Bool>?
 
     var body: some View {
-        VStack(spacing: 0) {
-            Button(action: open) {
-                preview
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 130)
-                    .background(Color(white: 0.04))
-                    .contentShape(Rectangle())
+        HStack(alignment: .center, spacing: DS.Spacing.md) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(DS.Fonts.hero)
+                    .foregroundStyle(DS.Colors.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle)
+                    .font(DS.Fonts.body)
+                    .foregroundStyle(DS.Colors.textSecondary)
             }
-            .buttonStyle(.plain)
-            .pointerCursor()
-            .accessibilityLabel("Open \(title)")
-            Rectangle().fill(DS.Colors.hairline).frame(height: 1)
-            HStack(spacing: 10) {
-                Button(action: open) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(DS.Fonts.headline).foregroundStyle(DS.Colors.textPrimary)
-                        Text(subtitle).font(DS.Fonts.caption).foregroundStyle(DS.Colors.textSecondary)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .pointerCursor()
-                Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).tint(DS.Colors.success)
+            Spacer(minLength: 0)
+            if let isOn {
+                UtilityPowerToggle(isOn: isOn, name: title)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
         }
-        .background(DS.Colors.surface1)
-        .clipShape(RoundedRectangle(cornerRadius: DS.CornerRadius.extraLarge, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: DS.CornerRadius.extraLarge, style: .continuous)
-                .stroke(hovered ? Color.white.opacity(0.16) : DS.Colors.hairline, lineWidth: 1)
-        )
-        .offset(y: hovered ? -2 : 0)
-        .animation(.easeOut(duration: 0.15), value: hovered)
-        .onHover { hovered = $0 }
     }
 }
 
 // MARK: - AI usage
 
-struct SettingsAIUsagePane: View {
+/// Utilities › AI usage: providers, what the rings show, custom sources.
+private struct AIUsageSettings: View {
     @ObservedObject var companionManager: CompanionManager
-    @ObservedObject var navigation: SettingsNavigationModel
-    @ObservedObject private var usage = NotchUsageStore.shared
+    @ObservedObject var usage: NotchUsageStore
 
     var body: some View {
-        SettingsPage(tab: .aiUsage, navigation: navigation) {
-            Text("How much of each coding plan you have used, as rings on the notch. Read from accounts signed in on this Mac; credentials go only to their provider.")
-                .font(DS.Fonts.bodyLarge)
+        VStack(alignment: .leading, spacing: DS.SettingsLayout.sectionSpacing) {
+            Text("How much of each coding plan you have used. Read from accounts signed in on this Mac; credentials go only to their provider.")
+                .font(DS.Fonts.body)
                 .foregroundStyle(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -328,27 +300,27 @@ struct SettingsAIUsagePane: View {
 
 // MARK: - File shelf
 
-struct SettingsFileShelfPane: View {
-    @ObservedObject var navigation: SettingsNavigationModel
-    @AppStorage(FileDropMouthController.enabledKey) private var shakeOpensShelf = true
+/// Utilities › File shelf: the shake gesture and where shelf files live.
+private struct FileShelfSettings: View {
+    @Binding var shakeOpensShelf: Bool
 
     private var shelfFolder: URL {
         HeyMateDataDirectory.url.appendingPathComponent("Notch Shelf", isDirectory: true)
     }
 
     var body: some View {
-        SettingsPage(tab: .fileShelf, navigation: navigation) {
-            Text("Drag a file and give it a quick shake. The notch drops open into HeyMate's mouth; drag the file up and drop it in to chat about it or share it. Files dropped on the notch land on the shelf, ready to drag back out.")
-                .font(DS.Fonts.bodyLarge)
+        VStack(alignment: .leading, spacing: DS.SettingsLayout.sectionSpacing) {
+            Text("Drag a file and give it a quick shake. The notch drops open into HeyMate's mouth; drop the file in to chat about it or share it. Files dropped on the notch land on the shelf, ready to drag back out.")
+                .font(DS.Fonts.body)
                 .foregroundStyle(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
-            UtilityStage(caption: "Live preview", height: 210) {
+            UtilityStage(caption: "Live preview", height: 170) {
                 FileShelfPreview()
                     .opacity(shakeOpensShelf ? 1 : 0.35)
             }
 
-            SettingsSection("Behaviour") {
+            SettingsSection {
                 SettingsToggleRow(SettingsItem.shakeToOpenShelf.title,
                                   subtitle: "A quick side-to-side while dragging any file.",
                                   item: .shakeToOpenShelf, isOn: $shakeOpensShelf)
