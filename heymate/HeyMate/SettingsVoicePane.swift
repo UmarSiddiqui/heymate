@@ -25,6 +25,7 @@ struct SettingsVoicePane: View {
     @State private var hasElevenLabsKey = ElevenLabsCredentials.hasUserAPIKey
     @State private var elevenLabsKeyMessage: String?
     @AppStorage(CompanionCursorView.bottomCaptionsPreferenceKey) private var showsBottomCaptions = false
+    @AppStorage(CaptionStyle.preferenceKey) private var captionStyle = CaptionStyle.calm.rawValue
 
     var body: some View {
         SettingsPage(tab: .voice, navigation: navigation) {
@@ -40,6 +41,22 @@ struct SettingsVoicePane: View {
                 item: .captions,
                 isOn: $showsBottomCaptions
             )
+            SettingsRow(
+                "Caption style",
+                subtitle: "Reel shows a few big words at a time, in step with the voice. Silent mode keeps Calm."
+            ) {
+                HStack(spacing: DS.Spacing.sm) {
+                    Button("Try it") { companionManager.previewCaptionStyle() }
+                        .buttonStyle(DSCapsuleButtonStyle())
+                    DSMenuPicker(
+                        accessibilityTitle: "Caption style",
+                        selection: $captionStyle,
+                        options: CaptionStyle.allCases.map { DSMenuOption(value: $0.rawValue, title: $0.title) },
+                        placeholder: "Calm",
+                        width: DS.SettingsLayout.pickerWidth
+                    )
+                }
+            }
             DisclosureGroup("Advanced", isExpanded: $showsAdvanced.withDisclosureSound()) {
                 VStack(alignment: .leading, spacing: DS.SettingsLayout.sectionSpacing) {
                     listenAndSpeakSection.id(credentialsRevision)

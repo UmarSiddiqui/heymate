@@ -2185,12 +2185,15 @@ final class CompanionManager: ObservableObject {
         didSet {
             // The card's reel belongs to the words it came with.
             if cursorCaptionText.isEmpty, cursorCaptionReel != nil { cursorCaptionReel = nil }
+            if cursorCaptionText.isEmpty, reelCaptions.isShowing { reelCaptions.hide() }
             guard QuietPolicy.shouldSilenceAnnouncements(), !cursorCaptionText.isEmpty else { return }
             cursorCaptionText = ""
             cursorCaptionProgress = nil
         }
     }
     var cursorCaptionTask: Task<Void, Never>?
+    /// Settings › Voice › Caption style: big synced words in the lower third (ReelCaption.swift).
+    let reelCaptions = ReelCaptionPlayer()
     /// The pointer is on the notch caption; a finished reply waits for it
     /// to leave so the words are not pulled away mid-copy.
     var isCursorCaptionHeld = false

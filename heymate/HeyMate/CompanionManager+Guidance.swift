@@ -367,6 +367,7 @@ extension CompanionManager {
                 if replay, !Task.isCancelled { explainer.finish() }
                 return
             }
+            if !replay, !isSilentModeEnabled { playReelCaption(explainer.streamLines[k]) }
             let minimum = isSilentModeEnabled || !voiceSynthesisClient.isPlaying ? CursorCaptionTiming.readingSeconds(for: words) : 0
             while !Task.isCancelled, voiceSynthesisClient.isPlaying || Date().timeIntervalSince(startedAt) < minimum {
                 try? await Task.sleep(nanoseconds: 80_000_000)
@@ -551,6 +552,24 @@ extension CompanionManager {
         guard let address, let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
               let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http", url.host != nil else { return }
         NSWorkspace.shared.open(url)
+    }
+
+    /// Shows a line whose voice has just started as a reel caption, when that style is on.
+    func playReelCaption(_ line: String) {
+        reelCaptions.play(line) { [weak self] in self?.voiceSynthesisClient.isPlaying ?? false }
+    }
+
+    /// Settings › Voice: hear and see the chosen caption style once.
+    func previewCaptionStyle() {
+        let line = "Your sum **skips** this **45** because it's stored as **text**."
+        let words = GuidedReplyParser.strippingMarkdownEmphasis(line)
+        Task { [weak self] in
+            guard let self else { return }
+            self.cursorCaptionText = words
+            if !self.isSilentModeEnabled { try? await self.voiceSynthesisClient.speakText(words) }
+            self.playReelCaption(line)
+            self.lingerCursorCaption(words)
+        }
     }
 
     /// Escape: stop the guided sequence and forget the plan.
@@ -747,6 +766,7 @@ extension CompanionManager {
                     try await voiceSynthesisClient.speakText(words)
                 }
                 try Task.checkCancellation()
+                if !isSilentModeEnabled { playReelCaption(step.text) }
                 if !isSilentModeEnabled, !hasBegunSpeaking {
                     hasBegunSpeaking = true
                     dispatch(.beginSpeaking)

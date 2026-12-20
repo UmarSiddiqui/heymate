@@ -174,7 +174,16 @@ struct CompanionCursorView: View {
             }
 
             if isVisibleOnThisScreen && showsCaptionBesideCursor {
-                caption
+                HiddenWhileReelCaption(player: companionManager.reelCaptions) { caption }
+            }
+
+            if isVisibleOnThisScreen && !companionManager.cursorCaptionText.isEmpty {
+                ReelCaptionOverlay(
+                    player: companionManager.reelCaptions,
+                    screenSize: screenFrame.size,
+                    accent: companionManager.themeColor,
+                    avoiding: mode == .pointing ? pointingSpot : nil
+                )
             }
 
             if mode == .pointing && !pointingLabel.isEmpty && !showsCaptionBesideCursor {
