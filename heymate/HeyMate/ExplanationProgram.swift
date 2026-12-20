@@ -83,6 +83,11 @@ nonisolated enum ExplanationProgram {
         var seen = Set<String>()
         var parts = 0, figures = 0
         var known = availableIDs ?? [:]
+        // A part may leave out "figure": it goes on the latest figure (~7% fewer tokens to stream).
+        var latestFigure: String? = {
+            let figures = known.filter { $0.value == "figure" }.map(\.key)
+            return figures.count == 1 ? figures[0] : nil
+        }()
 
         /// Runs one beat; false when the stream must stop at it.
         func run(_ rawRow: String, complete: Bool) -> Bool {
@@ -100,7 +105,9 @@ nonisolated enum ExplanationProgram {
             result.lines.append(beat.say)
             var accepted: [[String: Any]] = []
             var broken = beat.malformed || (complete && beat.commands.count > maximumCommands)
-            for command in beat.commands.prefix(maximumCommands) {
+            for var command in beat.commands.prefix(maximumCommands) {
+                if command["op"] as? String == "part", command["figure"] == nil, let latestFigure { command["figure"] = latestFigure }
+                if command["op"] as? String == "startOver" { latestFigure = nil }
                 guard let statement = validated(command, known: &known, parts: &parts, figures: &figures,
                                                  checkReferences: availableIDs != nil, projection: projection) else {
                     broken = true
@@ -108,6 +115,7 @@ nonisolated enum ExplanationProgram {
                 }
                 result.source += statement + "\n"
                 accepted.append(command)
+                if command["op"] as? String == "figure", let id = command["id"] as? String { latestFigure = id }
                 if command["op"] as? String == "startOver" { result.inventory.removeAll(); result.resetsInventory = true }
                 else { result.hasDrawingCommands = true }
                 if let name = command["id"] as? String {

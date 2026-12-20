@@ -3124,7 +3124,8 @@ final class CompanionManager: ObservableObject {
             ))
             heyMateTalkSession.updatedAt = Date()
             streamingAssistantText = ""
-            lingerCursorCaption((captionText ?? text).trimmingCharacters(in: .whitespacesAndNewlines))
+            // The chat keeps the reel's source to draw it; the caption never shows it.
+            lingerCursorCaption(ChatReelParser.liftingReels(from: captionText ?? text).trimmingCharacters(in: .whitespacesAndNewlines))
             if isRecordingMeeting {
                 meetingNotes.append(speaker: "HeyMate", text: trimmed)
             }
@@ -3152,7 +3153,7 @@ final class CompanionManager: ObservableObject {
             HeyMateCue.asksBack(trimmed) ? .question : .messageReceived,
             revealsText: streamingAssistantText.isEmpty
         )
-        let captionText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let captionText = ChatReelParser.liftingReels(from: text).trimmingCharacters(in: .whitespacesAndNewlines)
         streamingAssistantText = ""
         lingerCursorCaption(captionText)
         persistCurrentChatIfNeeded()
@@ -3457,6 +3458,22 @@ final class CompanionManager: ObservableObject {
         activateConnectorsIfNeeded()
         await connectorActivationTask?.value
         await retryComposioIfFailed()
+    }
+
+    /// A Talk turn waits for connectors only as long as its question needs them:
+    /// one that names no app goes ahead after a moment, and the tools join later turns.
+    func awaitConnectorActivation(for transcript: String) async {
+        let connected = ComposioAgentAttachment.connectedScope().compactMap { $0.split(separator: ":").first.map(String.init) }
+        guard let limit = ConnectorWait.limit(for: transcript, connectedNames: connected) else {
+            await awaitConnectorActivation()
+            return
+        }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            var resumed = false
+            let finish = { if !resumed { resumed = true; done.resume() } }
+            Task { @MainActor in await self.awaitConnectorActivation(); finish() }
+            Task { @MainActor in try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000)); finish() }
+        }
     }
 
     /// A Composio connect that failed (usually a tool-list timeout on a cold
@@ -4504,6 +4521,9 @@ final class CompanionManager: ObservableObject {
 
     /// Mouse-up ends the optional freehand selection while Talk keeps listening.
     private func beginTalkSpatialCapture() {
+        // Connectors take ~5 s to come back after launch and the first turn waits for them:
+        // start while they are still speaking, not once they have finished.
+        activateConnectorsIfNeeded()
         overlayWindowManager.beginSpatialCapture { [weak self] points in
             self?.spatialDraftPoints = points
         } completion: { [weak self] screenFrame, selection in
@@ -5178,7 +5198,7 @@ final class CompanionManager: ObservableObject {
                 // The first turn after launch waits for connectors to come back (and Composio to retry a timed-out
                 // tool list), after the screen is captured; otherwise the turn's scope holds no app tools and the
                 // model says Gmail wasn't delivered.
-                if conversationClientOverride == nil { await awaitConnectorActivation() }
+                if conversationClientOverride == nil { await awaitConnectorActivation(for: transcript) }
                 guard !Task.isCancelled, ownsActiveResponse(completion) else { return }
                 // Calendar, Mail and Reminders, read only when this question is about
                 // them, after connectors are back so the first turn after launch has them.

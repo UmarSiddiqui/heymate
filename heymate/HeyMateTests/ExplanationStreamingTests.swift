@@ -42,6 +42,20 @@ struct ExplanationStreamingTests {
         #expect(statementCounts.count >= 7)
     }
 
+    @Test func aPartWithoutAFigureGoesOnTheLatestFigure() throws {
+        let reply = ExplanationProgram.fence + #"""
+        {"id":"a","say":"A cup.","ops":[{"op":"figure","id":"cup","args":[10,10,400,300,{}]},{"op":"part","id":"body","kind":"cyl","options":{"r":0.3,"h":0.5}}]}
+        {"id":"b","say":"Its saucer.","ops":[{"op":"part","id":"saucer","kind":"cyl","options":{"r":0.5,"h":0.04}}]}
+        """# + "\n```"
+        let compiled = try #require(ExplanationProgram.compile(reply, availableIDs: [:]))
+        #expect(compiled.error == nil)
+        let named = try #require(ExplanationProgram.compile(reply.replacingOccurrences(of: #""op":"part","#, with: #""op":"part","figure":"cup","#), availableIDs: [:]))
+        #expect(compiled.source == named.source)
+        // A follow-up with one figure on screen adds to it too.
+        let followUp = ExplanationProgram.fence + #"{"id":"c","say":"A spoon.","ops":[{"op":"part","id":"spoon","kind":"box","options":{"size":[0.05,0.02,0.4]}}]}"# + "\n```"
+        #expect(try #require(ExplanationProgram.compile(followUp, availableIDs: ["cup": "figure", "body": "cyl"])).error == nil)
+    }
+
     @Test func aBadOpStopsTheStreamButKeepsWhatCameBefore() throws {
         let broken = ExplanationProgram.fence + #"""
         {"id":"a","say":"A box.","ops":[{"op":"figure","id":"f","args":[10,10,400,300,{}]},{"op":"part","figure":"f","id":"b","kind":"box","options":{"size":[0.2,0.2,0.2]}},{"op":"call","target":"nowhere","method":"spin","args":[{"axis":"y"}]}]}
