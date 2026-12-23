@@ -5,11 +5,19 @@ import { readJSON, saveJSON } from './store.mjs';
 
 // Brain offers exactly three choices: a ChatGPT subscription, a Claude subscription, or a custom API.
 export const brainProviders = [
-  { id: 'openai-codex', name: 'ChatGPT', auth: 'oauth', preferred: ['gpt-6-sol', 'gpt-5.6-sol'] },
+  { id: 'openai-codex', name: 'ChatGPT', auth: 'oauth', preferred: ['gpt-6.2-sol', 'gpt-6-sol'] },
   { id: 'anthropic', name: 'Claude', auth: 'oauth', preferred: ['claude-sonnet-5-5', 'claude-sonnet-5'] },
   { id: 'heymate-custom', name: 'Custom API', auth: 'api_key', preferred: [] },
 ];
 export const brainProvider = id => brainProviders.find(p => p.id === id);
+// The picker shows each model once. Pi lists an undated pointer ("Claude Haiku 4.5 (latest)")
+// beside its dated snapshot; keep the pointer, drop the twin, and drop the misleading "(latest)".
+export function pickerModels(models = []) {
+  const ids = new Set(models.map(m => m.id));
+  return models
+    .filter(m => !(/-\d{8}$/.test(m.id) && ids.has(m.id.replace(/-\d{8}$/, ''))))
+    .map(m => ({ ...m, name: (m.name ?? m.id).replace(/\s*\(latest\)$/i, '') }));
+}
 export const brainEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const modelEfforts = model => getSupportedThinkingLevels(model);
 export async function hasBrainCredential(access, id) {

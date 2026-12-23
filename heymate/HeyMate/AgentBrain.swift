@@ -176,7 +176,7 @@ nonisolated enum CustomAPIConfiguration {
     /// Anthropic's own Messages endpoint, so the field has a working example
     /// in it rather than a placeholder nobody can guess.
     static let defaultBaseURL = "https://api.anthropic.com/v1/messages"
-    static let defaultModel = "claude-sonnet-4-6"
+    static let defaultModel = "claude-sonnet-5-5"
 
     static var baseURL: String {
         get { UserDefaults.standard.string(forKey: baseURLKey) ?? defaultBaseURL }

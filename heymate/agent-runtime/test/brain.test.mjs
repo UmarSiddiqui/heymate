@@ -159,3 +159,18 @@ test('per-session brain and skill overrides resolve independently without mutati
   assert.doesNotMatch(scoped, /code-review/);
   await deleteSkill(f.home, 'inbox-triage');
 });
+
+test('picker lists each model once, without a misleading (latest) label', async () => {
+  const { pickerModels } = await import('../src/brain.mjs');
+  const shown = pickerModels([
+    { id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5 (latest)' },
+    { id: 'claude-haiku-4-5-20251001', name: 'Claude Haiku 4.5' },
+    { id: 'claude-haiku-5-5', name: 'Claude Haiku 5.5' },
+    { id: 'gpt-6.3-astra', name: 'GPT-6.3 Astra' },
+  ]);
+  assert.deepEqual(shown.map(m => [m.id, m.name]), [
+    ['claude-haiku-4-5', 'Claude Haiku 4.5'],
+    ['claude-haiku-5-5', 'Claude Haiku 5.5'],
+    ['gpt-6.3-astra', 'GPT-6.3 Astra'],
+  ]);
+});

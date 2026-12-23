@@ -75,13 +75,17 @@ struct MemoryExtractorParsingTests {
         )
     }
 
-    @Test func theAssistantTurnIsPrefilledAndTheCallStaysSmall() {
+    @Test func claudeGetsASchemaAndTheCallStaysSmall() {
         let exchange = MemoryExtractor.exchangeText(user: "I prefer dark mode", assistant: "Noted.")
         let body = MemoryExtractor.requestBody(exchange: exchange, model: MemoryExtractor.classifierModel(configured: "claude-sonnet-4-6"))
         let messages = body["messages"] as? [[String: String]]
         #expect(JSONSerialization.isValidJSONObject(body))
-        #expect(messages?.last?["content"] == "{")
-        #expect((body["max_tokens"] as? Int) == 200)
+        #expect(messages?.last?["role"] == "user")
+        #expect((body["thinking"] as? [String: String])?["type"] == "disabled")
+        #expect((body["output_config"] as? [String: Any])?["format"] != nil)
+        #expect((body["max_tokens"] as? Int) == 300)
+        let localBody = MemoryExtractor.requestBody(exchange: exchange, model: "local-llama")
+        #expect((localBody["messages"] as? [[String: String]])?.last?["content"] == "{")
         #expect((body["model"] as? String) == VoiceIntentClassifier.classifierModel)
         #expect(MemoryExtractor.classifierModel(configured: "local-llama") == "local-llama")
     }
