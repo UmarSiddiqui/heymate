@@ -40,6 +40,12 @@ extension CompanionManager: MateRoutineRunning {
 
     func finishMateLaunch() {
         let defaultID = mateDirectory.defaultMateID
+        MatesMode.resolveOnFirstLaunch(mates: mateDirectory.mates)
+        matesEnabled = MatesMode.isEnabled
+        // Talk and typed chat are one HeyMate now, so they share one memory.
+        if memoryRepository.reassignOwner(from: MemoryContext.heyMateTalkOwnerID, to: defaultID) {
+            memoryItems = memoryRepository.loadAll()
+        }
         let loaded = chatHistoryStore.loadAll()
         savedChats = rememberConversationsEnabled ? loaded : []
         if rememberConversationsEnabled,
@@ -110,6 +116,25 @@ extension CompanionManager: MateRoutineRunning {
         openMate(id: defaultID)
     }
 
+    /// HeyMate itself, whichever agent's chat is open.
+    var heyMate: Mate? { mateDirectory.mates.first { $0.id == mateDirectory.defaultMateID } }
+
+    /// The chat window on HeyMate's running conversation, or on the chat a
+    /// job belongs to.
+    func openHeyMateThread(_ owner: AgentChatOwner? = nil) {
+        if let owner {
+            // Opening the same mate again would cut off a reply in progress.
+            if (activeMateID ?? mateDirectory.defaultMateID) != owner.mateID { openMate(id: owner.mateID) }
+            openChat(id: owner.chatID)
+            if usesDayThread { focusedMateResultMessageID = currentChat.messages.last?.id }
+        } else {
+            bindHeyMateTalkThread()
+            focusMainHeyMateForShortcut()
+            if !heyMateTalkSession.messages.isEmpty { openChat(id: heyMateTalkSession.id) }
+        }
+        openDesktopWindow(section: .chat)
+    }
+
     /// A blank conversation with main HeyMate, leaving any open mate chat.
     func startNewMainChat() {
         let defaultID = mateDirectory.defaultMateID
@@ -149,6 +174,9 @@ extension CompanionManager: MateRoutineRunning {
         var created = mate
         created.faceAssetName = faceAssetName ?? BlobatarCharacter.automaticToken
         guard mateDirectory.upsertMate(created) else { return nil }
+        HeyMateAnalytics.track(.featureUsed(.mateCreated))
+        // Making an agent is opting in to agents: show the one just made.
+        if !matesEnabled { matesEnabled = true }
         ensureMateFolder(id: mate.id)
         let saved = mateDirectory.mates.first { $0.id == mate.id } ?? created
         var firstChat = MateFirstMoment.chat(for: saved)
@@ -537,6 +565,7 @@ extension CompanionManager: MateRoutineRunning {
     @discardableResult
     func addRoutine(_ routine: MateRoutine) -> Bool {
         guard mateDirectory.addRoutine(routine) else { return false }
+        HeyMateAnalytics.track(.featureUsed(.routineCreated))
         syncMatePublications()
         return true
     }

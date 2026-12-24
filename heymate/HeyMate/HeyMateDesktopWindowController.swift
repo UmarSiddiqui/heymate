@@ -57,6 +57,10 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         isVisible && window?.isMiniaturized == false && !(window is AttachedDesktopPanel) && section == .chat
     }
 
+    /// The person is looking at the chat in its own window, so what HeyMate
+    /// says doesn't also need to drop from the notch.
+    var isChatInFront: Bool { isShowingDetachedChat && window?.isKeyWindow == true && NSApp.isActive }
+
     /// True while the panel hanging from the notch is on screen.
     var isAttachedPanelVisible: Bool { (window as? AttachedDesktopPanel)?.isVisible == true }
 
@@ -122,7 +126,7 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         oldWindow.close()
         isSwitchingPlacement = false
         window = nil
-        companionManager?.openDesktopWindow(section: .settings)
+        companionManager?.openDesktopWindow(section: section)
     }
 
     func toggle(initialSection: DesktopSection = .chat) {
@@ -133,6 +137,18 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// The page inside a plain view. As the window's own content view SwiftUI
+    /// also sets the window's size, and pushed it taller during a resize.
+    static func windowContent(_ page: some View, size: CGSize) -> NSView {
+        let host = NSHostingView(rootView: page)
+        host.sizingOptions = []
+        let content = NSView(frame: NSRect(origin: .zero, size: size))
+        host.frame = content.bounds
+        host.autoresizingMask = [.width, .height]
+        content.addSubview(host)
+        return content
+    }
+
     private func makeWindow(
         companionManager: CompanionManager,
         initialSection: DesktopSection
@@ -140,6 +156,11 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         let rootView = DesktopRootView(
             companionManager: companionManager,
             initialSection: initialSection,
+            isOrdinaryWindow: true,
+            onAttach: { [weak self] section in
+                self?.section = section
+                self?.setAttached(true)
+            },
             onSectionChange: { [weak self] section in
                 self?.section = section
                 self?.companionManager?.desktopChatVisibilityChanged()
@@ -154,7 +175,7 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         )
         newWindow.title = "HeyMate"
         newWindow.contentMinSize = Self.minimumContentSize
-        newWindow.contentView = NSHostingView(rootView: rootView)
+        newWindow.contentView = Self.windowContent(rootView, size: Self.defaultContentSize)
         newWindow.delegate = self
         newWindow.isReleasedWhenClosed = false
 
@@ -168,24 +189,6 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
         // black (or white) as the page instead of AppKit's default gray.
         newWindow.backgroundColor = NSColor(DS.Colors.background)
 
-        // Beside the traffic lights: put the window back under the notch.
-        let attachButton = NSButton(
-            image: NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "Attach to notch")
-                ?? NSImage(),
-            target: self,
-            action: #selector(attachToNotch)
-        )
-        attachButton.bezelStyle = .accessoryBarAction
-        attachButton.isBordered = false
-        attachButton.toolTip = "Attach to notch"
-        attachButton.contentTintColor = .secondaryLabelColor
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .leading
-        accessory.view = NSView(frame: NSRect(x: 0, y: 0, width: 34, height: 28))
-        attachButton.frame = NSRect(x: 6, y: 2, width: 24, height: 24)
-        accessory.view.addSubview(attachButton)
-        newWindow.addTitlebarAccessoryViewController(accessory)
-
         newWindow.setFrameAutosaveName(Self.frameAutosaveName)
         if newWindow.frame.size.width < Self.minimumContentSize.width {
             newWindow.setContentSize(Self.defaultContentSize)
@@ -195,10 +198,6 @@ final class HeyMateDesktopWindowController: NSObject, NSWindowDelegate {
     }
 
     // MARK: NSWindowDelegate
-
-    @objc private func attachToNotch() {
-        setAttached(true)
-    }
 
     // MARK: Attached to the notch
 

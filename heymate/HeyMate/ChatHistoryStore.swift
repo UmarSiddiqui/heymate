@@ -34,6 +34,8 @@ nonisolated struct ChatMessage: Codable, Equatable, Identifiable {
     var routineIDs: [UUID]? = nil
     var activeDocument: ActiveDocumentContext.Coverage? = nil
     var savedModel: String? = nil
+    /// True when the person said it out loud. Nil on older messages.
+    var spoken: Bool? = nil
 
     var hasSavedVisualAnswer: Bool { drawing != nil || savedModel != nil }
 

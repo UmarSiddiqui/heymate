@@ -125,6 +125,19 @@ struct UISnapshotTests {
             try Self.render(OnboardingRootView(tour: tour), size: OnboardingWindowController.contentSize, dark: true,
                             name: "onboarding-\(name)", settle: name == "hello" ? 4.5 : 1.2)
         }
+        // The first screen as a build that can send analytics shows it: told
+        // with the switch on, or asked in Europe. Nothing is ever sent.
+        for asks in [false, true] {
+            let analytics = UsageAnalytics(
+                defaults: try #require(UserDefaults(suiteName: "onboarding-snapshot-\(UUID().uuidString)")),
+                apiKey: "phc_snapshot", requiresExplicitConsent: asks, send: { _ in 200 })
+            let firstRun = OnboardingTour(companionManager: manager, restart: true, analytics: analytics)
+            for done in [false, true] {
+                firstRun.stageForSnapshot(step: .voice, done: done, status: done ? "Ready when you are." : nil)
+                try Self.render(OnboardingRootView(tour: firstRun), size: OnboardingWindowController.contentSize, dark: true,
+                                name: "onboarding-voice-\(asks ? "asks" : "tells")\(done ? "-done" : "")", settle: 1.2)
+            }
+        }
     }
 
     @Test(.enabled(if: outputDirectory != nil))
@@ -410,6 +423,16 @@ struct UISnapshotTests {
             ),
             size: CGSize(width: 520, height: 720), dark: true, name: "agent-edit"
         )
+        var main = manager.mates[0]
+        main.conductsOthers = true
+        manager.mates[0] = main
+        try Self.render(
+            MateSettingsSheet(
+                mate: main, companionManager: manager, initialSection: .proactive,
+                onOpenSection: { _ in }, onSave: { _, _, _, _ in nil }, onDelete: {}
+            ),
+            size: CGSize(width: 860, height: 720), dark: true, name: "agent-proactive"
+        )
     }
 
     /// Renders for the website, in the app's matte dark look. Sample data only; nothing from this Mac.
@@ -476,18 +499,20 @@ struct UISnapshotTests {
             .appendingPathComponent("snapshot-inbox-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: file) }
         let inbox = MateInboxStore(fileURL: file)
-        for spread in [false, true] {
-            let size = spread ? Self.notchSpreadViewport : NotchHomeLayout.restingSize
-            try Self.render(
-                NotchUnifiedHome(companionManager: manager, sizing: NotchHomeSizing(size: size),
-                                 topInset: 38, notchWidth: 200, startsSpread: spread, inbox: inbox)
-                    .background(Color(white: 0.12)),
-                size: size,
-                dark: true,
-                name: spread ? "notch-starters-spread" : "notch-starters-resting",
-                settle: 3
-            )
-        }
+        try Self.render(Self.openNotch(manager, page: .ideas, inbox: inbox), size: Self.notchViewport, dark: true, name: "notch-starters-resting", settle: 3)
+        try Self.render(
+            NotchIdeasDeck(companionManager: manager, sizing: NotchHomeSizing(size: Self.notchSpreadViewport), topInset: 38, inbox: inbox)
+                .background(Color(white: 0.12)),
+            size: Self.notchSpreadViewport, dark: true, name: "notch-starters-spread", settle: 3)
+    }
+
+    static let notchViewport = CGSize(width: 1240, height: 700)
+
+    static func openNotch(_ manager: CompanionManager, page: NotchHomeState.Page, inbox: MateInboxStore) -> some View {
+        let state = NotchHomeState()
+        state.page = page
+        return NotchTalkHome(companionManager: manager, inbox: inbox, state: state, topInset: 38)
+            .background(Color(red: 0.55, green: 0.45, blue: 0.4))
     }
 
     /// The notch home at rest and with the Today deck spread out. The inbox
@@ -501,7 +526,8 @@ struct UISnapshotTests {
         let inbox = MateInboxStore(fileURL: file)
         let now = Date()
         let samples: [(Int, String, String, String, [String])] = [
-            (0, "Find 12 newsletters that review Mac productivity apps", "A pitch list with editor contacts",
+            (0, "Find 12 newsletters that review Mac productivity apps",
+             "Three ready-to-send pitches for the editors and a reply for volunteers, in chat.",
              "Product Hunt · last week's launches", ["Search recent issues", "Pick the best fits", "Draft one pitch each"]),
             (1, "Chart how notch apps priced their Pro plans this month", "A pricing comparison chart",
              "Competitor pages", ["Collect current prices", "Note any changes", "Chart the spread"]),
@@ -513,35 +539,40 @@ struct UISnapshotTests {
         for (index, sample) in samples.enumerated() {
             let mate = manager.mates[sample.0]
             let proposal = MateHeartbeatProposal(
-                id: UUID(), title: sample.1, whyNow: "Spotted during this morning's check-in.", prompt: sample.1,
+                id: UUID(), title: sample.1, whyNow: "Your pitch list stopped at three names. Finishing it gets the launch in front of people who write about apps like this.", prompt: sample.1,
                 needsApproval: nil, createdAt: now.addingTimeInterval(Double(-index * 60)),
-                expiresAt: now.addingTimeInterval(3600), deliverable: sample.2, source: sample.3, plan: sample.4)
+                expiresAt: now.addingTimeInterval(3600), deliverable: sample.2, source: sample.3, plan: sample.4,
+                minutes: 12, reason: [.waiting, .nextStep, .deadline, .unfinished][index],
+                due: index == 2 ? now.addingTimeInterval(4 * 86_400) : nil, score: 9 - index,
+                project: ["HeyMate launch", "Pricing", "HeyMate 1.0.114", "HeyMate launch"][index])
             _ = inbox.record(MateInboxItem(id: proposal.id, mateID: mate.id, mateName: mate.name, chatID: UUID(),
                                            createdAt: proposal.createdAt, resolvedAt: nil, resolutionSummary: nil,
                                            kind: .proposal(proposal)))
         }
-        for spread in [false, true] {
-            let size = spread ? Self.notchSpreadViewport : NotchHomeLayout.restingSize
-            try Self.render(
-                NotchUnifiedHome(companionManager: manager, sizing: NotchHomeSizing(size: size),
-                                 topInset: 38, notchWidth: 200, startsSpread: spread, inbox: inbox)
-                    .background(Color(white: 0.32)),
-                size: size,
-                dark: true,
-                name: spread ? "notch-home-spread" : "notch-home-resting",
-                settle: 3
-            )
-        }
-        // The AI usage card, scrolled to from the bottom pill.
+        try Self.render(Self.openNotch(manager, page: .ideas, inbox: inbox), size: Self.notchViewport, dark: true, name: "notch-home-resting", settle: 3)
         try Self.render(
-            NotchUnifiedHome(companionManager: manager, sizing: NotchHomeSizing(size: NotchHomeLayout.restingSize),
-                             topInset: 38, notchWidth: 200, startsOnUsage: true, inbox: inbox)
+            NotchTodayProposals(companionManager: manager, floating: true, standaloneCard: true, asksAboutProjects: true, inbox: inbox)
+                .padding(20).background(Color.black),
+            size: CGSize(width: 640, height: 370), dark: true, name: "notch-ideas-question", settle: 1)
+        try Self.render(
+            NotchIdeasDeck(companionManager: manager, sizing: NotchHomeSizing(size: Self.notchSpreadViewport), topInset: 38, inbox: inbox)
                 .background(Color(white: 0.32)),
-            size: NotchHomeLayout.restingSize,
-            dark: true,
-            name: "notch-home-usage",
-            settle: 3
-        )
+            size: Self.notchSpreadViewport, dark: true, name: "notch-home-spread", settle: 3)
+        try Self.render(Self.openNotch(manager, page: .usage, inbox: inbox), size: Self.notchViewport, dark: true, name: "notch-home-usage", settle: 3)
+        // The big chat's window goes down to a third of the screen.
+        for width in [440, 604, 760, 1000] as [CGFloat] {
+            let size = CGSize(width: width, height: 860)
+            try Self.render(DayChatView(companionManager: manager, inbox: inbox, page: .ideas, onClose: {}, onDetach: {}),
+                            size: size, dark: true, name: "ideas-\(Int(width))-stack", settle: 1)
+            try Self.render(
+                NotchTodayProposals(companionManager: manager, floating: true, standaloneCard: true, startsSpread: true, inbox: inbox)
+                    .padding(.top, 44).padding(.horizontal, 16).background(.black),
+                size: size, dark: true, name: "ideas-\(Int(width))-spread", settle: 2)
+            try Self.render(DayChatView(companionManager: manager, inbox: inbox, page: .usage, onClose: {}, onDetach: {}),
+                            size: size, dark: true, name: "usage-\(Int(width))", settle: 1)
+            try Self.render(DayChatView(companionManager: manager, inbox: inbox, onClose: {}, onDetach: {}),
+                            size: size, dark: true, name: "chat-\(Int(width))", settle: 1)
+        }
         let asker = manager.mates[1]
         _ = inbox.record(MateInboxItem(id: UUID(), mateID: asker.id, mateName: asker.name, chatID: UUID(),
                                        createdAt: Date(), resolvedAt: nil, resolutionSummary: nil,
@@ -555,6 +586,183 @@ struct UISnapshotTests {
             name: "notch-home-mates",
             settle: 2
         )
+    }
+
+    /// The open notch as HeyMate talking, in each state it can be in, plus
+    /// the resting pill and the spoken caption.
+    /// The day window: several days, both widths, search, a file, work.
+    @Test(.enabled(if: outputDirectory != nil))
+    func dayWindow() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-day-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let doc = folder.appendingPathComponent("Tokyo in March.md")
+        try "# Tokyo in March\n\nThree flights worth taking, door to door.\n\n## ANA 8, March 3\n\nLeaves 11:40, lands 15:55 the next day. **$1,140** return.\n\n- One stop on the way back\n- Two bags included".write(to: doc, atomically: true, encoding: .utf8)
+        let inbox = MateInboxStore(fileURL: folder.appendingPathComponent("inbox.json"))
+        let today = Calendar.current.startOfDay(for: Date())
+        func say(_ role: ChatRole, _ text: String, daysAgo: Int = 0, minute: Int, spoken: Bool = false) -> ChatMessage {
+            var message = ChatMessage(id: UUID(), role: role, text: text, createdAt: today.addingTimeInterval(Double(-daysAgo * 1440 + minute) * 60))
+            if spoken { message.spoken = true }
+            return message
+        }
+        let chatID = UUID()
+        func manager(_ messages: [ChatMessage]) -> CompanionManager {
+            let manager = Self.sampleManager()
+            var session = ChatSession.empty(id: chatID)
+            session.messages = messages
+            manager.savedChats = []
+            manager.heyMateTalkSession = .empty()
+            manager.currentChat = session
+            return manager
+        }
+        func job(_ title: String, _ status: AgentRunStatus) -> AgentRun {
+            var run = AgentRun.queued(id: UUID(), title: title, prompt: title, workspaceURL: folder, executor: .claudeCode, origin: .sandbox,
+                                      createdAt: Date(), chatOwner: AgentChatOwner(mateID: UUID(), chatID: chatID))
+            run.status = status
+            for step in ["Opened Google Flights", "Searched the first week of March"] { run.appendActivity(kind: .progress, text: step) }
+            run.latestAction = "Comparing fares, door to door"
+            run.planText = "I'll tighten your three pitch drafts.\n\n- Keep them under 120 words\n- Leave them as drafts, nothing gets sent"
+            return run
+        }
+        let thread = [
+            say(.user, "book the dentist for friday", daysAgo: 2, minute: 560, spoken: true),
+            say(.assistant, "Friday at 4 is yours. I put it in your calendar with the address.", daysAgo: 2, minute: 561),
+            say(.user, "what did priya say about the launch?", daysAgo: 1, minute: 610),
+            say(.assistant, "She wants it a week later so the video can be **recut**.\n\n- She owns the press list now\n- You're only needed on Thursday", daysAgo: 1, minute: 611),
+            say(.user, "show me the three numbers side by side", daysAgo: 1, minute: 700),
+            say(.assistant, "Here they are.\n\n| Week | Installs | Kept |\n|---|---|---|\n| One | 120 | 61% |\n| Two | 188 | 64% |", daysAgo: 1, minute: 701),
+            say(.user, "why is this chart blank?", minute: 1, spoken: true),
+            say(.assistant, "it's not blank, it's shy. it's reading column C, and your numbers live in B.", minute: 2),
+            say(.user, "find me flights to tokyo in march and put the best three in a doc", minute: 3, spoken: true),
+            say(.assistant, "done. the ANA one on March 3 is the best of them.\n\n<FILES>\n\(doc.path)\n</FILES>", minute: 4),
+        ]
+        // Files are read and the thread scrolls on their own time, so each
+        // window is given a moment instead of a blocked run loop.
+        func shot(_ name: String, _ manager: CompanionManager, width: CGFloat = 1240, height: CGFloat = 800, page: DayChatView.Page = .thread, query: String = "", file: URL? = nil) async throws {
+            guard let directory = Self.outputDirectory else { return }
+            let size = CGSize(width: width, height: height)
+            let view = DayChatView(companionManager: manager, inbox: inbox, page: page, query: query, previewedFile: file, onClose: {}, onDetach: {})
+            let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .seconds(1.2))
+            host.layoutSubtreeIfNeeded()
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("day-\(name).png"))
+        }
+        try await shot("empty", manager([]))
+        let calm = manager(thread)
+        try await shot("calm", calm)
+        try await shot("search", calm, query: "friday")
+        try await shot("nothing", calm, query: "zanzibar")
+        try await shot("file", calm, file: doc)
+        try await shot("yesterday", manager(Array(thread.prefix(6))))
+        let busy = manager(thread)
+        busy.agentRuns = [job("Tokyo in March", .running), job("Tighten the three pitches", .awaitingPlanApproval)]
+        try await shot("busy", busy)
+        try await shot("narrow", busy, width: 620)
+        try await shot("notchsize", calm, width: 769, height: 587)
+        try await shot("usage", calm, page: .usage)
+        try Self.render(Self.openNotch(calm, page: .chat, inbox: inbox), size: Self.notchViewport, dark: true, name: "talk-page-chat", settle: 1.5)
+        let live = manager(Array(thread.dropLast()))
+        live.dispatch(.startListening(.talk))
+        live.dispatch(.finishListening)
+        live.streamingAssistantText = "looking at the first week of March. the ANA one"
+        try await shot("answering", live)
+    }
+
+    @Test(.enabled(if: outputDirectory != nil))
+    func notchTalk() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("snapshot-inbox-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let inbox = MateInboxStore(fileURL: file)
+        let now = Date()
+        let owner = AgentChatOwner(mateID: UUID(), chatID: UUID())
+        func say(_ role: ChatRole, _ text: String, _ ago: Double) -> ChatMessage {
+            ChatMessage(id: UUID(), role: role, text: text, createdAt: now.addingTimeInterval(-ago))
+        }
+        func manager(_ messages: [ChatMessage]) -> CompanionManager {
+            let manager = Self.sampleManager()
+            var session = ChatSession.empty(id: owner.chatID)
+            session.messages = messages
+            manager.heyMateTalkSession = session
+            return manager
+        }
+        func job(_ title: String, _ status: AgentRunStatus, _ ago: Double, chat: Bool = false) -> AgentRun {
+            var run = AgentRun.queued(id: UUID(), title: title, prompt: title, workspaceURL: URL(fileURLWithPath: "/tmp/job"),
+                                      executor: .claudeCode, origin: .sandbox, createdAt: now.addingTimeInterval(-ago),
+                                      chatOwner: chat ? owner : nil)
+            run.status = status
+            for step in ["Opened Google Flights", "Searched the first week of March"] { run.appendActivity(kind: .progress, text: step) }
+            run.latestAction = "Comparing fares, door to door"
+            run.planText = "I'll open your three pitch drafts in Gmail and tighten each one.\n\n- Keep them under 120 words\n- Add the launch numbers\n- Leave them as drafts, nothing gets sent"
+            return run
+        }
+        func shot(_ name: String, _ manager: CompanionManager, ask: Bool = false, beside: Bool = true, width: CGFloat = 1240) throws {
+            try Self.render(
+                NotchTalkHome(companionManager: manager, inbox: inbox, topInset: 38, notesBeside: beside, startsOnAsk: ask)
+                    .background(Color(red: 0.85, green: 0.65, blue: 0.55)),
+                size: CGSize(width: width, height: 700), dark: true, name: "talk-\(name)", settle: 1.2)
+        }
+
+        try shot("greeting", manager([]))
+        let listening = manager([])
+        listening.dispatch(.startListening(.talk))
+        listening.heardText = "why is this chart"
+        try shot("listening", listening)
+        let chart = [say(.user, "why is this chart blank?", 20), say(.assistant, "it's not blank, it's shy. it's reading column C, and your numbers live in B.", 15)]
+        let busy = manager(chart)
+        busy.agentRuns = [job("Tokyo in March", .running, 200), job("Tighten the three pitches", .awaitingPlanApproval, 100)]
+        try shot("answer", busy)
+        try shot("plan", busy, ask: true)
+        try shot("narrow", busy, beside: false, width: 760)
+        let flights = manager([say(.user, "find me flights to tokyo in march and put the best three in a doc", 20), say(.assistant, "on it. I won't book or pay for anything.", 15)])
+        flights.agentRuns = [job("Tokyo in March", .running, 18, chat: true)]
+        try shot("job", flights)
+        try shot("long", manager([say(.user, "what changed in the launch plan?", 20), say(.assistant, String(repeating: "The launch moved a week so the video can be recut. Priya owns the press list now, and Sam is only needed for the last half of Thursday. ", count: 6), 15)]))
+
+        let calling = manager(chart)
+        var request = ConnectorToolApprovalRequest(connectorDisplayName: "Gmail", toolName: "GMAIL_SEND_EMAIL",
+                                                   argumentsSummary: "to: priya\nbody: thursday at 3 works.", risk: .externalSideEffect)
+        request.actions = ["Gmail: Send an email to Priya"]
+        let pending = Task { await calling.connectorToolCoordinator.requestApproval(for: request) }
+        while calling.connectorToolCoordinator.pendingRequest == nil { await Task.yield() }
+        try shot("call", calling)
+        calling.connectorToolCoordinator.denyPendingRequest()
+        _ = await pending.value
+
+        _ = inbox.record(MateInboxItem(id: UUID(), mateID: UUID(), mateName: "HeyMate", chatID: UUID(), createdAt: now, resolvedAt: nil,
+                                       resolutionSummary: nil, kind: .question(prompt: "Which week in March works for Tokyo?", defaultAnswer: nil,
+                                                                               choices: ["The first", "The second", "Either is fine"])))
+        try shot("question", manager([]), ask: true)
+
+        func pill(_ name: String, _ change: (NotchPillModel) -> Void) throws {
+            let model = NotchPillModel()
+            model.showsFace = true
+            model.isOutlineEnabled = false
+            model.occludedTopInset = 38
+            model.hardwareNotchWidth = 200
+            change(model)
+            try Self.render(NotchPillView(model: model).frame(width: 288, height: 44).background(Color(red: 0.85, green: 0.65, blue: 0.55)),
+                            size: CGSize(width: 288, height: 44), dark: true, name: "talk-pill-\(name)")
+        }
+        try pill("resting") { _ in }
+        try pill("waiting") { $0.waitingCount = 1 }
+        try pill("working") { $0.jobMarks = 2 }
+
+        let speaking = manager(chart)
+        speaking.isHeyMateTalkTurn = true
+        speaking.cursorCaptionText = "it's not blank, it's shy. it's reading column C, and your numbers live in B."
+        let height = NotchLayoutMath.captionHeight(textHeight: 46, hasProgress: true) + 38
+        let transition = NotchSurfaceTransitionModel()
+        transition.showWithoutAnimation()
+        let size = CGSize(width: NotchLayoutMath.captionWidth + 20, height: height)
+        try Self.render(NotchCaptionCard(companionManager: speaking, occludedTopInset: 38, layoutSize: size, transitionModel: transition, onClose: {})
+            .background(Color(red: 0.85, green: 0.65, blue: 0.55)), size: size, dark: true, name: "talk-caption")
     }
 
     /// Work on paper: chat task cards in three states, and proposals as

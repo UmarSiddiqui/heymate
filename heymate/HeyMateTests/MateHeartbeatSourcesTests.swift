@@ -82,5 +82,18 @@ struct MateHeartbeatSourcesTests {
                 == ["Release HeyMate 1.0.104"])
         #expect(!MateHeartbeatContext.isTestPrompt("QAnon is not a test word, Qatar trip"))
     }
+
+    @Test(arguments: ["Hi", "Yo what's going on?", "say hello in five words", "Why do cats purr? Answer in two sentences.",
+                      "in one short sentence, why is the sky blue?", "what day is it? one short line."])
+    func smallTalkIsNotSomethingToFollowUp(ask: String) {
+        #expect(MateHeartbeatContext.isSmallTalk(ask))
+    }
+
+    @Test(arguments: ["Fix the Sacred Nepal checkout total", "Plan the Lisbon trip", "Default mate ask",
+                      "Rewrite the three lines under the hero on sayheymate.com",
+                      "Hey can you compare the two cruise options for Ha Long Bay and pick one"])
+    func realAsksStay(ask: String) {
+        #expect(!MateHeartbeatContext.isSmallTalk(ask))
+    }
 }
 

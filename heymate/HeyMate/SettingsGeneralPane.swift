@@ -21,6 +21,7 @@ struct SettingsGeneralPane: View {
     var body: some View {
         SettingsPage(tab: .general, navigation: navigation) {
             presenceSection
+            agentsSection
             updatesSection
             helpSection
         }
@@ -52,6 +53,18 @@ struct SettingsGeneralPane: View {
             SettingsDivider()
             SettingsToggleRow("Presentation mode", subtitle: "Hides task notices and pauses announcements. Approvals wait in chat.", isOn: $presentationMode)
 
+        }
+    }
+
+    // MARK: Agents
+
+    private var agentsSection: some View {
+        SettingsSection("Agents", footer: "Talking and typing always reach HeyMate. Your mates and their chats stay saved while this is off.") {
+            SettingsToggleRow(
+                "Mates",
+                subtitle: "Add more agents, each with its own chat and personality, and let HeyMate hand them work. Off, HeyMate does everything itself.",
+                isOn: $companionManager.matesEnabled
+            )
         }
     }
 

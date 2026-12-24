@@ -16,6 +16,8 @@ final class MateAgentServeConversationClient: VisionConversationClient {
     /// Set for a heartbeat session: the turn runs read-only in the runtime, and
     /// `read` reaches only this folder (the inner nil means no folder at all).
     var heartbeatReadRoot: String??
+    /// A heartbeat nobody is waiting for reasons a step longer.
+    var heartbeatThinksLonger = false
     var toolsDisabled = false
     /// The mate whose remembered approvals apply to this chat's requests.
     var approvalRuleScope: MateApprovalRuleScope?
@@ -342,6 +344,7 @@ final class MateAgentServeConversationClient: VisionConversationClient {
                         workID: chainWorkID, isWorkContinuation: step.isContinuation,
                         allowsContinuation: step.allowsContinuation,
                         heartbeatReadRoot: heartbeatReadRoot,
+                        heartbeatThinksLonger: heartbeatThinksLonger,
                         toolsDisabled: toolsDisabled
                     )
                 },

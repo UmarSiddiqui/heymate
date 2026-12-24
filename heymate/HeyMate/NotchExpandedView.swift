@@ -595,8 +595,10 @@ struct NotchHomeTab: View {
         Group {
             if floats {
                 VStack(alignment: .leading, spacing: 10) {
-                    NotchMatesPeek(companionManager: companionManager)
-                    Divider()
+                    if companionManager.matesEnabled {
+                        NotchMatesPeek(companionManager: companionManager)
+                        Divider()
+                    }
                     typedMessageInputRow
                     activityRows
                 }
@@ -661,8 +663,10 @@ struct NotchHomeTab: View {
                     .scrollIndicators(.hidden)
                     .frame(width: (viewport.size.width - DS.Spacing.lg * 3) / 2)
 
-                    NotchMatesPeek(companionManager: companionManager, availableHeight: columnHeight)
-                        .frame(maxWidth: .infinity)
+                    if companionManager.matesEnabled {
+                        NotchMatesPeek(companionManager: companionManager, availableHeight: columnHeight)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
                 .padding(.horizontal, DS.Spacing.lg)
                 .padding(.vertical, DS.Spacing.sm)

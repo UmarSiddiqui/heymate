@@ -77,8 +77,19 @@ final class NotchCompanionController {
     private var isFloatingWorkspace = false
     /// The Today deck is spread out and the home is at its wide size.
     private var homeSpread = false
-    /// The next home opens with Today's cards already spread out.
-    private var opensHomeSpread = false
+    /// What the open notch holds: its one panel, or today's ideas dealt out
+    /// across the screen.
+    private enum HomeContent: Equatable { case talk, deck }
+    private let homeState = NotchHomeState()
+    private var homeContent: HomeContent = .talk
+    private var installedHomeContent: HomeContent?
+    /// The pointer is on the talk panel or one of its notes. Its window is
+    /// wider than what is drawn, so the window's own bounds can't tell.
+    private var isPointerOnTalkHome = false
+    private var talkContentHeight: CGFloat = 0
+    /// The talk window is as tall as its content only while it drops out of
+    /// the notch and goes back in. In between it has all the room there is.
+    private var talkWindowHasAllRoom = false
     private let homeSizing = NotchHomeSizing(size: NotchHomeLayout.restingSize)
 
     /// Menu-bar home for displays with no notch when the user picks menu-bar
@@ -195,7 +206,10 @@ final class NotchCompanionController {
     /// The person closed the notch caption; it stays closed until this
     /// reply's caption clears.
     private var isCaptionDismissed = false
-    private static let captionFont = NSFont.systemFont(ofSize: 15)
+    private static let captionFont: NSFont = {
+        let plain = NSFont.systemFont(ofSize: 17, weight: .semibold)
+        return plain.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 17) } ?? plain
+    }()
 
     /// Remembered sheet size. Dragging an edge updates it; a double-click
     /// restores `NotchHomeSize.standard`.
@@ -234,6 +248,20 @@ final class NotchCompanionController {
         pillModel.hasUsage = !NotchUsageStore.shared.idleProviders.isEmpty
         pillModel.usageProviderCount = NotchUsageStore.shared.idleProviders.count
         syncPillFrameToModel()
+
+        Publishers.CombineLatest3(companionManager.$agentRuns, MateInboxStore.shared.$items,
+                                  companionManager.connectorToolCoordinator.$pendingRequest)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] runs, items, request in
+                guard let self else { return }
+                let waiting = NotchAsk.all(runs: runs, inbox: items).count + (request == nil ? 0 : 1)
+                let marks = runs.filter { !$0.status.isTerminal && !$0.status.needsUser }
+                    .max { $0.createdAt < $1.createdAt }.map { NotchJobStep.marks(for: $0) }
+                if pillModel.waitingCount != waiting { pillModel.waitingCount = waiting }
+                if pillModel.jobMarks != marks { pillModel.jobMarks = marks }
+                syncPillFrameToModel()
+            }
+            .store(in: &cancellables)
 
         Publishers.CombineLatest(MateInboxStore.shared.$items, companionManager.$mates)
             .receive(on: DispatchQueue.main)
@@ -327,12 +355,19 @@ final class NotchCompanionController {
         return true
     }
 
-    /// Press ctrl+command: open compact chat (or collapse it if that's
-    /// already what's showing). Always pinned so typing isn't interrupted
+    /// Press ctrl+command: open the notch ready to type (or collapse it if
+    /// that's already what's showing). Always pinned so typing isn't interrupted
     /// by a mouse-exit collapse.
     func toggleCompactChat() {
-        if isExpanded, presentedSurface == .compactChat, expandedPanel?.isVisible == true {
+        if isTalkHomeOpen || (isExpanded && presentedSurface == .compactChat && expandedPanel?.isVisible == true) {
             collapseAndUnpin()
+        } else if companionManager?.hasCompletedOnboarding == true {
+            // One notch: typing happens where talking does.
+            companionManager?.focusMainHeyMateForShortcut()
+            companionManager?.activateConnectorsIfNeeded()
+            homeContent = .talk
+            homeState.page = .talk
+            presentSurface(.fullCard, pinned: true)
         } else {
             companionManager?.focusMainHeyMateForShortcut()
             companionManager?.activateConnectorsIfNeeded()
@@ -438,6 +473,8 @@ final class NotchCompanionController {
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] pendingRequest in
+                // The chat shows the same card, right where they are.
+                if pendingRequest != nil, self?.isChatShowingWork == true { return }
                 self?.handleApprovalChanged(isPending: pendingRequest != nil)
             }
             .store(in: &cancellables)
@@ -447,7 +484,12 @@ final class NotchCompanionController {
             .filter { $0 }
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.expandPinned()
+                guard let self else { return }
+                if isChatShowingWork {
+                    self.companionManager?.shouldRevealAgentsTab = false
+                } else {
+                    expandPinned()
+                }
             }
             .store(in: &cancellables)
 
@@ -539,7 +581,8 @@ final class NotchCompanionController {
             return
         }
         guard Self.isEnabled, !isCaptionDismissed, !isTransitioning else { return }
-        if !companionManager.isHeyMateTalkTurn, companionManager.isDetachedChatTranscriptVisible {
+        if companionManager.isDayThreadInFront
+            || (!companionManager.isHeyMateTalkTurn && companionManager.isDetachedChatTranscriptVisible) {
             if isExpanded, presentedSurface == .caption {
                 collapseAndUnpin(dismissCaption: false)
             }
@@ -607,6 +650,9 @@ final class NotchCompanionController {
         pillModel.isSilentModeEnabled = companionManager.isSilentModeEnabled
         pillModel.reducesMotion = prefersReducedMotion
         pillModel.activity = companionManager.activeNotchActivity
+        pillModel.state = companionManager.state
+        pillModel.heyMate = companionManager.hasCompletedOnboarding ? companionManager.heyMate : nil
+        pillModel.showsFace = companionManager.hasCompletedOnboarding
 
         guard !isExpanded, !isTransitioning else { return }
         syncPillFrameToModel()
@@ -871,8 +917,9 @@ final class NotchCompanionController {
                     showsStatus: pillModel.showsStatusText,
                     usageProviderCount: pillModel.showsStatusText ? 0 : pillModel.usageProviderCount,
                     voiceOnly: pillModel.voiceState != .idle,
-                    speaking: pillModel.voiceState == .responding,
-                    hasTodaySuggestions: pillModel.todaySuggestionCount > 0
+                    speaking: pillModel.voiceState == .responding && !pillModel.showsFace,
+                    hasTodaySuggestions: pillModel.todaySuggestionCount > 0,
+                    showsFace: pillModel.showsFace
                 ), on: screen),
                 isOutlineEnabled: outlineEnabled
             )
@@ -884,8 +931,9 @@ final class NotchCompanionController {
                     showsStatus: pillModel.showsStatusText,
                     usageProviderCount: pillModel.showsStatusText ? 0 : pillModel.usageProviderCount,
                     voiceOnly: pillModel.voiceState != .idle,
-                    speaking: pillModel.voiceState == .responding,
-                    hasTodaySuggestions: pillModel.todaySuggestionCount > 0
+                    speaking: pillModel.voiceState == .responding && !pillModel.showsFace,
+                    hasTodaySuggestions: pillModel.todaySuggestionCount > 0,
+                    showsFace: pillModel.showsFace
                 ),
                 on: screen
             ),
@@ -923,10 +971,30 @@ final class NotchCompanionController {
         presentedSurface == .fullChat && expandedPanel?.isVisible == true
     }
 
-    /// The floating home with Today's suggestions dealt out, as "See all" asks.
+    /// Today's suggestions dealt out, as "See all" asks.
     func openTodaySpread() {
-        opensHomeSpread = true
+        homeContent = .deck
         presentSurface(.fullCard, pinned: true, takesKey: true)
+    }
+
+    /// The dealt ideas were stacked again: back to the notch they came from.
+    private func returnToIdeasPage() {
+        guard isExpanded, isFloatingWorkspace, installedHomeContent == .deck else { return }
+        homeContent = .talk
+        homeState.page = .ideas
+        presentSurface(.fullCard, pinned: true, takesKey: true)
+    }
+
+    /// The day thread is open, in the notch or in its own window, with
+    /// anything that needs the person right beside it.
+    private var isChatShowingWork: Bool {
+        guard let companionManager else { return false }
+        return companionManager.isDayThreadInFront || (isFullChatVisible && companionManager.usesDayThread)
+    }
+
+    /// The open notch is showing HeyMate itself, so a turn plays out there.
+    var isTalkHomeOpen: Bool {
+        isExpanded && isFloatingWorkspace && installedHomeContent == .talk && expandedPanel?.isVisible == true
     }
 
     /// True while the floating home or the notch card is open.
@@ -992,7 +1060,7 @@ final class NotchCompanionController {
     private func captionFrame(for screen: NSScreen) -> CGRect? {
         let height = NotchLayoutMath.captionHeight(
             textHeight: captionTextHeight(CaptionText.display(companionManager?.cursorCaptionText ?? "")),
-            hasProgress: companionManager?.cursorCaptionProgress != nil,
+            hasProgress: companionManager?.captionLead != nil,
             hasReel: companionManager?.cursorCaptionReel != nil
         )
         if let housing = notchHousing(for: screen),
@@ -1197,6 +1265,9 @@ final class NotchCompanionController {
             pillModel.reducesMotion = prefersReducedMotion
             syncAgentStatus(companionManager.agentRuns.map(NotchCompactStatus.Snapshot.init(run:)))
             pillModel.activity = companionManager.activeNotchActivity
+            pillModel.state = companionManager.state
+            pillModel.heyMate = companionManager.hasCompletedOnboarding ? companionManager.heyMate : nil
+            pillModel.showsFace = companionManager.hasCompletedOnboarding
         }
 
         let hostingView = NotchInteractionHostingView(
@@ -1264,14 +1335,22 @@ final class NotchCompanionController {
         )
     }
 
-    private func presentFloatingHome(on screen: NSScreen, companionManager: CompanionManager, takesKey: Bool) {
-        showFloatingBackdrop(on: screen)
+    private func presentFloatingHome(on screen: NSScreen, companionManager: CompanionManager, takesKey: Bool, startsOnAsk: Bool) {
         let panel = expandedPanel ?? makeExpandedPanel()
         expandedPanel = panel
         homeSpread = false
-        installUnifiedHome(in: panel, on: screen, companionManager: companionManager)
-        opensHomeSpread = false
-        layoutFloatingHome(on: screen, opening: true)
+        installedHomeContent = homeContent
+        // Going between the notch and the dealt ideas swaps in place.
+        let isSwap = floatingHomeBackdrop != nil
+        if !isSwap { showFloatingBackdrop(on: screen) }
+        switch homeContent {
+        case .talk:
+            installTalkHome(in: panel, on: screen, companionManager: companionManager, startsOnAsk: startsOnAsk)
+        case .deck:
+            homeSpread = true
+            installIdeasDeck(in: panel, on: screen, companionManager: companionManager)
+        }
+        layoutFloatingHome(on: screen, opening: !isSwap)
         if notchHousing(for: screen) != nil { pillPanel?.orderFrontRegardless() }
         if takesKey { panel.makeKeyAndOrderFront(nil) }
     }
@@ -1292,26 +1371,73 @@ final class NotchCompanionController {
         backdrop.orderFrontRegardless()
     }
 
-    private func installUnifiedHome(in panel: NSPanel, on screen: NSScreen, companionManager: CompanionManager) {
+    private func installTalkHome(in panel: NSPanel, on screen: NSScreen, companionManager: CompanionManager, startsOnAsk: Bool) {
+        panel.animationBehavior = .none
+        panel.title = "HeyMate"
+        panel.hasShadow = false
+        panel.acceptsMouseMovedEvents = true
+        isPointerOnTalkHome = false
+        talkContentHeight = 420
+        let host = NotchInteractionHostingView(rootView: AnyView(
+            NotchTalkHome(
+                companionManager: companionManager,
+                state: homeState,
+                topInset: notchHousing(for: screen)?.inset ?? 0,
+                notesBeside: NotchTalkLayout.notesFitBeside(screenWidth: screen.visibleFrame.width),
+                maximumHeight: screen.visibleFrame.height - NotchHomeLayout.gap,
+                startsOnAsk: startsOnAsk,
+                onClose: { [weak self] in self?.collapseAndUnpin() },
+                onPointerInside: { [weak self] inside in self?.talkPointerMoved(inside: inside) },
+                onContentHeight: { [weak self] height in self?.fitTalkHome(to: height) },
+                onSpreadIdeas: { [weak self] in
+                    // After the click's own update: this swaps its view out.
+                    Task { @MainActor in self?.openTodaySpread() }
+                })
+            .alwaysDarkSurface()
+        ))
+        host.sizingOptions = []
+        host.onClick = { [weak self, weak panel] in
+            guard let self else { return }
+            // The window is wider than what is drawn. A click on nothing puts
+            // the notch away, like a click anywhere else on the screen.
+            guard isPointerOnHome(NSEvent.mouseLocation) else {
+                collapseAndUnpin()
+                return
+            }
+            isPinned = true
+            cancelPendingGraceCollapse()
+            panel?.makeKey()
+        }
+        panel.contentView = host
+    }
+
+    private func talkPointerMoved(inside: Bool) {
+        guard isPointerOnTalkHome != inside else { return }
+        isPointerOnTalkHome = inside
+        if inside { handleExpandedCardMouseEnter() } else { handleExpandedCardMouseExit() }
+    }
+
+    /// Where the drawing ends, for clicks and hovering. The window itself is
+    /// already as tall as it can be: resizing it under a moving panel threw
+    /// everything down by the difference for a frame.
+    private func fitTalkHome(to height: CGFloat) {
+        guard height > 1 else { return }
+        talkContentHeight = height
+    }
+
+    private func installIdeasDeck(in panel: NSPanel, on screen: NSScreen, companionManager: CompanionManager) {
         panel.animationBehavior = .none
         panel.title = "HeyMate Home"
         panel.hasShadow = false
         panel.acceptsMouseMovedEvents = true
-        let docked = notchHousing(for: screen) != nil
-        homeSizing.size = homeFrame(on: screen, spread: false).size
+        homeSizing.size = homeFrame(on: screen, spread: true).size
         let host = NotchInteractionHostingView(rootView: AnyView(
-            NotchUnifiedHome(
+            NotchIdeasDeck(
                 companionManager: companionManager,
                 sizing: homeSizing,
-                topInset: docked ? notchHousing(for: screen)?.inset ?? 0 : 0,
-                notchWidth: docked ? workspaceAnchor(on: screen).width : 0,
+                topInset: notchHousing(for: screen)?.inset ?? 0,
                 onClose: { [weak self] in self?.collapseAndUnpin() },
-                onSpreadChanged: { [weak self] spread in
-                    guard let self, isFloatingWorkspace, spread != homeSpread else { return }
-                    homeSpread = spread
-                    if let screen = currentTargetScreen() { layoutFloatingHome(on: screen) }
-                },
-                startsSpread: opensHomeSpread)
+                onStacked: { [weak self] in Task { @MainActor in self?.returnToIdeasPage() } })
             .alwaysDarkSurface()
         ))
         host.sizingOptions = []
@@ -1338,7 +1464,16 @@ final class NotchCompanionController {
     }
 
     private func homeFrame(on screen: NSScreen, spread: Bool) -> CGRect {
-        pixelAlign(NotchHomeLayout.frame(notch: workspaceAnchor(on: screen), screen: screen.frame,
+        if installedHomeContent == .talk {
+            let docked = notchHousing(for: screen) != nil
+            return pixelAlign(NotchTalkLayout.frame(
+                notchMidX: workspaceAnchor(on: screen).midX,
+                top: docked ? screen.frame.maxY : screen.visibleFrame.maxY - NotchHomeLayout.floatingDrop,
+                visible: screen.visibleFrame,
+                height: talkWindowHasAllRoom ? .greatestFiniteMagnitude : talkContentHeight,
+                besideNotes: NotchTalkLayout.notesFitBeside(screenWidth: screen.visibleFrame.width)), on: screen)
+        }
+        return pixelAlign(NotchHomeLayout.frame(notch: workspaceAnchor(on: screen), screen: screen.frame,
                                          visible: screen.visibleFrame,
                                          docked: notchHousing(for: screen) != nil, spread: spread), on: screen)
     }
@@ -1346,12 +1481,13 @@ final class NotchCompanionController {
     private func layoutFloatingHome(on screen: NSScreen, opening: Bool = false) {
         guard let expandedPanel else { return }
         floatingHomeAnimator.cancel()
+        let animate = !prefersReducedMotion && opening
+        talkWindowHasAllRoom = !animate
         let destination = homeFrame(on: screen, spread: homeSpread)
         let anchor = workspaceAnchor(on: screen)
         // Opening grows out of the notch. Spreading and stacking swap the
         // frame at once: the black panel dissolves or returns in SwiftUI while
         // the cards fly, so a full-screen window never sweeps across.
-        let animate = !prefersReducedMotion && opening
         homeSizing.size = destination.size
         // The home has no panel; a window shadow would outline empty space.
         expandedPanel.hasShadow = false
@@ -1375,7 +1511,14 @@ final class NotchCompanionController {
                 expandedPanel?.alphaValue = min(time / 0.35, 1)
                 self?.floatingHomeBackdrop?.alphaValue = min(time / 0.7, 1)
             },
-            completion: { [weak self] in self?.isTransitioning = false })
+            completion: { [weak self] in
+                guard let self else { return }
+                isTransitioning = false
+                if isTalkHomeOpen, let screen = currentTargetScreen() {
+                    talkWindowHasAllRoom = true
+                    self.expandedPanel?.setFrame(homeFrame(on: screen, spread: false), display: true)
+                }
+            })
     }
 
     private func closeFloatingHome(on screen: NSScreen) {
@@ -1384,6 +1527,10 @@ final class NotchCompanionController {
         let alpha = expandedPanel.alphaValue
         let backdropAlpha = floatingHomeBackdrop?.alphaValue ?? 0
         isTransitioning = true
+        if installedHomeContent == .talk, talkWindowHasAllRoom {
+            talkWindowHasAllRoom = false
+            expandedPanel.setFrame(homeFrame(on: screen, spread: false), display: true)
+        }
         floatingHomeAnimator.animate(panel: expandedPanel,
             to: NotchHomeLayout.launchFrame(for: expandedPanel.frame, from: anchor),
             duration: 0.20, curve: .easeInCubic,
@@ -1397,15 +1544,19 @@ final class NotchCompanionController {
             })
     }
 
-    private func hideFloatingHome() {
+    private func hideFloatingHome(keepsBackdrop: Bool = false) {
         floatingHomeAnimator.cancel()
         homeSpread = false
-        if floatingHomeBackdrop != nil {
+        isPointerOnTalkHome = false
+        if installedHomeContent != nil {
+            installedHomeContent = nil
             // Ordering out a reused window can leave SwiftUI tasks alive.
             expandedPanel?.contentView = nil
         }
-        floatingHomeBackdrop?.orderOut(nil)
-        floatingHomeBackdrop = nil
+        if !keepsBackdrop {
+            floatingHomeBackdrop?.orderOut(nil)
+            floatingHomeBackdrop = nil
+        }
         // The main card is reused for chat and attached surfaces.
         if let expandedPanel, expandedPanel.alphaValue < 1 {
             expandedPanel.orderOut(nil)
@@ -1418,8 +1569,7 @@ final class NotchCompanionController {
             expandPinned()
         } else if isExpanded, presentedSurface == .fullCard, !isFloatingWorkspace,
                   let companionManager, companionManager.hasCompletedOnboarding,
-                  companionManager.computerUseCoordinator.pendingRequest == nil,
-                  companionManager.connectorToolCoordinator.pendingRequest == nil {
+                  companionManager.computerUseCoordinator.pendingRequest == nil {
             presentSurface(.fullCard, pinned: isPinned, takesKey: expandedPanel?.isKeyWindow == true)
         }
     }
@@ -1592,14 +1742,19 @@ final class NotchCompanionController {
         let shouldTakeKey = takesKey ?? pinned
         let opensFloatingWorkspace = surface == .fullCard && companionManager.hasCompletedOnboarding
             && companionManager.computerUseCoordinator.pendingRequest == nil
-            && companionManager.connectorToolCoordinator.pendingRequest == nil
 
+        // The card home has nowhere to show an app's request.
+        if companionManager.connectorToolCoordinator.pendingRequest != nil {
+            homeContent = .talk
+            homeState.page = .talk
+        }
         isPinned = pinned
         isPillHovered = false
 
         let isAlreadyShowingSameSurface = isExpanded
             && presentedSurface == surface
             && opensFloatingWorkspace == isFloatingWorkspace
+            && (!opensFloatingWorkspace || installedHomeContent == homeContent)
             && expandedPanel?.isVisible == true
             && !isTransitioning
 
@@ -1615,7 +1770,7 @@ final class NotchCompanionController {
         if isExpanded, presentedSurface == .connectorSuggestion, surface != .connectorSuggestion {
             companionManager.contextualConnectorSuggestionMonitor.dismissConnectionConfirmation()
         }
-        hideFloatingHome()
+        hideFloatingHome(keepsBackdrop: opensFloatingWorkspace)
         homeSpread = false
         isFloatingWorkspace = opensFloatingWorkspace
         presentedSurface = surface
@@ -1633,8 +1788,9 @@ final class NotchCompanionController {
         installDismissalMonitors()
 
         if opensFloatingWorkspace {
+            let startsOnAsk = companionManager.shouldRevealAgentsTab
             companionManager.shouldRevealAgentsTab = false
-            presentFloatingHome(on: targetScreen, companionManager: companionManager, takesKey: shouldTakeKey)
+            presentFloatingHome(on: targetScreen, companionManager: companionManager, takesKey: shouldTakeKey, startsOnAsk: startsOnAsk)
             return
         }
         if expandedPanel == nil {
@@ -1726,6 +1882,11 @@ final class NotchCompanionController {
         if isExpanded, presentedSurface == .connectorSuggestion {
             companionManager?.contextualConnectorSuggestionMonitor.dismissConnectionConfirmation()
         }
+        if isTalkHomeOpen, wasPinned, let companionManager {
+            // Put away on purpose mid-reply: the caption must not drop the
+            // same words straight back down.
+            isCaptionDismissed = !companionManager.cursorCaptionText.isEmpty
+        }
         let wasFloating = isFloatingWorkspace
         isFloatingWorkspace = false
         isPinned = false
@@ -1804,6 +1965,8 @@ final class NotchCompanionController {
         isTransitioning = false
         isExpanded = false
         isPinned = false
+        homeContent = .talk
+        homeState.page = .talk
         presentedSurface = .fullCard
         // The open workspace holds its original display through retraction.
         // On close the pointer may already be resting on another display.
@@ -1929,8 +2092,7 @@ final class NotchCompanionController {
         }
         // The menu closed with the pointer outside: leave as a normal exit would.
         guard isExpanded, !isPinned, !isAboutPopoverPresented,
-              ![expandedPanel, pillPanel].compactMap({ $0 })
-                .contains(where: { $0.isVisible && $0.frame.contains(NSEvent.mouseLocation) })
+              !isPointerOnHome(NSEvent.mouseLocation)
         else { return }
         scheduleGraceCollapse()
     }
@@ -1942,13 +2104,23 @@ final class NotchCompanionController {
             let delay = self?.isFloatingWorkspace == true ? 320 : Self.mouseExitCollapseGraceMilliseconds
             try? await Task.sleep(nanoseconds: delay * 1_000_000)
             guard !Task.isCancelled, self?.isMenuTracking != true else { return }
-            if let self, isFloatingWorkspace,
-               [expandedPanel, pillPanel].compactMap({ $0 })
-                .contains(where: { $0.isVisible && $0.frame.contains(NSEvent.mouseLocation) }) {
-                return
-            }
+            if let self, isFloatingWorkspace, isPointerOnHome(NSEvent.mouseLocation) { return }
             self?.collapseAndUnpin(catchable: true)
         }
+    }
+
+    private func isPointerOnHome(_ point: NSPoint) -> Bool {
+        if let pillPanel, pillPanel.isVisible, pillPanel.frame.contains(point) { return true }
+        guard let expandedPanel, expandedPanel.isVisible else { return false }
+        if isTalkHomeOpen {
+            // Hover covers the notes; the panel itself is plain geometry, so a
+            // window that opened under a still pointer counts too.
+            let window = expandedPanel.frame
+            let drawn = CGRect(x: window.minX, y: window.maxY - min(talkContentHeight, window.height),
+                               width: window.width, height: min(talkContentHeight, window.height))
+            return isPointerOnTalkHome || NotchTalkLayout.panelFrame(in: drawn).contains(point)
+        }
+        return expandedPanel.frame.contains(point)
     }
 
     private func cancelPendingHoverExpand() {
@@ -2013,7 +2185,9 @@ final class NotchCompanionController {
                         return
                     }
                     guard eventType != .leftMouseUp else { return }
-                    if self.expandedPanel?.frame.contains(clickLocation) == true { return }
+                    // The notch's window is taller than what is drawn in it.
+                    if self.isTalkHomeOpen ? self.isPointerOnHome(clickLocation)
+                        : self.expandedPanel?.frame.contains(clickLocation) == true { return }
                     self.collapseAndUnpin()
                 }
             }

@@ -160,10 +160,10 @@ struct NotchUsageTests {
         func at(_ hour: Int) -> Date {
             calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: hour))!
         }
-        #expect(NotchUnifiedHome.greetingLine(name: "Sam", date: at(8), calendar: calendar) == "Morning, Sam.")
-        #expect(NotchUnifiedHome.greetingLine(name: "Sam", date: at(14), calendar: calendar) == "Afternoon, Sam.")
-        #expect(NotchUnifiedHome.greetingLine(name: "Sam", date: at(22), calendar: calendar) == "Evening, Sam.")
-        #expect(NotchUnifiedHome.greetingLine(name: nil, date: at(2), calendar: calendar) == "Evening.")
+        #expect(NotchGreeting.line(name: "Sam", date: at(8), calendar: calendar) == "Morning, Sam.")
+        #expect(NotchGreeting.line(name: "Sam", date: at(14), calendar: calendar) == "Afternoon, Sam.")
+        #expect(NotchGreeting.line(name: "Sam", date: at(22), calendar: calendar) == "Evening, Sam.")
+        #expect(NotchGreeting.line(name: nil, date: at(2), calendar: calendar) == "Evening.")
     }
 
     @Test func todayDeckSettlesInBothDirectionsAndUsesTheLiveGalleryCount() {

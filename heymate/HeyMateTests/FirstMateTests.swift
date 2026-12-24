@@ -154,6 +154,29 @@ struct FirstMateTests {
         #expect(!block.contains("- Nova —") == false || block.contains("Nova"))
     }
 
+    @Test func soloHeyMateDoesItsOwnWorkWithTheTalkPersona() {
+        var heyMate = mate(name: "HeyMate", conducts: true)
+        heyMate.soul = Mate.firstMateSoul
+        heyMate.job = Mate.defaultJob
+        let block = FirstMateBrief.promptBlock(
+            mate: heyMate, others: [heyMate, mate(name: "Nova")], memoryExcerpts: [],
+            meetingNotesAreOn: false, matesEnabled: false
+        )
+        #expect(block.contains(CompanionPrompts.heyMateTalkPersona))
+        #expect(!block.contains(Mate.firstMateSoul))
+        #expect(block.contains("start_mate_work"))
+        #expect(block.contains(FirstMateBrief.soloJob))
+        #expect(!block.contains("send_to_mate"))
+        #expect(!block.contains("Nova"))
+
+        heyMate.soul = "Dry and formal."
+        let custom = FirstMateBrief.promptBlock(
+            mate: heyMate, others: [heyMate], memoryExcerpts: [], meetingNotesAreOn: false, matesEnabled: false
+        )
+        #expect(custom.contains("Dry and formal."))
+        #expect(!custom.contains(CompanionPrompts.heyMateTalkPersona))
+    }
+
     @Test func firstMateKeepsItsOwnNoteWithoutReadingSpecialistNotes() {
         var first = mate(name: "First Mate", conducts: true)
         first.memoryNote = "Give me a short morning briefing."

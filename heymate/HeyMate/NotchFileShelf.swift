@@ -65,6 +65,7 @@ final class NotchFileShelf: ObservableObject {
         pending.insert(contentsOf: copies, at: 0)
         feedback = copies.count == candidates.count ? nil : "Added \(copies.count) of \(candidates.count) files."
         lastDrop = UUID()
+        HeyMateAnalytics.track(.featureUsed(.fileShelved))
         return true
     }
 

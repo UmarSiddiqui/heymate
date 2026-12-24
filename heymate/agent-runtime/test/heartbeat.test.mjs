@@ -30,6 +30,8 @@ test('heartbeat options are validated', () => {
   assert.deepEqual(heartbeatOptions({}), { readRoot: null });
   assert.throws(() => heartbeatOptions({ read_root: 'relative' }), /Invalid heartbeat/);
   assert.throws(() => heartbeatOptions('yes'), /Invalid heartbeat/);
+  assert.deepEqual(heartbeatOptions({ effort: 'medium' }), { readRoot: null, effort: 'medium' });
+  assert.throws(() => heartbeatOptions({ effort: 'max' }), /Invalid heartbeat/);
 });
 
 test('a heartbeat submit runs on a read-only, bounded session that never continues', async t => {
@@ -53,7 +55,7 @@ test('a heartbeat submit runs on a read-only, bounded session that never continu
   assert.equal(created.length, 1);
   assert.deepEqual(created[0].heartbeat, { readRoot: root });
   assert.equal(created[0].limits, heartbeatLimits);
-  assert.ok(heartbeatLimits.steps < 60 && heartbeatLimits.ms < 280000);
+  assert.ok(heartbeatLimits.steps < 60 && heartbeatLimits.ms < 150000, 'ends before the app cancels it');
   const names = created[0].tools.map(t => t.name);
   for (const forbidden of ['ask_user', 'note_write', 'note_insert']) assert.ok(!names.includes(forbidden), forbidden);
   for (const allowed of ['note_read', 'web_search', 'web_fetch']) assert.ok(names.includes(allowed), allowed);

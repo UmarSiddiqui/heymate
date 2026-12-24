@@ -172,6 +172,22 @@ final class FileMemoryRepository: MemoryRepository {
         persist()
     }
 
+    /// Moves every memory one owner holds to another. Each owner keeps one
+    /// rolling summary, so the newer of the two survives. True if anything moved.
+    @discardableResult
+    func reassignOwner(from source: UUID, to target: UUID) -> Bool {
+        guard source != target, items.contains(where: { $0.mateID == source }) else { return false }
+        invalidateSearch()
+        let summaries = items.filter { $0.kind == .sessionSummary && ($0.mateID == source || $0.mateID == target) }
+        let keptSummaryID = summaries.max { $0.createdAt < $1.createdAt }?.id
+        items.removeAll { $0.kind == .sessionSummary && ($0.mateID == source || $0.mateID == target) && $0.id != keptSummaryID }
+        for index in items.indices where items[index].mateID == source {
+            items[index].mateID = target
+        }
+        persist()
+        return true
+    }
+
     func delete(id: UUID) {
         forgettingRevision &+= 1
         invalidateSearch()

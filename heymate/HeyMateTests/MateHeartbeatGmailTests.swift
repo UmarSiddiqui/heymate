@@ -23,7 +23,8 @@ struct MateHeartbeatGmailTests {
             await requests.add(endpoint)
             let data: String
             if endpoint == Self.endpoint {
-                #expect(query == ["q": "in:inbox is:unread", "maxResults": "10", "fields": "messages(id,threadId)"])
+                #expect(query == ["q": "in:inbox is:unread newer_than:14d -category:promotions -category:social -category:forums",
+                                   "maxResults": "20", "fields": "messages(id,threadId)"])
                 data = """
                 {"messages":[{"id":"newest","threadId":"release"},{"id":"duplicate","threadId":"release"},
                   {"id":"archived"},{"id":"now-read"},{"id":"older"},{"id":"../invalid"},{"id":"unavailable"}]}
@@ -52,11 +53,22 @@ struct MateHeartbeatGmailTests {
         #expect(await requests.endpoints.count == 6)
         #expect(subjects == ["Release prep this week", "Review checklist"])
         let context = MateHeartbeatContext.render(.init(mateName: "Planner", job: "", soul: "", unreadGmailSubjects: subjects, now: .now))
-        #expect(context.contains("Unread Gmail inbox (subjects only)"))
+        #expect(context.contains("Unread Gmail inbox (subjects only;"))
         #expect(context.contains("Release prep this week"))
         #expect(!context.contains("PRIVATE"))
         #expect(!context.contains("Archived subject"))
         #expect(!context.contains("Read subject"))
+    }
+
+    @Test func gmailCategoriesDecideWhatIsWorthAnIdea() {
+        let person = ["INBOX", "UNREAD", "CATEGORY_PERSONAL"], notice = ["INBOX", "UNREAD", "CATEGORY_UPDATES"]
+        #expect(MateHeartbeatGmail.line(subject: "Lunch on Friday?", labels: person) == "Lunch on Friday?")
+        #expect(MateHeartbeatGmail.line(subject: "Perth Scorchers, plus many more!", labels: ["INBOX", "CATEGORY_PROMOTIONS"]) == nil)
+        #expect(MateHeartbeatGmail.line(subject: "Important updates to our privacy policy", labels: notice) == nil)
+        #expect(MateHeartbeatGmail.line(subject: "Your Copilot experience is changing", labels: notice) == nil)
+        #expect(MateHeartbeatGmail.line(subject: "Old Dashboard is going away on January 15", labels: notice)
+            == "Automated notice · Old Dashboard is going away on January 15")
+        #expect(MateHeartbeatGmail.line(subject: "Your payment failed", labels: notice) != nil)
     }
 
     @Test(arguments: [200, 403, 429])

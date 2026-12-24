@@ -64,6 +64,14 @@ extension CompanionManager {
         }
     }
 
+    /// The small line over the caption: which step this is, or what was asked.
+    var captionLead: String? {
+        if let cursorCaptionProgress { return cursorCaptionProgress }
+        guard isHeyMateTalkTurn, let asked = heyMateTalkSession.messages.last(where: { $0.role == .user }),
+              Date().timeIntervalSince(asked.createdAt) < NotchExchange.freshness else { return nil }
+        return NotchWords.oneLine(asked.visibleText, limit: 90)
+    }
+
     /// Hides the caption at once. An interrupted reply never reaches its
     /// linger timer, so whatever stops it must clear the caption itself.
     func clearCursorCaption() {

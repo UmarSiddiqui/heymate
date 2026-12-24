@@ -16,6 +16,7 @@ struct MateSettingsProactivePane: View {
     @ObservedObject private var heartbeats = MateHeartbeatStore.shared
     @ObservedObject private var settings = MateAgentSettingsStore.shared
     @State private var heartbeatNotice: String?
+    @AppStorage(MateHeartbeatProjects.preferenceKey) private var readsProjects: Bool?
     @State private var wakeKind: MateWakeKind?
     @State private var wakeMatch: String
     @State private var wakeProblem: String?
@@ -57,11 +58,13 @@ struct MateSettingsProactivePane: View {
         let entry = heartbeats.mate(mate.id)
         return SettingsSection(
             "Check-ins",
-            footer: "Each check-in is one short, read-only turn on your plan, at most \(MateHeartbeatSchedule.slotsPerDay) a day. Check now and check-ins you turn on for this agent can read connected calendar and task titles and unread Gmail subjects. Check-ins never read your screen, clipboard or mail bodies."
+            footer: "Each check-in is one short, read-only turn on your plan\(mate.conductsOthers ? "" : ", at most \(MateHeartbeatSchedule.slotsPerDay) a day"). Check now and check-ins you turn on for this agent can read connected calendar and task titles and unread Gmail subjects, plus your recent projects if you allow it here. Check now also sees the name of the app, window and web page in front. Check-ins never read what is on your screen, your clipboard, code or mail bodies."
         ) {
             SettingsToggleRow(
-                "Propose work on its own",
-                subtitle: heartbeats.state.globalEnabled ? "Ideas land in Waiting on You for a yes." : "Check-ins are off for every agent.",
+                mate.conductsOthers ? "Look for ideas every morning" : "Propose work on its own",
+                subtitle: !heartbeats.state.globalEnabled ? "Check-ins are off for every agent."
+                    : mate.conductsOthers ? "Once a day, when you first use your Mac after \(MateHeartbeatSchedule.morningHour):00. Uses one turn on your plan."
+                    : "Ideas land in Waiting on You for a yes.",
                 isOn: Binding(
                     get: { companionManager.isHeartbeatEnabled(for: mate) },
                     set: { companionManager.setHeartbeatEnabled($0, mateID: mate.id) }
@@ -81,6 +84,15 @@ struct MateSettingsProactivePane: View {
             }
             if let heartbeatNotice {
                 SettingsInlineHelp(heartbeatNotice, tone: .attention).settingsRowContentInsets()
+            }
+            if mate.conductsOthers {
+                SettingsDivider()
+                SettingsToggleRow(
+                    "Look at my recent projects",
+                    subtitle: "Folder names, commit titles and notes you changed in folders you used Claude Code or Codex in this week, and the names of documents you opened. Sent only to your AI.",
+                    isOn: Binding(get: { readsProjects == true }, set: { readsProjects = $0 })
+                )
+                .mateSettingsAnchor("proactive.projects")
             }
             SettingsDivider()
             SettingsToggleRow(

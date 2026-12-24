@@ -27,6 +27,35 @@ struct ChatTurnNavigationTests {
         #expect(manager.stopPhoneReply(mateID: mate.id, chatID: chatID, turnID: second) != nil)
     }
 
+    /// The day window shows every chat, so a moment can go from one that
+    /// isn't open. The open chat and the rest of that one stay as they were.
+    @Test func aMomentCanBeDeletedFromAChatThatIsNotOpen() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        func session(_ texts: [String]) -> ChatSession {
+            var session = ChatSession.empty(id: UUID())
+            session.mateID = manager.mateDirectory.defaultMateID
+            session.messages = texts.enumerated().map {
+                ChatMessage(id: UUID(), role: $0.offset.isMultiple(of: 2) ? .user : .assistant, text: $0.element, createdAt: Date())
+            }
+            return session
+        }
+        let older = session(["one", "a", "two", "b"]), short = session(["three", "c"]), open = session(["now", "d"])
+        for chat in [older, short, open] { manager.chatHistoryStore.upsert(chat) }
+        manager.savedChats = manager.chatHistoryStore.loadAll()
+        manager.currentChat = open
+
+        manager.deleteThreadMessages(Set(older.messages.prefix(2).map(\.id)), chatID: older.id)
+        #expect(manager.savedChats.first { $0.id == older.id }?.messages.map(\.text) == ["two", "b"])
+        #expect(manager.chatHistoryStore.session(id: older.id)?.messages.map(\.text) == ["two", "b"])
+        manager.deleteThreadMessages(Set(short.messages.map(\.id)), chatID: short.id)
+        #expect(manager.chatHistoryStore.session(id: short.id) == nil)
+        #expect(manager.currentChat.messages.map(\.text) == ["now", "d"])
+        manager.deleteThreadMessages([open.messages[1].id], chatID: open.id)
+        #expect(manager.currentChat.messages.map(\.text) == ["now"])
+    }
+
     @Test func phoneDraftSurvivesUntilFirstMessageWithHistoryEnabled() throws {
         let fixture = try Fixture()
         defer { fixture.cleanUp() }
@@ -452,7 +481,7 @@ struct ChatTurnNavigationTests {
         _ = manager.mateDirectory.upsertMate(mate)
         manager.memoryRepository.updateSessionSummary(mateID: mate.id, text: "Pixel project is a blue logo.")
         manager.memoryRepository.updateSessionSummary(
-            mateID: MemoryContext.heyMateTalkOwnerID, text: "Talk remembers the red bike."
+            mateID: manager.mateDirectory.defaultMateID, text: "Talk remembers the red bike."
         )
         manager.memoryItems = manager.memoryRepository.loadAll()
         manager.openMate(id: mate.id)
@@ -474,8 +503,9 @@ struct ChatTurnNavigationTests {
         #expect(manager.activeMateID == mate.id)
         #expect(manager.currentChat.messages == openChatMessages)
         #expect(manager.heyMateTalkSession.messages.map(\.role) == [.user, .assistant])
+        // Talk and typed HeyMate share one memory owner.
         let talkSummary = manager.memoryItems.first {
-            $0.kind == .sessionSummary && $0.mateID == MemoryContext.heyMateTalkOwnerID
+            $0.kind == .sessionSummary && $0.mateID == manager.mateDirectory.defaultMateID
         }
         #expect(talkSummary?.text.contains("Top right.") == true)
         let pixelSummary = manager.memoryItems.first { $0.kind == .sessionSummary && $0.mateID == mate.id }
@@ -495,6 +525,131 @@ struct ChatTurnNavigationTests {
         await task.value
         #expect(manager.heyMateTalkSession.messages.map(\.text) == ["Explain the next step", "Top right."])
         #expect(manager.state == .idle)
+    }
+
+    @Test func spokenTurnsAreSavedAsAHeyMateChat() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        manager.voiceSynthesisClient = FailingSpeech()
+        manager.isHeyMateTalkTurn = true
+        manager.sendTranscriptToClaudeWithScreenshot(transcript: "What is on my calendar", shouldCaptureScreen: false)
+        let task = try #require(manager.currentResponseTask)
+        try await fixture.client.waitForRequest()
+        fixture.client.finish(text: "Standup at ten.")
+        await task.value
+
+        let talkID = manager.heyMateTalkSession.id
+        let saved = try #require(manager.chatHistoryStore.session(id: talkID))
+        #expect(saved.mateID == manager.mateDirectory.defaultMateID)
+        #expect(saved.title == "What is on my calendar")
+        #expect(saved.messages.map(\.text) == ["What is on my calendar", "Standup at ten."])
+        #expect(manager.savedChats.contains { $0.id == talkID })
+
+        // Typing into the opened talk thread and speaking again keep one thread.
+        manager.currentChat = saved
+        var typed = manager.currentChat
+        typed.messages.append(ChatMessage(id: UUID(), role: .user, text: "Move it to eleven", createdAt: Date()))
+        manager.currentChat = typed
+        #expect(manager.heyMateTalkSession.messages.count == 3)
+        manager.appendAssistantMessage("Moved.")
+        #expect(manager.currentChat.messages.map(\.text).suffix(2) == ["Move it to eleven", "Moved."])
+        #expect(manager.chatHistoryStore.session(id: talkID)?.messages.count == 4)
+
+        manager.deleteChat(id: talkID)
+        #expect(manager.chatHistoryStore.session(id: talkID) == nil)
+        #expect(manager.heyMateTalkSession.id != talkID)
+        #expect(manager.heyMateTalkSession.messages.isEmpty)
+    }
+
+    @Test func talkContinuesTheOpenHeyMateChat() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        var open = manager.currentChat
+        open.messages.append(ChatMessage(id: UUID(), role: .user, text: "Plan my week", createdAt: Date()))
+        manager.currentChat = open
+
+        manager.bindHeyMateTalkThread()
+        manager.isHeyMateTalkTurn = true
+        manager.appendUserMessage("Add gym on Friday")
+        #expect(manager.heyMateTalkSession.id == open.id)
+        #expect(manager.currentChat.messages.map(\.text) == ["Plan my week", "Add gym on Friday"])
+        #expect(manager.chatHistoryStore.session(id: open.id)?.messages.count == 2)
+    }
+
+    @Test func typingInTheNotchContinuesTheOpenHeyMateChat() async throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        var open = manager.currentChat
+        open.messages.append(ChatMessage(id: UUID(), role: .user, text: "Plan my week", createdAt: Date()))
+        manager.currentChat = open
+        manager.heardText = "left over from speaking"
+
+        #expect(manager.sendTypedMessage("Add gym on Friday", asHeyMateTalk: true, allowsFreshScreenCapture: false))
+        let task = try #require(manager.currentResponseTask)
+        try await fixture.client.waitForRequest()
+        fixture.client.finish(text: "Added.")
+        await task.value
+        #expect(manager.heyMateTalkSession.id == open.id)
+        #expect(manager.currentChat.messages.map(\.text) == ["Plan my week", "Add gym on Friday", "Added."])
+        #expect(manager.heardText.isEmpty)
+    }
+
+    @Test func wordsSpokenOverAnOpenQuestionAnswerItOnce() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        // The question was settled elsewhere: say so, and never pass the
+        // answer to HeyMate as if it were a new request.
+        manager.notchAnswerID = UUID()
+        manager.handleTalkTranscript("the blue one")
+        #expect(manager.notchAnswerID == nil)
+        #expect(manager.commandBarFeedback?.contains("couldn't") == true)
+        #expect(manager.heyMateTalkSession.messages.isEmpty)
+        #expect(manager.currentResponseTask == nil)
+    }
+
+    @Test func talkWithAMateChatOpenContinuesHeyMatesNewestChat() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        var heyMateChat = manager.currentChat
+        heyMateChat.messages.append(ChatMessage(id: UUID(), role: .user, text: "Earlier", createdAt: Date()))
+        manager.currentChat = heyMateChat
+        manager.persistCurrentChatIfNeeded()
+        let mate = fixture.addMate(name: "Pixel", brain: .onDevice)
+        manager.openMate(id: mate.id)
+        let mateChat = manager.currentChat
+
+        manager.bindHeyMateTalkThread()
+        manager.isHeyMateTalkTurn = true
+        manager.appendUserMessage("And now?")
+        #expect(manager.heyMateTalkSession.id == heyMateChat.id)
+        #expect(manager.currentChat.id == mateChat.id)
+        #expect(manager.currentChat.messages == mateChat.messages)
+        #expect(manager.chatHistoryStore.session(id: heyMateChat.id)?.messages.map(\.text) == ["Earlier", "And now?"])
+    }
+
+    @Test func matesOffHidesDelegationAndReturnsToHeyMate() throws {
+        let fixture = try Fixture()
+        defer { fixture.cleanUp() }
+        let manager = fixture.manager
+        let mate = fixture.addMate(name: "Pixel", brain: .onDevice)
+        manager.openMate(id: mate.id)
+        manager.matesEnabled = false
+        #expect(!MatesMode.isEnabled)
+        #expect((manager.currentChat.mateID ?? manager.mateDirectory.defaultMateID) == manager.mateDirectory.defaultMateID)
+        let names = Set(TalkToolCatalog.availableTools(connectorRuntime: manager.connectorRuntime).map(\.toolDefinition.name))
+        #expect(names.isDisjoint(with: MatesMode.delegationToolNames))
+        #expect(names.contains(TalkToolCatalog.startMateWorkToolName))
+        #expect(!MateAgentConversationClient.interfaceInstructions(mateIdentity: "").contains("send_to_mate"))
+
+        // Making an agent on purpose is opting back in.
+        #expect(manager.createMate(name: "Scout", job: "Find flights", opensChat: false) != nil)
+        #expect(manager.matesEnabled)
+        #expect(MatesMode.isEnabled)
     }
 
     @Test func sayingAMateNameDuringTalkDoesNotSwitchMates() async throws {
@@ -854,7 +1009,7 @@ struct ChatTurnNavigationTests {
         private let preferences: [String: Any]
         private let preferenceKeys = ["selectedAgentBrain", "defaultHeadlessExecutor", "chatConnectorExclusions", "rememberConversations",
                                       "selectedOpenCodeProviderID", "selectedOpenCodeModelID", "openCodeTrainingAcknowledgedModelKeys",
-                                      "selectedVoiceSpeakProvider", "selectedVoiceListenProvider"]
+                                      "selectedVoiceSpeakProvider", "selectedVoiceListenProvider", MatesMode.preferenceKey]
 
         init(conversationClient: (any VisionConversationClient)? = nil) throws {
             preferences = Dictionary(uniqueKeysWithValues: preferenceKeys.compactMap { key in

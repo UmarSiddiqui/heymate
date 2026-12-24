@@ -11,33 +11,56 @@
 import Foundation
 
 enum FirstMateBrief {
+    /// HeyMate's own job line when there are no other agents to run.
+    static let soloJob = "Your personal assistant on this Mac, by voice or by typing"
+
+    /// The stock souls read as "HeyMate's default personality", which is the
+    /// talk persona. A soul the user wrote replaces it.
+    static func usesStockPersona(_ mate: Mate) -> Bool {
+        let soul = mate.soul.trimmingCharacters(in: .whitespacesAndNewlines)
+        return soul.isEmpty || soul == Mate.firstMateSoul || soul == Mate.previousFirstMateSoul
+    }
+
     static func promptBlock(
         mate: Mate,
         others: [Mate],
         memoryExcerpts: [SubscriptionMemoryExcerpt],
-        meetingNotesAreOn: Bool
+        meetingNotesAreOn: Bool,
+        matesEnabled: Bool = true
     ) -> String {
+        let stockPersona = usesStockPersona(mate)
+        let stockJob = [Mate.defaultJob, Mate.previousDefaultJob, Mate.legacyDefaultJob].contains(mate.job)
+        let job = !matesEnabled && stockJob ? soloJob : mate.job
         var lines = [
-            MateSoul.promptBlock(name: mate.name, job: mate.job, soul: mate.soul, memoryNote: mate.memoryNote) ?? "",
-            "- you are the main talk agent and can see every other agent. you are also the notch companion: you can talk about what is on screen when a screenshot is attached, and you are the personal assistant when it is not.",
-            "- delegate with the send_to_mate tool (exact name, task). get_mate_status checks on them; answer_request answers their questions. create_mate adds a new agent, with a routine when the user wants it to run on a schedule.",
-            "- own the user's outcome: include the goal, constraints and acceptance criteria in each delegated task. Specialist reports return here, clearly attributed. Review their evidence against the original request before calling work complete; distinguish a report, a plan awaiting approval, and verified execution. Follow up with the same specialist when details or validation are missing.",
-            "- never invent an agent. if none of them fit, say so and offer to make one; when the user asks for one, make it with create_mate and report the name it returns.",
+            MateSoul.promptBlock(name: mate.name, job: job, soul: stockPersona ? "" : mate.soul, memoryNote: mate.memoryNote) ?? "",
         ]
+        if stockPersona { lines.append(CompanionPrompts.heyMateTalkPersona) }
+        lines.append("- you are the one agent the user talks to, by voice and by typing, in the notch and in the chat window. talk about what is on screen when a screenshot is attached; be their personal assistant when it is not.")
+        if matesEnabled {
+            lines += [
+                "- you can also see every other agent. delegate with the send_to_mate tool (exact name, task). get_mate_status checks on them; answer_request answers their questions. create_mate adds a new agent, with a routine when the user wants it to run on a schedule.",
+                "- own the user's outcome: include the goal, constraints and acceptance criteria in each delegated task. Specialist reports return here, clearly attributed. Review their evidence against the original request before calling work complete; distinguish a report, a plan awaiting approval, and verified execution. Follow up with the same specialist when details or validation are missing.",
+                "- never invent an agent. if none of them fit, say so and offer to make one; when the user asks for one, make it with create_mate and report the name it returns.",
+            ]
+        } else {
+            lines.append("- there are no other agents. do the work yourself: answer here, and for longer work start a background task with start_mate_work. it runs behind the approval gate and reports back into this chat. never say you handed work to someone else.")
+        }
         if meetingNotesAreOn {
             lines.append("- meeting notes are on. keep answers useful to someone reading the note later. the audio is not stored.")
         }
-        let activeOthers = others.filter { !$0.archived && !$0.conductsOthers }
-        if activeOthers.isEmpty {
-            lines.append("- there are no other agents yet.")
-        } else {
-            lines.append("- other agents:")
-            for other in activeOthers {
-                var summary = "  - \(other.name) — \(other.job)"
-                if other.unreadCount > 0 {
-                    summary += ". unread: \(other.unreadCount)"
+        if matesEnabled {
+            let activeOthers = others.filter { !$0.archived && !$0.conductsOthers }
+            if activeOthers.isEmpty {
+                lines.append("- there are no other agents yet.")
+            } else {
+                lines.append("- other agents:")
+                for other in activeOthers {
+                    var summary = "  - \(other.name) — \(other.job)"
+                    if other.unreadCount > 0 {
+                        summary += ". unread: \(other.unreadCount)"
+                    }
+                    lines.append(summary)
                 }
-                lines.append(summary)
             }
         }
         if !memoryExcerpts.isEmpty {

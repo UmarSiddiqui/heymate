@@ -147,6 +147,34 @@ test("settled pages report the observed address, numeric refs and editable field
   assert.equal(h.bridge.requests[0].groupTitle, "Mate A");
 });
 
+test("tab discovery, opening and extraction keep their native reply shapes", async () => {
+  const h = load();
+  const url = "https://requested.example/";
+  h.bridge.ownedTabs.set(1, "A");
+  h.bridge.handler = async ({ operation }) => {
+    if (operation === "tabs") {
+      return { tabs: Array.from({ length: 61 }, (_, id) => ({ id, url, current: id === 1 })) };
+    }
+    if (operation === "open") return { tabId: 4, snapshot: snap(4) };
+    return { text: "Extracted text", links: [], tables: [] };
+  };
+
+  await h.command({ id: 1, op: "tabs" });
+  const { tabs } = h.result(1).result;
+  assert.equal(tabs.length, 60);
+  assert.deepEqual(tabs[0], { id: 0, title: "", url, owned: false, active: false });
+  assert.deepEqual(tabs[1], { id: 1, title: "", url, owned: true, active: true });
+
+  await h.command({ id: 2, op: "open", url, tabId: 1 });
+  assert.equal(h.bridge.requests[1].tabId, undefined);
+  assert.equal(h.result(2).result.tabId, 4);
+  assert.equal(h.result(2).result.url, "https://final.example/");
+
+  await h.command({ id: 3, op: "extract", tabId: 1 });
+  assert.equal(h.bridge.requests[2].tabId, 1);
+  assert.deepEqual(h.result(3).result, { tabId: 1, text: "Extracted text", links: [], tables: [], owned: true });
+});
+
 test("an action failure is an error even with a readable page", async () => {
   const h = load();
   h.bridge.handler = async (r) => (r.operation === "batch"

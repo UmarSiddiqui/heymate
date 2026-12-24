@@ -124,6 +124,14 @@ extension CompanionManager: MateHeartbeatTicking {
                      userID: ComposioSessionStore.userID(), apiKey: key)
     }
 
+    /// The person's projects and notes: only for their main agent, only when
+    /// they allowed it, and like every opt-in source only in a check-in they
+    /// asked for or turned on.
+    private func canReadRecentWork(for mate: Mate, manualCheck: Bool) -> Bool {
+        mate.conductsOthers && MateHeartbeatProjects.isAllowed
+            && MateHeartbeatEligibility.canReadOptInSource(manualCheck: manualCheck, checkInOverride: heartbeatStore.mate(mate.id).enabledOverride)
+    }
+
     // MARK: Tick
 
     var wantsHeartbeatTicks: Bool {
@@ -147,13 +155,19 @@ extension CompanionManager: MateHeartbeatTicking {
         for mate in mates where isHeartbeatEnabled(for: mate) {
             let entry = heartbeatStore.mate(mate.id)
             let settings = mateAgentSettings.settings(for: mate.id)
-            guard MateHeartbeatSchedule.isDue(now: now, lastRunAt: entry.lastRunAt,
+            let due = mate.conductsOthers
+                ? MateHeartbeatSchedule.isMorningDue(now: now, lastRunAt: entry.lastRunAt,
+                                                     lastUnfinished: MateHeartbeatStatus.isUnfinished(entry.lastStatus),
+                                                     userActive: active, calendar: .current,
+                                                     quietHours: settings.quietHours,
+                                                     maxPerDay: settings.limits.effectiveHeartbeatsPerDay)
+                : MateHeartbeatSchedule.isDue(now: now, lastRunAt: entry.lastRunAt,
                                               backedOff: MateHeartbeatFatigue.isBackedOff(entry.records),
                                               userActive: active, calendar: .current,
                                               quietHours: settings.quietHours,
                                               runsToday: mateAgentSettings.today(for: mate.id).heartbeats,
-                                              maxPerDay: settings.limits.effectiveHeartbeatsPerDay),
-                  !isMateBusyForHeartbeat(mate.id) else { continue }
+                                              maxPerDay: settings.limits.effectiveHeartbeatsPerDay)
+            guard due, !isMateBusyForHeartbeat(mate.id) else { continue }
             startHeartbeat(for: mate, now: now)
             return
         }
@@ -215,6 +229,9 @@ extension CompanionManager: MateHeartbeatTicking {
     // MARK: The turn
 
     private func startHeartbeat(for mate: Mate, now: Date, manualCheck: Bool = false, onScreen: [String]? = nil) {
+        // Ideas left unanswered are taste too. Without scheduled check-ins no tick
+        // retires them, so do it here before this one learns from the record.
+        expireMateProposals(now: now)
         let mustPropose = MateHeartbeatContext.mustPropose(manualCheck: manualCheck,
                                                            previousRunAt: heartbeatStore.mate(mate.id).lastRunAt,
                                                            now: now, calendar: .current)
@@ -222,7 +239,7 @@ extension CompanionManager: MateHeartbeatTicking {
         heartbeatStore.update(mate.id) {
             $0.lastRunAt = now
             $0.runCount += 1
-            $0.lastStatus = "Checking in"
+            $0.lastStatus = MateHeartbeatStatus.running
         }
         recordMateActivity(.heartbeats, mateID: mate.id)
         HeyMateLog.log("💓 Heartbeat for \(mate.name) started")
@@ -235,8 +252,11 @@ extension CompanionManager: MateHeartbeatTicking {
                 self.heartbeatStore.update(mate.id) { $0.lastStatus = "Check-in stopped" }
                 return
             }
-            var inputs = self.heartbeatInputs(for: sourceMate, now: now, refresh: manualCheck)
+            // The main agent's morning look deals a fresh hand, as Refresh does.
+            let isMorningLook = !manualCheck && sourceMate.conductsOthers
+            var inputs = self.heartbeatInputs(for: sourceMate, now: now, refresh: manualCheck || isMorningLook)
             inputs.mustPropose = mustPropose
+            inputs.isMorningLook = isMorningLook
             inputs.refreshRequested = manualCheck
             inputs.onScreen = manualCheck ? onScreen : nil
             let readsCalendar = self.canReadHeartbeatApp("apple-calendar", bundleID: Self.calendarBundleID, for: sourceMate)
@@ -244,6 +264,11 @@ extension CompanionManager: MateHeartbeatTicking {
             let readsMail = self.canReadHeartbeatApp("apple-mail", bundleID: Self.mailBundleID, for: sourceMate)
                 && !NSRunningApplication.runningApplications(withBundleIdentifier: Self.mailBundleID).isEmpty
             let readsReminders = self.canReadHeartbeatReminders(for: sourceMate, manualCheck: manualCheck)
+            let readsWork = self.canReadRecentWork(for: sourceMate, manualCheck: manualCheck)
+            async let recentWork: MateHeartbeatProjects.Reading? = {
+                guard readsWork else { return nil }
+                return await Task.detached(priority: .userInitiated) { MateHeartbeatProjects.read(now: now) }.value
+            }()
             let googleCalendarAccount = self.heartbeatGoogleAccount(MateHeartbeatGoogleCalendar.toolkitSlug, for: sourceMate, manualCheck: manualCheck)
             let googleTasksAccount = self.heartbeatGoogleAccount(MateHeartbeatGoogleTasks.toolkitSlug, for: sourceMate, manualCheck: manualCheck)
             let gmailAccount = self.heartbeatGoogleAccount(MateHeartbeatGmail.toolkitSlug, for: sourceMate, manualCheck: manualCheck)
@@ -266,6 +291,7 @@ extension CompanionManager: MateHeartbeatTicking {
                 return (calendar, mail, reminders)
             }.value
             let (googleCalendarLines, googleTaskReading, gmailLines) = await (googleCalendar, googleTasks, gmail)
+            let workReading = await recentWork
             guard let currentMate = self.mates.first(where: { $0.id == mate.id && !$0.archived }),
                   manualCheck || self.isHeartbeatEnabled(for: currentMate) else {
                 self.heartbeatStore.update(mate.id) { $0.lastStatus = "Check-in stopped" }
@@ -280,6 +306,9 @@ extension CompanionManager: MateHeartbeatTicking {
             }
             if self.canReadHeartbeatReminders(for: currentMate, manualCheck: manualCheck) {
                 inputs.dueReminders = reminders
+            }
+            if self.canReadRecentWork(for: currentMate, manualCheck: manualCheck), workReading?.isEmpty == false {
+                inputs.recentWork = workReading
             }
             if let googleCalendarAccount,
                googleCalendarAccount == self.heartbeatGoogleAccount(MateHeartbeatGoogleCalendar.toolkitSlug, for: currentMate, manualCheck: manualCheck) {
@@ -309,20 +338,22 @@ extension CompanionManager: MateHeartbeatTicking {
                     reply = try await self.runHeartbeatTurn(for: currentMate, context: context, maxItems: maxItems)
                 }
                 if let drafts = MateHeartbeatParser.parse(reply) {
-                    let filed = self.fileProposals(drafts, for: mate, now: Date())
-                    status = filed == 0 ? "Nothing worth proposing" : (filed == 1 ? "Proposed 1 thing" : "Proposed \(filed) things")
+                    let filed = self.fileProposals(drafts, for: mate, replacingOpen: manualCheck || isMorningLook, now: Date())
+                    status = filed == 0 ? MateHeartbeatStatus.nothing : (filed == 1 ? "Proposed 1 thing" : "Proposed \(filed) things")
                 } else {
                     HeyMateLog.log("💓 Heartbeat for \(mate.name) returned malformed output; dropped")
-                    status = "The check-in returned an unreadable response. Try again."
+                    status = MateHeartbeatStatus.unreadable
                 }
             } catch {
                 HeyMateLog.log("💓 Heartbeat for \(mate.name) failed: \(error.localizedDescription)")
-                status = "Couldn't check in: \(MateHeartbeatText.oneLine(error.localizedDescription, limit: 120))"
+                status = MateHeartbeatStatus.failedPrefix + "\(MateHeartbeatText.oneLine(error.localizedDescription, limit: 120))"
             }
             self.heartbeatStore.update(mate.id) { $0.lastStatus = status }
             self.mateRoutineScheduler.schedulesChanged()
             // "Check now" is one mate on request: offer its ideas right away.
             if manualCheck { self.todayOffer.flush(companionManager: self) }
+            // Nothing else rebuilds the profile while scheduled check-ins are off.
+            self.refreshPersonProfileIfNeeded()
         }
     }
 
@@ -340,6 +371,9 @@ extension CompanionManager: MateHeartbeatTicking {
     }
 
     private func runHeartbeatTurn(for mate: Mate, context: String, maxItems: Int) async throws -> String {
+        // The context is complete every time, so an old session only adds old
+        // ideas and prompts for the model to repeat.
+        restartHeartbeatSession(for: mate.id)
         let chatID = heartbeatStore.mate(mate.id).sessionChatID
         let client = Self.heartbeatClients[chatID] ?? MateAgentServeConversationClient(chatID: chatID)
         Self.heartbeatClients[chatID] = client
@@ -349,6 +383,8 @@ extension CompanionManager: MateHeartbeatTicking {
         client.workID = UUID()
         client.isWorkContinuation = false
         client.heartbeatReadRoot = .some(mate.folderPath)
+        // Nobody is waiting for a scheduled check-in, so it may think longer.
+        client.heartbeatThinksLonger = maxItems == MateHeartbeatParser.scheduledProposals
         client.streamsReplyLive = false
         client.verifyReply = nil
         client.onOpener = nil
@@ -358,7 +394,8 @@ extension CompanionManager: MateHeartbeatTicking {
         // Nothing in a heartbeat may ask the person anything; any request is declined.
         client.onTurnRequest = { _ in nil }
         let system = MateHeartbeatPrompt.system(mateName: mate.name, job: mate.job, soul: mate.soul,
-                                                refresh: maxItems > MateHeartbeatParser.scheduledProposals)
+                                                refresh: maxItems > MateHeartbeatParser.scheduledProposals,
+                                                isGeneral: mate.conductsOthers)
         let prompt = MateHeartbeatPrompt.turn(context: context, maxItems: maxItems)
         let turn = Task { @MainActor in
             try await client.analyzeImageStreaming(images: [], systemPrompt: system, conversationHistory: [],
@@ -418,6 +455,7 @@ extension CompanionManager: MateHeartbeatTicking {
                 .sorted { $0.updatedAt > $1.updatedAt }
                 .compactMap { item in item.result.map { "\(item.title): \($0)" } },
             recentProposals: entry.records,
+            reactions: heartbeatStore.state.mates.values.flatMap(\.records),
             doNotPropose: MateHeartbeatFatigue.suppressedTitles(entry.records, now: now),
             otherMatesProposals: openProposalsAcrossMates.filter { $0.mateID != mate.id }
                 .map { "\($0.mateName): \($0.proposal.title)" },
@@ -445,14 +483,15 @@ extension CompanionManager: MateHeartbeatTicking {
         let chrome = BrowserBridge.shared.isConnected
             ? "Chrome: the person's open tabs and pages, through the HeyMate extension"
             : "Chrome is NOT connected: no reading or using the person's browser tabs"
-        return (native + web).sorted() + ["Web search and public web pages", chrome]
+        return (native + web).sorted() + ["Files on this Mac, by path", "Web search and public web pages", chrome]
     }
 
-    /// Today's remaining event titles, nothing else.
+    /// Event titles from now to the end of the day after tomorrow, nothing else.
     nonisolated private static func todayEventTitles(now: Date) -> [String]? {
         guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return nil }
         let calendar = Calendar.current
-        guard let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { return nil }
+        guard let end = calendar.date(byAdding: .day, value: MateHeartbeatContext.calendarDays,
+                                      to: calendar.startOfDay(for: now)) else { return nil }
         let store = EKEventStore()
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -460,7 +499,7 @@ extension CompanionManager: MateHeartbeatTicking {
         return store.events(matching: store.predicateForEvents(withStart: now, end: end, calendars: nil))
             .sorted { $0.startDate < $1.startDate }
             .prefix(MateHeartbeatContext.listLimit)
-            .map { ($0.isAllDay ? "All day" : formatter.string(from: $0.startDate)) + " · " + ($0.title?.isEmpty == false ? $0.title! : "Untitled") }
+            .map { MateHeartbeatContext.dayPrefix($0.startDate, now: now, calendar: calendar) + ($0.isAllDay ? "All day" : formatter.string(from: $0.startDate)) + " · " + ($0.title?.isEmpty == false ? $0.title! : "Untitled") }
     }
 
     /// Sender and subject of unread messages only. Bodies stay in Mail.
@@ -493,7 +532,18 @@ extension CompanionManager: MateHeartbeatTicking {
 
     // MARK: Proposals
 
-    private func fileProposals(_ drafts: [MateHeartbeatParser.Draft], for mate: Mate, now: Date) -> Int {
+    /// `replacingOpen` is a Refresh or the morning look: its hand takes the place of this mate's
+    /// unanswered ideas, except the ones good enough to stay.
+    private func fileProposals(_ all: [MateHeartbeatParser.Draft], for mate: Mate, replacingOpen: Bool, now: Date) -> Int {
+        let drafts = MateHeartbeatRanking.strong(all)
+        if replacingOpen, !drafts.isEmpty {
+            for item in mateInbox.pendingItems(forMate: mate.id) {
+                guard let proposal = item.proposal, proposal.recurrence == nil,
+                      MateHeartbeatRanking.isReplaced(proposal) else { continue }
+                _ = mateInbox.resolve(id: item.id, summary: "Replaced", now: now)
+                heartbeatStore.update(mate.id) { $0.resolve(item.id, .expired, now: now) }
+            }
+        }
         let entry = heartbeatStore.mate(mate.id)
         let open = mateInbox.pendingItems(forMate: mate.id)
         let openProposals = (open + mateInbox.queuedProposals.filter { $0.mateID == mate.id })
@@ -503,8 +553,10 @@ extension CompanionManager: MateHeartbeatTicking {
             return nil
         } + mateInbox.work.filter { $0.mateID == mate.id && ($0.state == .running || $0.state == .needsInput) }.map(\.title)
             + MateJobs.runs(for: mate, in: agentRuns, owners: mateRunOwners).filter { !$0.status.isTerminal }.map(\.title)
+        let reactions = heartbeatStore.state.mates.values.flatMap(\.records)
         let kept = MateHeartbeatDedupe.filter(drafts,
             blockedTitles: MateHeartbeatFatigue.suppressedTitles(entry.records, now: now) + openProposals, busyTexts: busy)
+            .filter { !MateHeartbeatFatigue.wasRecentlySkipped($0, records: reactions, now: now) }
         let limit = MateHeartbeatParser.maxProposals
         let varied = MateHeartbeatVariety.select(kept, open: openProposalsAcrossMates.map(\.proposal), limit: limit)
         if varied.count < kept.count {
@@ -515,12 +567,13 @@ extension CompanionManager: MateHeartbeatTicking {
             let proposal = MateHeartbeatProposal(id: UUID(), title: draft.title, whyNow: draft.whyNow, prompt: draft.prompt,
                 needsApproval: draft.needsApproval, createdAt: now, expiresAt: now.addingTimeInterval(MateHeartbeatProposal.lifetime),
                 deliverable: draft.deliverable, source: draft.source, plan: draft.plan, recurrence: draft.recurrence,
-                minutes: draft.minutes, reads: draft.reads, topic: draft.topic)
+                minutes: draft.minutes, reads: draft.reads, topic: draft.topic,
+                reason: draft.reason, due: draft.due, score: draft.score, project: draft.project)
             mateInbox.record(MateInboxItem(id: proposal.id, mateID: mate.id, mateName: mate.name, chatID: entry.sessionChatID,
                 createdAt: now, resolvedAt: nil, resolutionSummary: nil, kind: .proposal(proposal),
                 resumeTaskContext: nil, workID: nil))
             heartbeatStore.update(mate.id) {
-                $0.append(MateHeartbeatRecord(id: proposal.id, title: proposal.title, createdAt: now, outcome: .open))
+                $0.append(MateHeartbeatRecord(id: proposal.id, title: proposal.title, createdAt: now, outcome: .open, topic: proposal.topic))
             }
         }
         Self.heartbeatNotifier.notifyProposals(mateID: mate.id, mateName: mate.name, firstTitle: varied[0].title, count: varied.count)
@@ -577,6 +630,7 @@ extension CompanionManager: MateHeartbeatTicking {
                 || !startMateProposal(item, prompt: prompt) {
                 guard mateInbox.queueProposal(id: id, prompt: change == nil ? nil : prompt) else { return nil }
                 mateRoutineScheduler.schedulesChanged()
+                HeyMateAnalytics.track(.featureUsed(change == nil ? .ideaApproved : .ideaAdjusted))
                 return .queued
             }
             outcome = change == nil ? .approved : .adjusted
@@ -596,6 +650,14 @@ extension CompanionManager: MateHeartbeatTicking {
         guard mateInbox.resolve(id: id, summary: item.isQueuedProposal ? "Cancelled" : action.rawValue.capitalized) != nil
         else { return nil }
         heartbeatStore.update(item.mateID) { $0.resolve(id, outcome, now: Date()) }
+        switch result {
+        case .started, .adjusted:
+            HeyMateAnalytics.track(.featureUsed(outcome == .approved ? .ideaApproved : .ideaAdjusted))
+        case .skipped:
+            HeyMateAnalytics.track(.featureUsed(.ideaSkipped))
+        case .queued, .scheduled, .cancelled:
+            break
+        }
         if item.isQueuedProposal { mateRoutineScheduler.schedulesChanged() }
         return result
     }
@@ -620,6 +682,7 @@ extension CompanionManager: MateHeartbeatTicking {
         }
         guard mateInbox.resolve(id: item.id, summary: "Routine scheduled", now: now) != nil else { return nil }
         heartbeatStore.update(item.mateID) { $0.resolve(item.id, .approved, now: now) }
+        HeyMateAnalytics.track(.featureUsed(.ideaScheduled))
         return .scheduled
     }
 

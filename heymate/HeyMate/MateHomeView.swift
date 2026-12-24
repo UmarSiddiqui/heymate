@@ -19,6 +19,7 @@ struct MateHomeView: View {
     var onOpenSection: (DesktopSection) -> Void
     var onClose: (() -> Void)? = nil
     var onDetach: (() -> Void)? = nil
+    var onAttach: (() -> Void)? = nil
     var shouldFocusComposerOnAppear: Bool = false
     var startsWithDrawerOpen: Bool = false
 
@@ -354,7 +355,10 @@ struct MateHomeView: View {
 
     // MARK: Rail
 
-    private var railTab: MateRailTab { MateRailTab.stored(railTabRawValue) }
+    /// With Mates off there is one agent, so only HeyMate's chats show.
+    private var railTab: MateRailTab {
+        companionManager.matesEnabled ? MateRailTab.stored(railTabRawValue) : .chats
+    }
 
     private var mateRail: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -370,10 +374,12 @@ struct MateHomeView: View {
             .padding(.top, 16)
             .padding(.bottom, 18)
 
-            railTabBar
-                .padding(.horizontal, 12)
-            .onChange(of: railTabRawValue) { _, _ in
-                searchText = ""
+            if companionManager.matesEnabled {
+                railTabBar
+                    .padding(.horizontal, 12)
+                    .onChange(of: railTabRawValue) { _, _ in
+                        searchText = ""
+                    }
             }
 
 
@@ -427,6 +433,11 @@ struct MateHomeView: View {
             // Labeled rows, not a lone gear: there are only two places to
             // go, and a 28pt unlabeled icon was easy to miss.
             VStack(spacing: 2) {
+                if !companionManager.matesEnabled {
+                    SettingsSidebarItem(title: "Show as days", symbolName: "calendar.day.timeline.left") {
+                        UserDefaults.standard.set(false, forKey: CompanionManager.showsChatsAsListKey)
+                    }
+                }
                 SettingsSidebarItem(title: "Waiting on You", symbolName: "bell",
                                     isSelected: showsTaskUpdates, badge: taskUpdateCount) {
                     showsTaskUpdates.toggle()
@@ -1265,6 +1276,7 @@ struct MateHomeView: View {
                     .menuStyle(.borderlessButton)
                     .frame(width: 32)
                 }
+                if let onAttach { AttachToNotchButton(action: onAttach) }
                 if let onDetach {
                     Button(action: onDetach) {
                         Image(systemName: "macwindow.on.rectangle")
@@ -1312,7 +1324,7 @@ struct MateHomeView: View {
             if usesCompactLayout {
                 headerTitles
             }
-            if usesCompactLayout {
+            if usesCompactLayout, companionManager.matesEnabled {
                 Menu {
                     ForEach(companionManager.mates.filter { !$0.archived }) { mate in
                         Button(mate.name) { companionManager.openMate(id: mate.id) }
@@ -2513,10 +2525,11 @@ struct MateHomeView: View {
                 .foregroundColor(DS.Colors.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
+                // Both answers weigh the same: in Europe this is a real ask.
                 Button("No thanks") { companionManager.dismissAnalyticsConsentNudge() }
                     .buttonStyle(.plain)
-                    .font(DS.Fonts.micro)
-                    .foregroundColor(DS.Colors.textSecondary)
+                    .font(DS.Fonts.caption.weight(.semibold))
+                    .foregroundColor(companionManager.themeColor)
                     .pointerCursor()
                 Button("Share usage counts") { companionManager.acceptAnalyticsConsentNudge() }
                     .buttonStyle(.plain)

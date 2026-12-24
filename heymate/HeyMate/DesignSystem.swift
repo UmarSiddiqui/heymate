@@ -163,6 +163,13 @@ enum DS {
         static let notepadRule = Color(hex: "#9DB5D6").opacity(0.55)
         static let notepadMargin = Color(hex: "#E59A8C").opacity(0.7)
 
+        /// Notes and cards in the notch: yellow waits on the person, mint is
+        /// HeyMate at work.
+        static let needsYou = Color(hex: "#F7D65A")
+        static let needsYouInk = Color(hex: "#4A3F0E")
+        static let atWork = Color(hex: "#CADDD0")
+        static let atWorkInk = Color(hex: "#36453B")
+
         /// Primary ink on paper.
         static let paperInk = Color(hex: "#151515")
 
@@ -1428,6 +1435,8 @@ struct DSInk: Equatable {
 
 extension EnvironmentValues {
     @Entry var dsInk: DSInk = .dark
+    /// Body size for a reply's words. The day window reads bigger.
+    @Entry var chatReadingFont: Font = DS.Fonts.reading
 }
 
 /// A sheet of matte paper with a faint dot grid.

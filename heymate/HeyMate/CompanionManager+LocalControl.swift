@@ -74,9 +74,12 @@ extension CompanionManager {
             return .ok(await explainerWindowController.rendererState())
         case .ask(let text, let newChat, let captureScreen, let asHeyMateTalk):
             isHeyMateTalkTurn = asHeyMateTalk
+            isSpokenTurn = false
             if newChat {
                 if asHeyMateTalk { heyMateTalkSession = .empty() }
                 else { startNewChat() }
+            } else if asHeyMateTalk {
+                bindHeyMateTalkThread()
             }
             sendTranscriptToClaudeWithScreenshot(transcript: text, shouldCaptureScreen: captureScreen,
                                                  analyticsContext: .localControl)
@@ -564,7 +567,9 @@ extension CompanionManager {
         guard !mateDirectory.mateStore.isNameTaken(name) else {
             return .error(409, "An agent named \(name) already exists")
         }
-        guard let mate = createMate(name: name, job: job, opensChat: false) else {
+        guard let mate = AnalyticsInteractionScope.$current.withValue(.localControl, operation: {
+            createMate(name: name, job: job, opensChat: false)
+        }) else {
             return .error(500, "Could not create the agent")
         }
         let folder = mateDirectory.mates.first { $0.id == mate.id }?.folderPath ?? ""

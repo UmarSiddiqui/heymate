@@ -21,6 +21,7 @@ nonisolated enum SupportLinks {
 
     static let repositoryURLString = "https://github.com/UmarSiddiqui/heymate"
     static let permissionsPageURLString = "https://sayheymate.com/permissions"
+    static let analyticsPrivacyURLString = "https://sayheymate.com/privacy#usage-analytics"
     static let changelogURLString = "https://sayheymate.com/changelog"
     static let feedbackEmailAddress = "hello@sayheymate.com"
     static let communityChatURLString = "https://chat.whatsapp.com/Klm4fLvHFE8DFq2HKkOY0k"

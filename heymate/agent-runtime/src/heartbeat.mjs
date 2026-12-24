@@ -7,8 +7,11 @@ import { realpath } from 'node:fs/promises';
 import { clampThinkingLevel } from '@earendil-works/pi-ai';
 
 // Well under a normal turn (pi-session turnLimits: 60 steps, 280 s).
-export const heartbeatLimits = { steps: 8, ms: 75000, nudgeAt: 0.6, stallMs: 30000, toolStallMs: 45000 };
+// Under the app's own 150 s limit for a check-in, so the turn ends with an answer rather than a cancel.
+// The model reasons before it writes, so silence is allowed for longer than one tool-free reply needs.
+export const heartbeatLimits = { steps: 8, ms: 130000, nudgeAt: 0.6, stallMs: 75000, toolStallMs: 45000 };
 
+const heartbeatEfforts = ['low', 'medium'];
 const builtinReads = new Set(['read']);
 const namedReads = new Set(['note_read', 'web_search', 'web_fetch']);
 // Never allowed, whatever a connector claims about itself.
@@ -26,7 +29,9 @@ export function heartbeatOptions(value) {
   if (root !== undefined && root !== null && (typeof root !== 'string' || !path.isAbsolute(root) || root.length > 4096)) {
     throw new Error('Invalid heartbeat.');
   }
-  return { readRoot: typeof root === 'string' ? root : null };
+  const effort = value.effort;
+  if (effort !== undefined && !heartbeatEfforts.includes(effort)) throw new Error('Invalid heartbeat.');
+  return { readRoot: typeof root === 'string' ? root : null, ...(effort ? { effort } : {}) };
 }
 
 /** Builtin coding tools a heartbeat keeps: read only. */
@@ -64,5 +69,6 @@ export function confineRead(tool, root) {
   } };
 }
 
-/** The lowest reasoning effort this model supports. */
-export const heartbeatEffort = model => clampThinkingLevel(model, 'minimal');
+/** Choosing what is worth someone's time takes judgement, so a check-in always reasons a little:
+ * 'low' while the person waits, 'medium' when a scheduled one asks for it. Never the chat's own effort. */
+export const heartbeatEffort = (model, effort = 'low') => clampThinkingLevel(model, effort);

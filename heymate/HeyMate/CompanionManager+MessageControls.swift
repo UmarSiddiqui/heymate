@@ -35,6 +35,20 @@ extension CompanionManager {
         persistChatTranscriptChange()
     }
 
+    /// Deletes messages from the day window, which shows every chat at once.
+    func deleteThreadMessages(_ ids: Set<UUID>, chatID: UUID) {
+        if currentChat.id == chatID {
+            ids.forEach { deleteMessage(id: $0) }
+            return
+        }
+        guard var session = chatHistoryStore.session(id: chatID) else { return }
+        session.messages.removeAll { ids.contains($0.id) }
+        if session.messages.isEmpty { deleteChat(id: chatID); return }
+        chatHistoryStore.upsert(session)
+        if heyMateTalkSession.id == chatID { heyMateTalkSession = session }
+        savedChats = chatHistoryStore.loadAll()
+    }
+
     /// Drops this user message and everything after it, then returns the text for the composer.
     func editMessageInComposer(id: UUID) -> String? {
         guard let index = currentChat.messages.firstIndex(where: { $0.id == id }) else { return nil }

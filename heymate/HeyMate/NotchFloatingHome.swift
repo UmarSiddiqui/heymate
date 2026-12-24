@@ -68,20 +68,14 @@ nonisolated struct TodayPlanHover {
 /// deck spreads.
 nonisolated enum NotchHomeLayout {
     static let gap: CGFloat = 12
-    /// The window: the black panel in the middle and room either side for
-    /// the other cards, which hang outside the panel as small tilted notes.
+    /// The window before the deck fills the screen.
     static let restingSize = CGSize(width: 980, height: 440)
-    /// The black panel itself, hanging from the notch with one card in it.
-    static let panelWidth: CGFloat = 600
-    static let noteSize = CGSize(width: 156, height: 108)
     /// Spread fills the visible screen; the frame clamps it.
     static let spreadSize = CGSize(width: 100_000, height: 100_000)
     /// The spread deck's content stays readable on wide displays.
     static let spreadContentWidth: CGFloat = 1320
     /// Without a notch the home floats this far under the menu bar.
     static let floatingDrop: CGFloat = 8
-    static let bottomRadius: CGFloat = 30
-    static let planWidth: CGFloat = 300
 
     /// `docked` homes share their top edge with the screen so the black
     /// reads as the notch itself growing.
@@ -142,254 +136,40 @@ struct NotchHomeFiles: View {
 }
 
 
-/// The notch home: one black surface hanging from the notch. Corner pills
-/// sit beside the hardware notch, and Today's suggestions are the one hero
-/// card. Mates and usage hang beside it as notes; settings sit below.
-struct NotchUnifiedHome: View {
-    /// The Today section's cards. One sits in the panel; the others hang
-    /// outside it as notes, in this order from left to right.
-    enum Page: Hashable, CaseIterable { case mates, ideas, usage }
-
+/// Today's ideas dealt out over the dimmed screen. The notch itself is
+/// `NotchTalkHome`; this opens from its ideas page and folds back into it.
+struct NotchIdeasDeck: View {
     @ObservedObject var companionManager: CompanionManager
     @ObservedObject var sizing: NotchHomeSizing
     /// Height of the strip the hardware notch covers. Zero when floating.
     let topInset: CGFloat
-    /// Width the corner pills keep clear around the hardware notch.
-    let notchWidth: CGFloat
     var onClose: () -> Void = {}
-    var onSpreadChanged: (Bool) -> Void = { _ in }
-    var startsSpread = false
-    var startsOnUsage = false
-    @ObservedObject var inbox: MateInboxStore = .shared
-
+    var onStacked: () -> Void = {}
+    var inbox: MateInboxStore = .shared
     @AppStorage(NotchUsageStore.reduceMotionKey) private var reducesNotchMotion = false
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-    @State private var spread = false
-    @State private var showsAbout = false
-    @State private var page: Page = .ideas
-    @State private var hoveredNote: Page?
-    @ObservedObject private var usageStore = NotchUsageStore.shared
-
-    private var docked: Bool { topInset > 0 }
-
-    private var panelWidth: CGFloat { spread ? sizing.size.width : min(NotchHomeLayout.panelWidth, sizing.size.width) }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            if !spread {
-                notes.transition(.opacity)
-            }
-            VStack(spacing: 0) {
-                topBand
-                // The open card fills the panel.
-                sectionContent
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                if !spread {
-                    bottomBand.transition(.opacity)
-                }
-            }
-            .frame(width: panelWidth, height: sizing.size.height)
-            // A solid black panel that reads as the notch itself growing; the
-            // spread deck has no panel and uses the whole dimmed screen.
-            .background {
-                if !spread {
-                    homePanel.transition(.opacity)
-                }
-            }
-        }
-        .frame(width: sizing.size.width, height: sizing.size.height)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .environment(\.companionMotionSuppressed, reducesNotchMotion)
-        .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
-        .animation(motion(.easeOut(duration: 0.2)), value: spread)
-        .onChange(of: spread) { _, spreading in if spreading { page = .ideas } }
-        .onAppear { if startsOnUsage { page = .usage } }
-        .accessibilityIdentifier("notch-home")
-    }
-
-    // MARK: Cards and notes
-
-    private var pages: [Page] { Page.allCases.filter { $0 != .usage || showsUsage } }
-
-    private func select(_ target: Page) {
-        guard target != page else { return }
-        withAnimation(motion(.spring(response: 0.46, dampingFraction: 0.82))) { page = target }
-    }
-
-    /// The cards not in the panel, as small tilted notes. They always hang
-    /// together on the right of the panel, in card order, whichever is open.
-    private var notes: some View {
-        let right = pages.filter { $0 != page }
-        let margin = (sizing.size.width - panelWidth) / 2
-        let note = NotchHomeLayout.noteSize
-        let top = max(topInset, 44) + 30
-        return ZStack(alignment: .topLeading) {
-            ForEach(Array(right.enumerated()), id: \.element) { n, target in
-                noteView(target)
-                    .rotationEffect(.degrees(5 - Double(n) * 3))
-                    .position(x: sizing.size.width - margin + 12 + note.width / 2 - CGFloat(n) * 4,
-                              y: top + note.height / 2 + CGFloat(n) * 124)
-            }
-        }
-        .frame(width: sizing.size.width, height: sizing.size.height, alignment: .topLeading)
-    }
-
-    private func noteView(_ target: Page) -> some View {
-        let hovered = hoveredNote == target
-        return Button { select(target) } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(noteTitle(target).uppercased())
-                    .font(DS.Fonts.micro)
-                    .tracking(0.6)
-                    .foregroundStyle(DS.Colors.paperInkSecondary)
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity, minHeight: 20, alignment: .leading)
-                    .background(DS.Colors.paperStrip)
-                VStack(alignment: .leading, spacing: 3) {
-                    if target == .usage {
-                        NotchUsageView(companionManager: companionManager, compact: true, onPaper: true)
-                    } else {
-                        Text(noteHeadline(target))
-                            .font(.system(size: 15, weight: .bold, design: .rounded))
-                            .foregroundStyle(companionManager.themeColor)
-                            .lineLimit(1)
-                        Text(noteDetail(target))
-                            .font(DS.Fonts.micro.weight(.semibold))
-                            .foregroundStyle(DS.Colors.paperInk)
-                            .lineLimit(2)
-                    }
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-            .frame(width: NotchHomeLayout.noteSize.width, height: NotchHomeLayout.noteSize.height)
-            .background(DS.Colors.paper)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .shadow(color: .black.opacity(0.45), radius: hovered ? 16 : 10, y: hovered ? 10 : 6)
-            .environment(\.colorScheme, .light)
-            .scaleEffect(hovered ? 1.05 : 1)
-            .offset(y: hovered ? -4 : 0)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .pointerCursor()
-        .onHover { inside in
-            withAnimation(motion(.easeOut(duration: 0.15))) { hoveredNote = inside ? target : (hoveredNote == target ? nil : hoveredNote) }
-        }
-        .help(SetupLocalization.format("Open %@", noteTitle(target)))
-        .accessibilityLabel(SetupLocalization.format("Open %@", noteTitle(target)))
-        .accessibilityIdentifier("notch-home-note-\(noteTitle(target).lowercased())")
-    }
-
-    private func noteTitle(_ target: Page) -> String {
-        switch target {
-        case .mates: SetupLocalization.text("Mates")
-        case .ideas: SetupLocalization.text("Today’s ideas")
-        case .usage: SetupLocalization.text("AI usage")
-        }
-    }
-
-    private var matesNeedingYou: [String] {
-        var names: [String] = []
-        for item in inbox.blockingItems where !names.contains(item.mateName) { names.append(item.mateName) }
-        return names
-    }
-
-    private func noteHeadline(_ target: Page) -> String {
-        switch target {
-        case .mates:
-            let count = matesNeedingYou.count
-            return count == 0 ? SetupLocalization.text("✓ All caught up")
-                : count == 1 ? SetupLocalization.text("✦ 1 needs you")
-                : SetupLocalization.format("✦ %lld need you", count)
-        case .ideas:
-            let count = todayCount
-            return count == 1 ? SetupLocalization.text("✦ 1 idea") : SetupLocalization.format("✦ %lld ideas", count)
-        case .usage: return ""
-        }
-    }
-
-    private func noteDetail(_ target: Page) -> String {
-        switch target {
-        case .mates:
-            let names = matesNeedingYou
-            return names.isEmpty ? SetupLocalization.text("Nothing waiting") : names.joined(separator: ", ")
-        case .ideas: return SetupLocalization.text("Pick what I take on today")
-        case .usage: return ""
-        }
-    }
-
-    private var todayCount: Int {
-        let active = Set(companionManager.mates.filter { !$0.archived }.map(\.id))
-        return MateInboxItem.todayProposals(in: inbox.items, for: active, now: .now).count
-    }
-
-    // MARK: Corner pills
-
-    private var topBand: some View {
-        // Nothing beside the notch: the panel reads as the notch growing.
-        // Switching sections and Settings live in the bottom row.
-        Color.clear
-            .frame(height: spread ? max(topInset, 44) : max(topInset, 12))
-    }
-
-    /// Square top edge when docked under the notch, so the black continues
-    /// the notch; rounded all round when it floats under the menu bar.
-    private var homePanel: some View {
-        let radius = NotchHomeLayout.bottomRadius
-        let top: CGFloat = docked ? 0 : radius
-        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: radius,
-                                      bottomTrailingRadius: radius, topTrailingRadius: top, style: .continuous)
-            .fill(Color.black)
-            .overlay {
-                UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: radius,
-                                       bottomTrailingRadius: radius, topTrailingRadius: top, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.07))
-            }
-            .shadow(color: .black.opacity(0.5), radius: 24, y: 10)
-    }
-
-    /// The usage card and note appear once any provider is switched on.
-    private var showsUsage: Bool { !usageStore.displayedProviders.isEmpty }
-
-    /// AI usage in full, as the card beside Today: rings, quota windows,
-    /// resets and live sessions per tool.
-    private var usageCard: some View {
-        // Same cream paper as Today: white rows, rings on dark discs.
-        NotchUsageView(companionManager: companionManager, floating: true, onPaper: true)
-            .padding(.vertical, 6)
+        NotchTodayProposals(companionManager: companionManager, floating: true, standaloneCard: true,
+                            onSpreadChanged: { if !$0 { onStacked() } }, onCloseHome: onClose, startsSpread: true,
+                            overhang: max(0, (sizing.size.width - min(sizing.size.width, NotchHomeLayout.spreadContentWidth)) / 2 + 18),
+                            inbox: inbox)
+            .padding(.horizontal, 18).padding(.bottom, 18)
+            .frame(maxWidth: NotchHomeLayout.spreadContentWidth)
+            .padding(.top, max(topInset, 44))
+            .frame(width: sizing.size.width, height: sizing.size.height, alignment: .top)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background { PaperSurface(cornerRadius: 22) }
-            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .environment(\.colorScheme, .light)
-            .accessibilityIdentifier("notch-home-usage-card")
+            .environment(\.companionMotionSuppressed, reducesNotchMotion)
+            .environment(\.layoutDirection, SetupLocalization.isRightToLeft ? .rightToLeft : .leftToRight)
+            .accessibilityIdentifier("notch-home")
     }
+}
 
-    private func iconPill(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(DS.Glyph.small)
-                .foregroundStyle(DS.Colors.textPrimary.opacity(0.85))
-                .frame(width: 32, height: 30)
-                .background(Circle().fill(DS.Colors.surface1))
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.06)))
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .pointerCursor()
-        .help(SetupLocalization.text(label))
-        .accessibilityLabel(SetupLocalization.text(label))
-    }
-
-    // MARK: Greeting line
-
-    nonisolated static var firstName: String? {
+nonisolated enum NotchGreeting {
+    static var firstName: String? {
         NSFullUserName().split(separator: " ").first.map(String.init)
     }
 
-    nonisolated static func greetingLine(name: String?, date: Date, calendar: Calendar = .current) -> String {
+    static func line(name: String?, date: Date, calendar: Calendar = .current) -> String {
         let hour = calendar.component(.hour, from: date)
         let part = switch hour {
         case 5..<12: "Morning"
@@ -398,83 +178,6 @@ struct NotchUnifiedHome: View {
         }
         guard let name, !name.isEmpty else { return SetupLocalization.text(part + ".") }
         return SetupLocalization.format(part + ", %@.", name)
-    }
-
-    // MARK: Sections
-
-    private var sectionContent: some View {
-        // The panel holds one card. Today stays alive underneath while
-        // another card is in, so its deck keeps its place and can spread.
-        ZStack {
-            NotchTodayProposals(companionManager: companionManager, floating: true, standaloneCard: true,
-                                onSpreadChanged: setSpread, onCloseHome: onClose,
-                                startsSpread: startsSpread, inbox: inbox)
-                .padding(.horizontal, spread ? 18 : 10)
-                .padding(.top, spread ? 0 : 4)
-                .padding(.bottom, spread ? 18 : 0)
-                .frame(maxWidth: spread ? NotchHomeLayout.spreadContentWidth : .infinity)
-                .opacity(spread || page == .ideas ? 1 : 0)
-                .scaleEffect(spread || page == .ideas ? 1 : 0.94)
-                .allowsHitTesting(spread || page == .ideas)
-                .accessibilityHidden(!(spread || page == .ideas))
-            if !spread, page == .mates {
-                NotchMatesInboxCard(companionManager: companionManager, inbox: inbox)
-                    .padding(.horizontal, 10).padding(.top, 4)
-                    .transition(.scale(scale: 0.3, anchor: .leading).combined(with: .opacity))
-            }
-            if !spread, page == .usage {
-                usageCard
-                    .padding(.horizontal, 10).padding(.top, 4)
-                    .transition(.scale(scale: 0.3, anchor: .trailing).combined(with: .opacity))
-            }
-        }
-    }
-
-    private func setSpread(_ value: Bool) {
-        guard spread != value else { return }
-        spread = value
-        onSpreadChanged(value)
-    }
-
-    // MARK: Bottom pills
-
-    private var bottomBand: some View {
-        HStack(spacing: 8) {
-            // AI usage lives on its note and card; the row stays quiet.
-            Spacer(minLength: 8)
-            // One way into the full app; the cards switch by scrolling or their notes.
-            iconPill("arrow.up.left.and.arrow.down.right", label: "Open HeyMate") {
-                companionManager.openDesktopWindow()
-            }
-            .accessibilityIdentifier("notch-home-open-app")
-            iconPill("gearshape", label: "Settings") {
-                companionManager.openDesktopWindow(section: .settings)
-            }
-            .keyboardShortcut("3", modifiers: .command)
-            // The buddy cursor's dock: launch it beside the pointer or park it here.
-            NotchCursorDock(companionManager: companionManager, homePill: true)
-                .accessibilityIdentifier("notch-home-cursor-dock")
-            Button {
-                showsAbout.toggle()
-            } label: {
-                Image(systemName: "ellipsis")
-                    .accessibilityLabel(SetupLocalization.text("About & help"))
-            }
-            .buttonStyle(NotchHomePillStyle(round: true))
-            .help(SetupLocalization.text("About & help"))
-            .disclosureSound(showsAbout, .popover)
-            .popover(isPresented: $showsAbout, arrowEdge: .bottom) {
-                NotchAboutContent(onQuit: { showsAbout = false })
-                    .onAppear { companionManager.setNotchAboutPopoverPresented(true) }
-                    .onDisappear { companionManager.setNotchAboutPopoverPresented(false) }
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.bottom, 14)
-    }
-
-    private func motion(_ animation: Animation) -> Animation? {
-        reducesMotion || reducesNotchMotion ? nil : animation
     }
 }
 

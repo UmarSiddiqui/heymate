@@ -95,7 +95,7 @@ HeyMate adds no subscription fee or model metering. Provider limits and optional
 
 ## Helpful. With boundaries.
 
-Chats and memory live on your Mac. Relevant questions and screen context go to your chosen AI provider. Computer control needs your consent; optional usage analytics are off by default.
+Chats and memory live on your Mac. Relevant questions and screen context go to your chosen AI provider. Computer control needs your consent; usage counts are on for new installs, with a switch on the first screen, and HeyMate asks first in the EU, UK and Switzerland.
 
 <details>
 <summary>Storage, screen capture, and background work</summary>
@@ -104,7 +104,7 @@ Chats and memory live on your Mac. Relevant questions and screen context go to y
 - Active interactions can capture your screen, including between walkthrough steps. Some integrations use temporary screenshot files. Provider retention and CLI session history are separate.
 - Connector credentials stay in a local file restricted to your Mac account. There is no HeyMate account service storing your chats.
 - Routines, standing orders, and approved coding jobs can run in the background. Local undo cannot reverse sent messages or remote changes.
-- Configured builds can collect usage counts with your consent, without chat text, screenshots, or files. Change this in **Settings → Privacy & Data**.
+- Release builds send usage counts through PostHog, linked by a random install ID, without chat text, screenshots, or files. New installs see the switch on the first setup screen before anything is sent; in the EU, EEA, UK and Switzerland HeyMate asks instead. Turn it off any time in **Settings → Privacy & Data**. [What is sent](https://sayheymate.com/privacy#usage-analytics).
 
 </details>
 

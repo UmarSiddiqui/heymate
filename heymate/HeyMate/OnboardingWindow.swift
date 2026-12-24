@@ -14,7 +14,7 @@ import SwiftUI
 final class OnboardingWindowController: NSObject, NSWindowDelegate {
     /// Sized for the tallest steps (voice grid, interview); the short steps
     /// fill the rest with HeyMate itself rather than empty space.
-    static let contentSize = CGSize(width: 620, height: 600)
+    static let contentSize = CGSize(width: 620, height: 640)
 
     private weak var companionManager: CompanionManager?
     private var window: NSWindow?
@@ -659,7 +659,6 @@ struct OnboardingMateCard: View {
 struct OnboardingHelloStep: View {
     var name: String?
     var tour: OnboardingTour? = nil
-    @ObservedObject private var analytics = HeyMateAnalytics.shared
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     /// The words arrive after the hello trace, one beat at a time.
     @State private var revealed = 0
@@ -690,20 +689,6 @@ struct OnboardingHelloStep: View {
             if let tour {
                 OnboardingTypingChoice(tour: tour)
                     .opacity(revealed >= 3 ? 1 : 0)
-            }
-            if analytics.isAvailable {
-                VStack(alignment: .leading, spacing: 8) {
-                    Toggle(SetupLocalization.text("Share usage analytics"), isOn: Binding(
-                        get: { analytics.isOptedIn }, set: { analytics.setOptedIn($0) }
-                    ))
-                    Text(UsageAnalytics.disclosure)
-                        .font(DS.Fonts.caption)
-                        .foregroundColor(DS.Colors.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: 420)
-                .padding(.top, 12)
-                .opacity(revealed >= 3 ? 1 : 0)
             }
             Spacer(minLength: 0)
         }
@@ -1096,6 +1081,72 @@ struct OnboardingTypingChoice: View {
     }
 }
 
+/// What HeyMate counts, said before anything is sent. New installs outside
+/// Europe see a switch that is already on; in Europe the same row asks, with
+/// two equal answers and neither picked. Moving on without answering there
+/// means no. Hidden in builds that can't send anything.
+struct OnboardingAnalyticsNotice: View {
+    @ObservedObject var analytics: UsageAnalytics
+
+    var body: some View {
+        if analytics.isAvailable {
+            VStack(alignment: .leading, spacing: 4) {
+                if analytics.requiresExplicitConsent {
+                    HStack(spacing: 6) {
+                        title("Is it OK to share usage counts?")
+                        Spacer(minLength: DS.Spacing.sm)
+                        answer("Don't share", value: false)
+                        answer("Share", value: true)
+                    }
+                } else {
+                    Toggle(isOn: Binding(
+                        get: { analytics.isOptedIn || analytics.isFirstRunDefaultPending },
+                        set: { analytics.setOptedIn($0) }
+                    )) {
+                        title("Share usage counts")
+                    }
+                    .toggleStyle(DSSwitchToggleStyle())
+                }
+                Text(caption)
+                    .font(DS.Fonts.caption)
+                    .foregroundColor(DS.Colors.textSecondary)
+                    .tint(DS.Colors.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .contain)
+        }
+    }
+
+    private func title(_ text: String) -> some View {
+        Text(SetupLocalization.text(text))
+            .font(DS.Fonts.headline)
+            .foregroundColor(DS.Colors.textPrimary)
+    }
+
+    private func answer(_ title: String, value: Bool) -> some View {
+        let isChosen = analytics.hasMadeChoice && analytics.isOptedIn == value
+        return Button {
+            analytics.setOptedIn(value)
+        } label: {
+            if isChosen {
+                Label(SetupLocalization.text(title), systemImage: "checkmark")
+            } else {
+                Text(SetupLocalization.text(title))
+            }
+        }
+        .dsCapsuleButtonStyle(.secondary)
+        .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+
+    private var caption: AttributedString {
+        let text = SetupLocalization.text("Which features you use and how often, linked by a random install ID. Never your messages, screenshots or files.")
+        let link = "[\(SetupLocalization.text("What's sent"))](\(SupportLinks.analyticsPrivacyURLString))"
+        guard var caption = try? AttributedString(markdown: text + " " + link) else { return AttributedString(text) }
+        for run in caption.runs where run.link != nil { caption[run.range].underlineStyle = .single }
+        return caption
+    }
+}
+
 /// Which microphone HeyMate listens with, for when the talk step hears
 /// nothing. Same setting as Settings › Voice.
 struct OnboardingMicPicker: View {
@@ -1262,7 +1313,7 @@ struct OnboardingVoiceFirstStep: View {
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 5)
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 12) {
             VStack(spacing: 8) {
                 Text(SetupLocalization.text(store.isEverythingInstalled || !store.isSupportedOnThisMac ? "Pick my voice" : "Getting me ready"))
                     .font(.system(size: 24, weight: .semibold))
@@ -1297,6 +1348,7 @@ struct OnboardingVoiceFirstStep: View {
             }
 
             OnboardingTypingChoice(tour: tour)
+            OnboardingAnalyticsNotice(analytics: tour.analytics)
             Spacer(minLength: 0)
             if !tour.isStepDone {
                 HStack(spacing: 8) {
