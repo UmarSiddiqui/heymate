@@ -14,7 +14,7 @@ struct MateHeartbeatGoogleCalendarTests {
         return (now, calendar)
     }
 
-    @Test func selectedAccountAndFieldMaskLimitTheReadToToday() async throws {
+    @Test func selectedAccountAndFieldMaskLimitTheReadToThreeDays() async throws {
         let (now, calendar) = try timing()
         let lines = await MateHeartbeatGoogleCalendar.eventLines(for: account, now: now, calendar: calendar) { request in
             let url = try #require(request.url)
@@ -33,7 +33,7 @@ struct MateHeartbeatGoogleCalendarTests {
                 parameter["name"].flatMap { name in parameter["value"].map { (name, $0) } }
             })
             #expect(values["timeMin"] == "2026-11-29T01:30:00Z")
-            #expect(values["timeMax"] == "2026-11-29T16:00:00Z")
+            #expect(values["timeMax"] == "2026-12-01T16:00:00Z")
             #expect(values["timeZone"] == "Australia/Perth")
             #expect(values["maxResults"] == "10")
             #expect(values["fields"] == "items(summary,status,start(date,dateTime),end(date,dateTime))")
@@ -50,7 +50,7 @@ struct MateHeartbeatGoogleCalendarTests {
             let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
             return (Data(json.utf8), response)
         }
-        #expect(lines == ["All day · All-day planning", "10:00 · Prep meeting"])
+        #expect(lines == ["All day · All-day planning", "10:00 · Prep meeting", "Tomorrow 00:00 · Tomorrow"])
         let prompt = MateHeartbeatContext.render(.init(mateName: "Planner", job: "", soul: "", googleCalendarToday: lines, now: now))
         #expect(prompt.contains("Today's Google Calendar"))
         #expect(prompt.contains("10:00 · Prep meeting"))

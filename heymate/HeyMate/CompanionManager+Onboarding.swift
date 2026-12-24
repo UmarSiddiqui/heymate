@@ -29,7 +29,9 @@ extension CompanionManager {
     /// where a quit left it; `restart` starts over (Settings › Replay).
     func openWelcomeTour(restart: Bool = false) {
         NotificationCenter.default.post(name: .heyMateDismissPanel, object: nil)
-        HeyMateAnalytics.track(restart ? .onboardingReplayed : .onboardingStarted)
+        // A first run is reported by the tour itself, once the person has
+        // passed the screen that says what is shared.
+        if restart && hasCompletedOnboarding { HeyMateAnalytics.track(.onboardingReplayed) }
         // Replay starts from Settings, whose window can float above others
         // when it hangs from the notch; the tour should be on top.
         closeDesktopWindow()
@@ -52,7 +54,6 @@ extension CompanionManager {
     func finishWelcomeTour(openingHome: Bool) {
         onboardingTranscriptSink = nil
         hasCompletedOnboarding = true
-        HeyMateAnalytics.track(.onboardingVideoCompleted)
         cursorGreeting = nil
         if allPermissionsGranted && isCursorCompanionEnabled && !isOverlayVisible {
             showCursorOverlay()
@@ -207,7 +208,6 @@ extension CompanionManager {
                 self?.performOnboardingDemoInteraction()
 
                 try await Task.sleep(for: Self.talkPromptDelay - Self.demoDelay)
-                HeyMateAnalytics.track(.onboardingVideoCompleted)
                 try await self?.typeOutTalkPrompt()
             } catch {
                 // Cancelled: a replay started over, or the user began talking.

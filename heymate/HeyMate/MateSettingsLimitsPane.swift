@@ -92,8 +92,10 @@ struct MateSettingsLimitsPane: View {
     }
 
     private var heartbeatOptions: [DSMenuOption<Int>] {
-        [DSMenuOption(value: -1, title: "Default (\(MateAgentLimits.defaultHeartbeatsPerDay))")]
-            + Array(MateAgentLimits.heartbeatRange).enumerated().map { index, value in
+        // The main agent looks once, in the morning, so more than one is no choice.
+        let once = context.mate.conductsOthers
+        return [DSMenuOption(value: -1, title: "Default (\(once ? 1 : MateAgentLimits.defaultHeartbeatsPerDay))")]
+            + MateAgentLimits.heartbeatRange.filter { !once || $0 <= 1 || $0 == limits.heartbeatsPerDay }.enumerated().map { index, value in
                 DSMenuOption(value: value, title: value == 0 ? "None" : "\(value)", startsGroup: index == 0)
             }
     }

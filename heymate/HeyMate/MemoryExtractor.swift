@@ -35,11 +35,32 @@ final class MemoryExtractor {
     /// Past this, propose nothing. A slow memory pass is worse than none.
     nonisolated static let timeout: TimeInterval = 2.0
 
-    nonisolated static let maxTokens = 200
+    /// Haiku 5.5's tokenizer counts the same text as about 30% more tokens,
+    /// and a reply cut off mid-object parses as nothing.
+    nonisolated static let maxTokens = 300
 
-    /// The reply is prefilled with an opening brace so the model has no room
-    /// to preface the JSON with prose.
-    nonisolated static let assistantPrefill = "{"
+    /// Used only for a non-Claude model; see `VoiceIntentClassifier.messagesRequestBody`.
+    nonisolated static let assistantPrefill = VoiceIntentClassifier.assistantPrefill
+
+    nonisolated static let itemsSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "items": [
+                "type": "array",
+                "items": [
+                    "type": "object",
+                    "properties": [
+                        "kind": ["type": "string", "enum": ["preference", "projectFact"]],
+                        "text": ["type": "string"]
+                    ],
+                    "required": ["kind", "text"],
+                    "additionalProperties": false
+                ]
+            ]
+        ],
+        "required": ["items"],
+        "additionalProperties": false
+    ]
 
     private let endpointURL: URL?
     private let apiKey: String?
@@ -257,15 +278,13 @@ final class MemoryExtractor {
     }
 
     nonisolated static func requestBody(exchange: String, model: String) -> [String: Any] {
-        [
-            "model": model,
-            "max_tokens": maxTokens,
-            "system": systemPrompt,
-            "messages": [
-                ["role": "user", "content": exchange],
-                ["role": "assistant", "content": assistantPrefill]
-            ]
-        ]
+        VoiceIntentClassifier.messagesRequestBody(
+            model: model,
+            maxTokens: maxTokens,
+            system: systemPrompt,
+            userText: exchange,
+            schema: itemsSchema
+        )
     }
 
     /// Accepts either a full JSON object or the tail that follows the prefilled brace.

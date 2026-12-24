@@ -32,7 +32,7 @@ enum MateAgentBrief {
             // run that drove Mail.app, when connected Gmail answers in seconds.
             lines.append("- for email, calendar, and other services listed as connected apps, use those tools directly in this chat. they answer in seconds; a run is slower and needs the user's approval.")
         }
-        if mate.conductsOthers {
+        if mate.conductsOthers, MatesMode.isEnabled {
             lines.append("- send a specialist's execution work to them with send_to_mate. keep a requested teaching walkthrough in this chat.")
         }
         return lines.joined(separator: "\n")

@@ -483,6 +483,12 @@ final class NotchUsageStore: ObservableObject {
     }
     /// Connected custom sources stay beside existing accounts; adding opt-in
     /// providers must not bury them behind nine disconnected placeholders.
+    /// The tool closest to its limit, as one figure for a tab or a rail row.
+    var tightestHeadline: String? {
+        let tightest = displayedProviders.compactMap { headline($0) }.filter { $0.usedPercent != nil }
+            .max { ($0.usedPercent ?? 0) < ($1.usedPercent ?? 0) }
+        return tightest.map { $0.headline(remaining: showsRemaining) + (showsRemaining ? " left" : "") }
+    }
     var overviewProviders: [NotchUsageProvider] { displayedProviders + providers.filter { !enabled.contains($0) } }
     var idleProviders: [NotchUsageProvider] { idleProviders(at: .now) }
     func idleProviders(at date: Date) -> [NotchUsageProvider] {

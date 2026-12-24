@@ -360,7 +360,7 @@ enum SettingsItem: String, CaseIterable, Identifiable {
         case .screenRecordings: return "screenshot share screen hide recording zoom"
         case .saveChats: return "chat history conversations remember save"
         case .memories: return "memory forget remember"
-        case .usageAnalytics: return "analytics consent tracking usage privacy posthog opt in"
+        case .usageAnalytics: return "analytics consent tracking usage privacy posthog opt in opt out turn off"
         case .iphoneCompanion: return "phone mobile iphone ios testflight pair qr sync workspace mac"
         case .phoneAccess: return "browser android phone pair qr wifi local network inbox"
         case .whatLeavesThisMac: return "cloud data privacy sent"

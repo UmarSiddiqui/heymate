@@ -4,7 +4,7 @@
 //
 //  HeyMate's words, spoken out of the notch. The housing grows downward
 //  with the reply instead of a caption floating over whatever app is
-//  open. It opens without taking focus; a click makes it key so the text
+//  open. HeyMate's face says it, under what was asked. It opens without taking focus; a click makes it key so the text
 //  can be selected, and the copy button takes the whole reply.
 //
 
@@ -52,13 +52,14 @@ struct NotchCaptionCard: View {
             Color.clear.frame(height: occludedTopInset)
 
             HStack(alignment: .top, spacing: NotchLayoutMath.captionColumnSpacing) {
-                voiceGlyph
-                    .frame(width: NotchLayoutMath.captionGlyphWidth, height: NotchLayoutMath.captionLineHeight)
+                face
+                    .frame(width: NotchLayoutMath.captionGlyphWidth, height: NotchLayoutMath.captionGlyphWidth)
 
                 VStack(alignment: .leading, spacing: 0) {
-                    if let progress = companionManager.cursorCaptionProgress {
-                        Text(progress)
-                            .font(DS.Fonts.caption.weight(.medium))
+                    if let lead = companionManager.captionLead {
+                        Text(lead)
+                            .font(.system(size: 13))
+                            .lineLimit(1)
                             .foregroundColor(DS.Colors.textSecondary)
                             .frame(height: NotchLayoutMath.captionProgressHeight, alignment: .top)
                     }
@@ -90,7 +91,7 @@ struct NotchCaptionCard: View {
         ScrollViewReader { proxy in
             ScrollView(.vertical, showsIndicators: false) {
                 Text(CaptionText.display(companionManager.cursorCaptionText))
-                    .font(DS.Fonts.reading)
+                    .font(.system(size: 17, weight: .semibold, design: .rounded))
                     .foregroundColor(DS.Colors.textPrimary)
                     .lineSpacing(NotchLayoutMath.captionLineSpacing)
                     .multilineTextAlignment(.leading)
@@ -107,31 +108,13 @@ struct NotchCaptionCard: View {
         }
     }
 
-    @ViewBuilder
-    private var voiceGlyph: some View {
-        // The caption replaces the compact panel, so it must carry the same
-        // voice feedback while the compact panel is hidden.
-        switch companionManager.voiceState {
-        case .listening:
-            NotchLiveWaveform(
-                audioPowerLevel: companionManager.currentAudioPowerLevel,
-                themeColor: companionManager.themeColor
-            )
-        case .responding:
-            if companionManager.isSilentModeEnabled {
-                Image(systemName: "text.bubble")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(companionManager.themeColor)
-            } else {
-                NotchSpeakingWaveform(reduceMotion: accessibilityReduceMotion)
-            }
-        case .processing:
-            NotchBrandMark()
-        case .idle:
-            Circle()
-                .fill(companionManager.themeColor)
-                .frame(width: 6, height: 6)
-        }
+    /// The caption replaces the compact panel, so the face carries the same
+    /// voice feedback while that panel is hidden.
+    private var face: some View {
+        NotchFace(mate: companionManager.heyMate, size: 34,
+                  expression: NotchFace.expression(state: companionManager.state,
+                                                   streaming: !companionManager.streamingAssistantText.isEmpty,
+                                                   isWorking: false, needsYou: false))
     }
 
     private var controls: some View {

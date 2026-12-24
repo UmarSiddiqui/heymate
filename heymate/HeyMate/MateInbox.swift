@@ -78,7 +78,12 @@ nonisolated struct MateInboxItem: Codable, Equatable, Identifiable, Sendable {
             guard item.resolvedAt == nil, item.proposalQueuedAt == nil, activeMates.contains(item.mateID),
                   let proposal = item.proposal else { return false }
             return !proposal.isExpired(now: now)
-        }.sorted { $0.createdAt > $1.createdAt }
+        }
+        // Best first; ideas from before scores existed follow, newest first.
+        .sorted { left, right in
+            let (a, b) = (left.proposal?.score ?? 0, right.proposal?.score ?? 0)
+            return a != b ? a > b : left.createdAt > right.createdAt
+        }
     }
 
     var canUndo: Bool {

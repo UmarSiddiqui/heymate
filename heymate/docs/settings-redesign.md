@@ -311,7 +311,7 @@ allow rules are set aside; ask and deny rules still apply
 ### Proactive
 | Control | Type | Key / source of truth |
 | --- | --- | --- |
-| Propose work on its own | switch | `mate-heartbeats.json` › `enabledOverride` |
+| Propose work on its own (HeyMate: Look for ideas every morning, once a day) | switch | `mate-heartbeats.json` › `enabledOverride` |
 | Last check-in, Check now | readout + button | `mate-heartbeats.json` |
 | Allow check-ins for every agent | switch | `mate-heartbeats.json` › `globalEnabled` |
 | Quiet hours on/off, from, until | switch + menus | `quietHours.enabled`, `startMinute`, `endMinute` (default 21:00 to 07:00) |

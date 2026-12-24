@@ -3,8 +3,8 @@
 //  HeyMateTests
 //
 //  The second analytics ask appears after the first answered question,
-//  only on builds that can send analytics, only to people not yet opted in,
-//  and never again once answered either way.
+//  only on builds that can send analytics, only to people who never gave an
+//  answer, and never again once answered either way.
 //
 
 import Testing
@@ -13,10 +13,10 @@ import Testing
 struct AnalyticsConsentNudgeTests {
 
     private func offer(count: Int, resolved: Bool = false,
-                       available: Bool = true, optedIn: Bool = false) -> Bool {
+                       available: Bool = true, chosen: Bool = false) -> Bool {
         AnalyticsConsentNudgePreferences.shouldOffer(
             answeredQuestionCount: count, isResolved: resolved,
-            isAnalyticsAvailable: available, isOptedIn: optedIn)
+            isAnalyticsAvailable: available, hasMadeChoice: chosen)
     }
 
     @Test func waitsForTheFirstAnsweredQuestion() {
@@ -31,8 +31,8 @@ struct AnalyticsConsentNudgeTests {
         #expect(!offer(count: 50, resolved: true))
     }
 
-    @Test func skipsBuildsWithoutAnalyticsAndPeopleAlreadyOptedIn() {
+    @Test func skipsBuildsWithoutAnalyticsAndPeopleWhoAlreadyChose() {
         #expect(!offer(count: 3, available: false))
-        #expect(!offer(count: 3, optedIn: true))
+        #expect(!offer(count: 3, chosen: true))
     }
 }

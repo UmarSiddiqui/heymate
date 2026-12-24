@@ -63,7 +63,7 @@ At each launch, the app attempts an online refresh and server lookup. A transpor
 
 New accounts offer two separate optional, unchecked choices:
 
-- **Share usage analytics:** existing local PostHog preference and random install ID. Existing opt-in is preserved; account email/UID are never attached to PostHog. Sign-in does not enable analytics.
+- **Share usage analytics:** existing local PostHog preference and random install ID, set on the welcome tour's first screen (see [usage-analytics.md](usage-analytics.md)). The existing choice is preserved; account email/UID are never attached to PostHog. Sign-in does not change analytics.
 - **Email me about HeyMate releases:** a per-account Firestore subscription preference, initially false. Existing sign-in loads cloud preference rather than overwriting it with a fresh form's unchecked default. Explicit changes are saved to Keychain before network submission and retried after refresh/restart. Offline/failed sync is visible in Privacy & Data.
 
 Firestore stores only `releaseEmails`, `consentVersion: 1`, and a server-written `updatedAt` timestamp in `accountPreferences/{Firebase UID}`. Auth retains the account email. Rules require matching authenticated UID and Firebase-issued `email_verified == true`. Client listing/deletion, cross-account access, extra fields and forged verification/admin fields are denied. Account access does not depend on agreeing to either optional choice or on preference-sync availability.

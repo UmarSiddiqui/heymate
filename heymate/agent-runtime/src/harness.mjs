@@ -1,5 +1,5 @@
 import { fetchModelSpeeds, speedAccount } from './model-speeds.mjs';
-import { brainProviders, hasBrainCredential, configureBrain, modelEfforts, validBrainOverride } from './brain.mjs';
+import { brainProviders, hasBrainCredential, configureBrain, modelEfforts, pickerModels, validBrainOverride } from './brain.mjs';
 import { validSkillName } from './skills.mjs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -494,12 +494,15 @@ export class HeyMateHarness {
     if (method === 'model.options') {
       await this.refreshModelCatalog(p.refresh === true);
       const config = await readJSON(path.join(this.home, 'model.json'), {});
-      const providers = await Promise.all(brainProviders.map(async provider => ({ slug: provider.id,
-        name: provider.name, models: this.access.runtime.getModels(provider.id).map(m => m.id),
-        efforts: Object.fromEntries(this.access.runtime.getModels(provider.id).map(m => [m.id, modelEfforts(m)])),
+      const providers = await Promise.all(brainProviders.map(async provider => {
+        const models = pickerModels(this.access.runtime.getModels(provider.id));
+        return { slug: provider.id,
+        name: provider.name, models: models.map(m => m.id),
+        efforts: Object.fromEntries(models.map(m => [m.id, modelEfforts(m)])),
         speeds: provider.id === 'openai-codex' ? this.modelSpeeds ?? {} : {},
-        model_names: Object.fromEntries(this.access.runtime.getModels(provider.id).map(m => [m.id, m.name ?? m.id])),
-        authenticated: await hasBrainCredential(this.access, provider.id), auth_type: provider.auth })));
+        model_names: Object.fromEntries(models.map(m => [m.id, m.name])),
+        authenticated: await hasBrainCredential(this.access, provider.id), auth_type: provider.auth };
+      }));
       return { ...config, providers, catalog_warning: this.catalogWarning ?? null };
     }
     if (method === 'setup.runtime_check') {

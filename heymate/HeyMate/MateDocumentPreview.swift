@@ -10,6 +10,7 @@ struct MateDocumentPreview: View {
     /// The Files view draws its own toolbar above the preview.
     var showsHeader = true
 
+    @Environment(\.dsInk) private var ink
     @State private var content: MateDocumentContent?
     @State private var expanded = false
 
@@ -26,7 +27,7 @@ struct MateDocumentPreview: View {
                         .truncationMode(.middle)
                     Text(UTType(filenameExtension: url.pathExtension)?.localizedDescription ?? "File")
                         .font(DS.Fonts.caption)
-                        .foregroundColor(DS.Colors.textSecondary)
+                        .foregroundColor(ink.secondary)
                 }
                 Spacer(minLength: 0)
                 if let text = content?.text {
@@ -61,7 +62,8 @@ struct MateDocumentPreview: View {
             documentBody
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(DS.Colors.surface1)
+        .foregroundStyle(ink.primary)
+        .background(ink.isPaper ? Color.white : DS.Colors.surface1)
         .task(id: path) {
             content = nil
             let requestedPath = path
@@ -110,7 +112,7 @@ struct MateDocumentPreview: View {
                 Text(reason).multilineTextAlignment(.center)
                 Button("Open in default app") { NSWorkspace.shared.open(url) }
             }
-            .foregroundColor(DS.Colors.textSecondary)
+            .foregroundColor(ink.secondary)
             .padding(24)
         case nil:
             ProgressView()

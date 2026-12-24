@@ -62,13 +62,30 @@ final class NotchPillModel: ObservableObject {
     /// this span so their content is never hidden behind the camera.
     @Published var hardwareNotchWidth: CGFloat = NotchLayoutMath.fallbackIdleWidth
 
+    /// HeyMate's face rests beside the camera once setup is done.
+    @Published var showsFace = false
+    @Published var heyMate: Mate?
+    @Published var state: CompanionState = .idle
+    /// Things only the person can settle: plans, app requests, questions.
+    @Published var waitingCount = 0
+    /// Finished steps of the job in progress; nil when nothing is running.
+    @Published var jobMarks: Int?
+
     var showsStatusText: Bool {
-        voiceState != .idle || agentStatus != nil || activity != nil
+        guard showsFace else { return voiceState != .idle || agentStatus != nil || activity != nil }
+        // With the face showing, waiting is a count and work is step marks.
+        // Only a result that just landed still needs words.
+        return voiceState != .idle || finishedStatus != nil || (waitingCount == 0 && jobMarks == nil && activity != nil)
+    }
+
+    var finishedStatus: NotchCompactStatus.Snapshot? {
+        guard let agentStatus, agentStatus.phase.isTerminal else { return nil }
+        return agentStatus
     }
 
     /// Only live status or usage needs space outside the camera housing.
     var wantsWidenedFrame: Bool {
-        showsStatusText || hasUsage || todaySuggestionCount > 0
+        showsFace || showsStatusText || hasUsage || todaySuggestionCount > 0
     }
 }
 
@@ -125,14 +142,14 @@ struct NotchPillView: View {
                 0
             )
             HStack(spacing: 0) {
-                leadingSlot
+                Group { if model.showsFace, model.openingCue == nil { faceSlot } else { leadingSlot } }
                     .frame(width: exposedSideWidth, alignment: .center)
                     .opacity(model.hidesIdleSlots ? 0 : slotOpacity(forExposedWidth: exposedSideWidth))
                     .allowsHitTesting(false)
 
                 Spacer(minLength: 0)
 
-                trailingSlot
+                Group { if model.showsFace, model.voiceState == .idle { quietSlot } else { trailingSlot } }
                     .frame(width: exposedSideWidth, alignment: .center)
                     .opacity(model.hidesIdleSlots ? 0 : slotOpacity(forExposedWidth: exposedSideWidth))
                     .allowsHitTesting(false)
@@ -202,6 +219,43 @@ struct NotchPillView: View {
         guard exposedSideWidth > fadeInThreshold else { return 0 }
         let progress = (exposedSideWidth - fadeInThreshold) / (fullyVisibleWidth - fadeInThreshold)
         return Double(min(max(progress, 0), 1))
+    }
+
+    // MARK: Face and what needs you
+
+    private var faceSlot: some View {
+        // Still at rest: an idle notch must not keep a clock running.
+        let isLive = model.voiceState != .idle || model.jobMarks != nil || model.isHovered
+        return NotchFace(mate: model.heyMate, size: 25,
+                         expression: NotchFace.expression(state: model.state, streaming: false,
+                                                          isWorking: model.jobMarks != nil, needsYou: model.waitingCount > 0))
+            .environment(\.companionMotionSuppressed, reduceMotion || !isLive)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder
+    private var quietSlot: some View {
+        if model.waitingCount > 0 {
+            Text("\(min(model.waitingCount, 99))")
+                .font(.system(size: 12, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(DS.Colors.paperInk)
+                .padding(.horizontal, 5)
+                .frame(minWidth: 20, minHeight: 20)
+                .background(Capsule().fill(DS.Colors.needsYou))
+        } else if let finished = model.finishedStatus {
+            Text(finished.phase == .succeeded ? "done" : finished.phase == .failed ? "didn't work" : "stopped")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(finished.phase == .succeeded ? DS.Colors.atWork : DS.Colors.needsYou)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        } else if let marks = model.jobMarks {
+            NotchStepMarks(done: min(marks, 2), color: DS.Colors.atWork, width: 7, height: 5, isStill: reduceMotion)
+        } else if let activity = model.activity {
+            pillLabel(activity.trailingText).foregroundColor(activity.tintColor.opacity(0.92))
+        } else if model.hasUsage {
+            NotchCompactUsage()
+        }
     }
 
     // MARK: Compact leading
@@ -332,6 +386,9 @@ struct NotchPillView: View {
 
     private var accessibilitySummary: String {
         if model.openingCue != nil { return "HeyMate, opening" }
+        if model.showsFace, model.voiceState == .idle, model.waitingCount > 0 {
+            return model.waitingCount == 1 ? "HeyMate, 1 thing needs you" : "HeyMate, \(model.waitingCount) things need you"
+        }
         if model.voiceState == .idle, let status = model.agentStatus {
             return "HeyMate, \(status.title), \(status.phase.label), \(status.displayText), \(model.activeAgentCount) active tasks"
         }

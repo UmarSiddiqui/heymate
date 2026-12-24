@@ -87,14 +87,44 @@ struct VoiceIntentDecisionParsingTests {
 
 struct VoiceIntentRequestTests {
 
-    /// The prefill is what stops the model prefacing its JSON with prose.
-    @Test func theAssistantTurnIsPrefilledWithAnOpeningBrace() {
+    /// Haiku 5.5 rejects a prefill, so the request ends on the user turn and
+    /// a JSON schema keeps the reply to the object. Thinking stays off: this
+    /// runs while the user waits.
+    @Test func claudeGetsASchemaNotAPrefillAndThinkingIsOff() {
         let body = VoiceIntentClassifier.requestBody(for: "clean up my downloads folder")
         let messages = body["messages"] as? [[String: String]]
-        #expect(messages?.count == 2)
-        #expect(messages?[0]["role"] == "user")
-        #expect(messages?[1]["role"] == "assistant")
-        #expect(messages?[1]["content"] == "{")
+        #expect(JSONSerialization.isValidJSONObject(body))
+        #expect(messages?.count == 1)
+        #expect(messages?.last?["role"] == "user")
+        #expect((body["thinking"] as? [String: String])?["type"] == "disabled")
+        let format = (body["output_config"] as? [String: Any])?["format"] as? [String: Any]
+        #expect(format?["type"] as? String == "json_schema")
+        let schema = format?["schema"] as? [String: Any]
+        #expect(schema?["additionalProperties"] as? Bool == false)
+    }
+
+    /// A non-Claude model behind an Anthropic-format proxy may not know
+    /// `thinking` or `output_config`, so it keeps the prefilled brace.
+    @Test func aNonClaudeModelKeepsThePrefill() {
+        let body = VoiceIntentClassifier.messagesRequestBody(
+            model: "local-llama", maxTokens: 200, system: "s", userText: "u",
+            schema: VoiceIntentClassifier.decisionSchema
+        )
+        let messages = body["messages"] as? [[String: String]]
+        #expect(messages?.last?["role"] == "assistant")
+        #expect(messages?.last?["content"] == "{")
+        #expect(body["thinking"] == nil)
+        #expect(body["output_config"] == nil)
+    }
+
+    @Test func aWholeObjectAndAPrefilledTailBothParse() {
+        #expect(VoiceIntentClassifier.decision(fromClassifierReply: #"{"route":"local","task":""}"#)?.route == .local)
+        #expect(VoiceIntentClassifier.decision(fromClassifierReply: #""route":"talk","task":""}"#)?.route == .talk)
+    }
+
+    @Test func aRefusalIsNotAnAnswer() {
+        let data = Data(#"{"stop_reason":"refusal","content":[{"type":"text","text":"{\"route\":\"talk\",\"task\":\"\"}"}]}"#.utf8)
+        #expect(VoiceIntentClassifier.replyText(fromResponseData: data) == nil)
     }
 
     /// This runs while the user waits, so it must stay on the small model.

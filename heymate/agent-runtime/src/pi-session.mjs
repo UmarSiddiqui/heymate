@@ -173,7 +173,7 @@ export async function createPiSession({ home, record, access, tools, approve, em
     manager.appendCustomMessageEntry('heymate_prior_chat', seedTranscript(seed), false);
   }
   const { session } = await createAgentSession({ cwd: record.cwd, agentDir: home,
-    modelRuntime: access.runtime, model, thinkingLevel: heartbeat ? heartbeatEffort(model) : config.effort ?? 'medium', settingsManager: settings, sessionManager: manager,
+    modelRuntime: access.runtime, model, thinkingLevel: heartbeat ? heartbeatEffort(model, heartbeat.effort) : config.effort ?? 'medium', settingsManager: settings, sessionManager: manager,
     resourceLoader: loader, noTools: 'builtin', customTools: toolsDisabled ? [] : [...exposed, readBatch, ...(program ? [program] : [])] });
   record.sessionFile = manager.getSessionFile();
   let turn = null;

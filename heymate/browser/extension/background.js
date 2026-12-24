@@ -255,55 +255,84 @@ function settled(out, extra = {}) {
 
 async function run(message, owner, worker) {
   const task = worker.task;
+  const { tabId, url } = message;
   const request = (operation, fields = {}) => bridge.execute({ task, owner,
     groupTitle: message.groupTitle || GROUP_TITLE, cursorColor: CURSOR, operation, ...fields });
+  const onTab = (operation, fields) => request(operation, { tabId, ...fields });
+  const perform = async (operation, fields, result) => {
+    const outcome = await onTab(operation, fields);
+    return settled(outcome, { tabId, ...result });
+  };
+
   switch (message.op) {
     case "tabs": {
-      const out = await request("tabs");
-      const owned = (tabId) => bridge.ownedTabs.get(tabId) === owner;
-      return { tabs: out.tabs.slice(0, 60).map((tab) => ({ id: tab.id, title: tab.title || "", url: tab.url, owned: owned(tab.id), active: tab.current === true })) };
+      const { tabs } = await request("tabs");
+      return {
+        tabs: tabs.slice(0, 60).map(({ id, title, url: tabURL, current }) => ({
+          id,
+          title: title || "",
+          url: tabURL,
+          owned: bridge.ownedTabs.get(id) === owner,
+          active: current === true,
+        })),
+      };
     }
     case "open": {
-      const out = await request("open", { url: message.url });
-      return settled(out, { tabId: out.tabId, url: message.url });
+      const opened = await request("open", { url });
+      return settled(opened, { tabId: opened.tabId, url });
     }
-    case "navigate": {
-      const out = await request("open", { url: message.url, tabId: message.tabId });
-      return settled(out, { tabId: message.tabId, url: message.url });
-    }
+    case "navigate":
+      return perform("open", { url }, { url });
     case "read":
-    case "snapshot":
-      return page({ ...(await request("snapshot", { tabId: message.tabId })), tabId: message.tabId });
-    case "extract":
-      return { tabId: message.tabId, ...(await request("extract", { tabId: message.tabId })) };
-    case "click":
-      return settled(await request("click", { tabId: message.tabId, ref: engineRef(message.ref) }), { tabId: message.tabId, clicked: Number(message.ref) });
+    case "snapshot": {
+      const snapshot = await onTab("snapshot");
+      return page({ ...snapshot, tabId });
+    }
+    case "extract": {
+      const contents = await onTab("extract");
+      return { tabId, ...contents };
+    }
+    case "click": {
+      const ref = engineRef(message.ref);
+      return perform("click", { ref }, { clicked: Number(ref) });
+    }
     case "type": {
-      const steps = [{ operation: "fill", ref: engineRef(message.ref), text: String(message.text ?? "") }];
-      if (message.submit) steps.push({ operation: "press", key: "Enter" });
-      const out = await request("batch", { tabId: message.tabId, steps });
-      const failed = (out.steps || []).find((step) => step && step.error);
-      if (failed) throw new Error(failed.error);
-      return settled(out, { tabId: message.tabId, typed: Number(message.ref) });
+      const ref = engineRef(message.ref);
+      const steps = [{ operation: "fill", ref, text: String(message.text ?? "") }];
+      if (message.submit) {
+        steps.push({ operation: "press", key: "Enter" });
+      }
+      return perform("batch", { steps }, { typed: Number(ref) });
     }
     case "press":
-      return settled(await request("press", { tabId: message.tabId, key: message.key }), { tabId: message.tabId, pressed: message.key });
-    case "scroll":
-      return settled(await request("scroll", { tabId: message.tabId, direction: message.direction === "up" ? "up" : "down" }), { tabId: message.tabId, scrolled: true });
+      return perform("press", { key: message.key }, { pressed: message.key });
+    case "scroll": {
+      const direction = message.direction === "up" ? "up" : "down";
+      return perform("scroll", { direction }, { scrolled: true });
+    }
     case "back":
-      return settled(await request("back", { tabId: message.tabId }), { tabId: message.tabId, back: true });
-    case "wait_for":
-      return settled(await request("wait_for", { tabId: message.tabId, text: message.text, url: message.url, timeout: message.timeout }), { tabId: message.tabId, waited: true });
+      return perform("back", {}, { back: true });
+    case "wait_for": {
+      const { text, timeout } = message;
+      return perform("wait_for", { text, url, timeout }, { waited: true });
+    }
     case "keep":
-      return request("keep", { tabId: message.tabId, why: message.why });
+      return onTab("keep", { why: message.why });
     case "upload": {
-      if (!message.expectedURL || (await chrome.tabs.get(message.tabId)).url !== message.expectedURL) throw new Error("Upload destination changed. Read the page and approve again.");
-      return settled(await request("upload", { tabId: message.tabId, ref: engineRef(message.ref), paths: message.paths }), { tabId: message.tabId, uploaded: message.paths.map(p => p.split('/').pop()) });
+      const { expectedURL, paths } = message;
+      if (!expectedURL || (await chrome.tabs.get(tabId)).url !== expectedURL) {
+        throw new Error("Upload destination changed. Read the page and approve again.");
+      }
+      const upload = await onTab("upload", { ref: engineRef(message.ref), paths });
+      const uploaded = paths.map(path => path.split("/").pop());
+      return settled(upload, { tabId, uploaded });
     }
     case "download":
-      return request("download", { url: message.url });
-    case "dialog":
-      return settled(await request("dialog", { tabId: message.tabId, accept: message.accept, text: message.text }), { tabId: message.tabId, dialogAnswered: true });
+      return request("download", { url });
+    case "dialog": {
+      const { accept, text } = message;
+      return perform("dialog", { accept, text }, { dialogAnswered: true });
+    }
     case "show": {
       // Showing a window is an action too: never bypass another worker's claim.
       await request("tabs");

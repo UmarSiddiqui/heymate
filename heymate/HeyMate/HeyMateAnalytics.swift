@@ -2,11 +2,16 @@
 //  HeyMateAnalytics.swift
 //  HeyMate
 //
-//  Opt-in product analytics. Every event HeyMate can send is a case of
-//  `HeyMateAnalytics.Event`, so the full list of names and properties is
-//  readable in one place and checked by the privacy tests. Nothing here
-//  ever carries user text: transcripts, replies and screen labels are
-//  reduced to counts before they reach an event.
+//  Product analytics. A new install starts with it on, after the welcome
+//  tour's first screen has said so and offered the switch; in the EU, the UK
+//  and their neighbours that screen asks instead, and no answer means off.
+//  Installs that finished the tour before this rule stay as they were.
+//
+//  Every event HeyMate can send is a case of `HeyMateAnalytics.Event`, so
+//  the full list of names and properties is readable in one place and
+//  checked by the privacy tests. Nothing here ever carries user text:
+//  transcripts, replies and screen labels are reduced to counts before they
+//  reach an event.
 //
 
 import Foundation
@@ -130,15 +135,39 @@ nonisolated enum AnalyticsInteractionScope {
 
 enum HeyMateAnalytics {
 
+    /// Something the person used, named only from this list. Never a
+    /// connector's name, an idea's text or a file's name.
+    enum Feature: String, CaseIterable {
+        case dictation
+        case visualAnswer = "visual_answer"
+        case handsFree = "hands_free"
+        case ideaApproved = "idea_approved"
+        case ideaAdjusted = "idea_adjusted"
+        case ideaSkipped = "idea_skipped"
+        case ideaScheduled = "idea_scheduled"
+        case routineCreated = "routine_created"
+        case mateCreated = "mate_created"
+        case connectorConnected = "connector_connected"
+        case fileShelved = "file_shelved"
+
+        var defaultContext: AnalyticsInteractionContext {
+            switch self {
+            case .dictation, .handsFree: return .userVoice
+            case .visualAnswer: return .unknown
+            default: return .init(origin: .user, inputMode: .none)
+            }
+        }
+    }
+
     enum Event {
         case appOpened(version: String)
         case notchOpened
         case onboardingStarted
         case onboardingReplayed
-        case onboardingVideoCompleted
         case onboardingDemoTriggered
-        case onboardingSkipped
-        case onboardingStepViewed(step: String)
+        case onboardingStepViewed(step: String, isReplay: Bool)
+        case onboardingSkipped(step: String, isReplay: Bool)
+        case onboardingCompleted(isReplay: Bool)
         case permissionGranted(String)
         case allPermissionsGranted
         case pushToTalkStarted
@@ -146,6 +175,7 @@ enum HeyMateAnalytics {
         case userMessageSent(characterCount: Int)
         case aiResponseReceived(characterCount: Int)
         case elementPointed(ScreenPointingTelemetrySummary)
+        case featureUsed(Feature)
         case error(AnalyticsErrorSummary)
 
         var name: String {
@@ -154,9 +184,9 @@ enum HeyMateAnalytics {
             case .notchOpened: return "notch_opened"
             case .onboardingStarted: return "onboarding_started"
             case .onboardingReplayed: return "onboarding_replayed"
-            case .onboardingVideoCompleted: return "onboarding_video_completed"
             case .onboardingDemoTriggered: return "onboarding_demo_triggered"
             case .onboardingSkipped: return "onboarding_skipped"
+            case .onboardingCompleted: return "onboarding_completed"
             case .onboardingStepViewed: return "onboarding_step_viewed"
             case .permissionGranted: return "permission_granted"
             case .allPermissionsGranted: return "all_permissions_granted"
@@ -165,6 +195,7 @@ enum HeyMateAnalytics {
             case .userMessageSent: return "user_message_sent"
             case .aiResponseReceived: return "ai_response_received"
             case .elementPointed: return "element_pointed"
+            case .featureUsed: return "feature_used"
             case .error(let summary): return summary.category.eventName
             }
         }
@@ -173,15 +204,17 @@ enum HeyMateAnalytics {
             switch self {
             case .appOpened(let version): return ["app_version": version]
             case .notchOpened: return nil
-            case .onboardingStepViewed(let step): return ["step": step]
+            case .onboardingStepViewed(let step, let isReplay), .onboardingSkipped(let step, let isReplay):
+                return ["step": step, "is_replay": isReplay]
+            case .onboardingCompleted(let isReplay): return ["is_replay": isReplay]
             case .permissionGranted(let permission): return ["permission": permission]
             case .userMessageSent(let count), .aiResponseReceived(let count):
                 return ["character_count": count]
             case .elementPointed(let summary): return summary.analyticsProperties
+            case .featureUsed(let feature): return ["feature": feature.rawValue]
             case .error(let summary): return summary.analyticsProperties
-            case .onboardingStarted, .onboardingReplayed, .onboardingVideoCompleted,
-                 .onboardingDemoTriggered, .onboardingSkipped, .allPermissionsGranted,
-                 .pushToTalkStarted, .pushToTalkReleased:
+            case .onboardingStarted, .onboardingReplayed, .onboardingDemoTriggered,
+                 .allPermissionsGranted, .pushToTalkStarted, .pushToTalkReleased:
                 return nil
             }
         }
@@ -192,11 +225,13 @@ enum HeyMateAnalytics {
                 return .automatic
             case .notchOpened:
                 return .init(origin: .user, inputMode: .none)
-            case .onboardingStarted, .onboardingReplayed, .onboardingVideoCompleted,
-                 .onboardingDemoTriggered, .onboardingSkipped, .onboardingStepViewed:
+            case .onboardingStarted, .onboardingReplayed, .onboardingDemoTriggered,
+                 .onboardingSkipped, .onboardingStepViewed, .onboardingCompleted:
                 return .init(origin: .onboarding, inputMode: .none)
             case .pushToTalkStarted, .pushToTalkReleased:
                 return .userVoice
+            case .featureUsed(let feature):
+                return feature.defaultContext
             case .userMessageSent, .aiResponseReceived, .elementPointed, .error:
                 return .unknown
             }
@@ -204,7 +239,7 @@ enum HeyMateAnalytics {
 
         var inheritsInteractionContext: Bool {
             switch self {
-            case .userMessageSent, .aiResponseReceived, .elementPointed, .error:
+            case .userMessageSent, .aiResponseReceived, .elementPointed, .featureUsed, .error:
                 return true
             default:
                 return false
@@ -217,8 +252,33 @@ enum HeyMateAnalytics {
     static func track(_ event: Event, context: AnalyticsInteractionContext? = nil) {
         shared.track(event, context: context)
     }
+    static func trackOnce(_ event: Event) { shared.trackOnce(event) }
     static func trackAppOpened() {
         track(.appOpened(version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown"))
+    }
+}
+
+/// Who has to be asked before anything is sent, rather than told and offered
+/// a switch: the EU and EEA, the UK, Switzerland and the territories that
+/// share their rules. When the Mac doesn't say where it is, ask.
+nonisolated enum AnalyticsConsentRegion {
+    private static let askingRegions: Set<String> = [
+        "AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IE",
+        "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE",
+        "IS", "LI", "NO", "GB", "CH",
+        "AX", "GF", "GP", "MQ", "YT", "RE", "MF", "GI", "GG", "JE", "IM",
+    ]
+    private static let askingTimeZonePrefixes = [
+        "Europe/", "Atlantic/Azores", "Atlantic/Madeira", "Atlantic/Canary",
+        "Atlantic/Reykjavik", "Atlantic/Faroe", "Asia/Nicosia", "Asia/Famagusta", "Arctic/Longyearbyen",
+    ]
+
+    /// Region and time zone are read on the Mac and never sent. Either one
+    /// pointing to Europe is enough, so a US-format Mac in Berlin is asked.
+    static func requiresExplicitConsent(regionCode: String?, timeZoneIdentifier: String) -> Bool {
+        guard let region = regionCode?.uppercased(), !region.isEmpty else { return true }
+        return askingRegions.contains(region)
+            || askingTimeZonePrefixes.contains { timeZoneIdentifier.hasPrefix($0) }
     }
 }
 
@@ -228,7 +288,12 @@ enum HeyMateAnalytics {
 final class UsageAnalytics: ObservableObject {
     static let consentKey = "heymate.analytics.optIn.v1"
     static let identityKey = "heymate.analytics.installID.v1"
-    static let disclosure = "Share usage counts and return visits with HeyMate via PostHog, linked by a random install ID. No messages, screenshots, files, or account details. Off by default; change this any time in Privacy & Data."
+    /// What has already been reported for this install ID and only counts once.
+    static let reportedOnceKey = "heymate.analytics.reportedOnce.v1"
+    /// Same key as `CompanionManager.hasCompletedOnboarding`. This file stays
+    /// free of app types so its tests can run on their own.
+    static let onboardingCompletedKey = "hasCompletedOnboarding"
+    static let disclosure = "Tells HeyMate which features you use, how often, and whether you come back. It goes through PostHog, linked by a random install ID. Never messages, screenshots, files, or account details."
 
     /// Lets other components mirror consent (the MCP script re-reads a file
     /// derived from it). Called after configure() and every consent change.
@@ -236,6 +301,16 @@ final class UsageAnalytics: ObservableObject {
 
     @Published private(set) var isOptedIn: Bool
     var isAvailable: Bool { apiKey != nil && endpoint != nil }
+    /// The person (or the notice they were shown) has settled this already.
+    var hasMadeChoice: Bool { defaults.object(forKey: Self.consentKey) != nil }
+    /// Ask with two equal answers instead of showing a switch that is on.
+    let requiresExplicitConsent: Bool
+    /// A new install whose first screen shows the switch on, and which starts
+    /// sharing once the person moves past that screen without touching it.
+    var isFirstRunDefaultPending: Bool {
+        isAvailable && !hasMadeChoice && !requiresExplicitConsent
+            && !defaults.bool(forKey: Self.onboardingCompletedKey)
+    }
     private let defaults: UserDefaults
     private let apiKey: String?
     private let endpoint: URL?
@@ -246,11 +321,16 @@ final class UsageAnalytics: ObservableObject {
     private var worker: Task<Void, Never>?
     private(set) var pendingEvents: [[String: Any]] = []
     private var generation = UUID()
+    /// In-memory copy, because permissions are re-read every 1.5 seconds.
+    private var reportedOnce: Set<String>?
 
     init(defaults: UserDefaults = .standard,
          apiKey: String? = AppBundleConfiguration.stringValue(forKey: "POSTHOG_API_KEY"),
          host: String? = AppBundleConfiguration.stringValue(forKey: "POSTHOG_HOST"),
          version: String = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown",
+         requiresExplicitConsent: Bool = AnalyticsConsentRegion.requiresExplicitConsent(
+            regionCode: Locale.current.region?.identifier,
+            timeZoneIdentifier: TimeZone.current.identifier),
          now: @escaping () -> Date = Date.init,
          send: ((URLRequest) async throws -> Int)? = nil) {
         self.defaults = defaults
@@ -262,6 +342,7 @@ final class UsageAnalytics: ObservableObject {
         self.endpoint = ["https://us.i.posthog.com", "https://eu.i.posthog.com"].contains(base)
             ? URL(string: base + "/batch/") : nil
         self.version = version
+        self.requiresExplicitConsent = requiresExplicitConsent
         self.now = now
         self.sendOverride = send
         self.isOptedIn = defaults.bool(forKey: Self.consentKey)
@@ -270,7 +351,7 @@ final class UsageAnalytics: ObservableObject {
     func configure() {
         // No initialization, identifier creation, or network traffic until an event
         // follows consent. Also forget any identity left by a previous opt-out.
-        if !isOptedIn { defaults.removeObject(forKey: Self.identityKey) }
+        if !isOptedIn { forgetIdentity() }
         Self.onConsentChange?(defaults)
     }
 
@@ -286,8 +367,36 @@ final class UsageAnalytics: ObservableObject {
             session?.invalidateAndCancel()
             session = nil
             pendingEvents.removeAll()
-            defaults.removeObject(forKey: Self.identityKey)
+            forgetIdentity()
         }
+    }
+
+    /// Called when the person leaves the screen that carries the notice.
+    /// Does nothing where HeyMate has to ask, after any answer, or on an
+    /// install that finished the tour before analytics was on by default.
+    func applyFirstRunDefault() {
+        guard isFirstRunDefaultPending else { return }
+        setOptedIn(true)
+    }
+
+    private func forgetIdentity() {
+        defaults.removeObject(forKey: Self.identityKey)
+        defaults.removeObject(forKey: Self.reportedOnceKey)
+        reportedOnce = nil
+    }
+
+    /// Reports `event` the first time only for this install ID, so something
+    /// re-read at every launch, such as a permission, isn't counted again.
+    func trackOnce(_ event: HeyMateAnalytics.Event) {
+        guard isOptedIn, isAvailable else { return }
+        var reported = reportedOnce ?? Set(defaults.stringArray(forKey: Self.reportedOnceKey) ?? [])
+        var name = event.name
+        if case .permissionGranted(let permission) = event { name += ":" + permission }
+        let isNew = reported.insert(name).inserted
+        reportedOnce = reported
+        guard isNew else { return }
+        defaults.set(reported.sorted(), forKey: Self.reportedOnceKey)
+        track(event)
     }
 
     func track(_ event: HeyMateAnalytics.Event, context: AnalyticsInteractionContext? = nil) {

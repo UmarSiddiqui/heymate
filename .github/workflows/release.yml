@@ -84,7 +84,8 @@ jobs:
       # Apple Developer team that owns the Developer ID certificate. Changing
       # it changes the designated requirement and resets users' permissions.
       HEYMATE_TEAM_ID: 7YQZYBU8Y7
-      # Public ingestion token. Runtime consent remains off by default.
+      # Public ingestion token. The app decides at run time whether to send:
+      # see heymate/docs/usage-analytics.md.
       POSTHOG_API_KEY: ${{ vars.POSTHOG_API_KEY }}
       POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
       # In-app updates (Sparkle). The feed is the appcast.xml attached to the
@@ -252,6 +253,10 @@ jobs:
           done
           lipo -archs "$APP/Contents/MacOS/$APP_NAME"
           /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist"
+          # An empty key builds an app that can never send usage counts.
+          [[ "$POSTHOG_API_KEY" == phc_* ]] \
+            && [ "$(/usr/libexec/PlistBuddy -c 'Print POSTHOG_API_KEY' "$APP/Contents/Info.plist")" = "$POSTHOG_API_KEY" ] \
+            || { echo "::error::The app does not carry the public PostHog project token"; exit 1; }
 
       - name: Lock away the signing keychain
         # Signing is done. Delete the keychain before later DMG packaging

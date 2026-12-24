@@ -245,6 +245,7 @@ struct ChatMarkdownText: View {
     /// everything.
     var visibleWordCount: Int? = nil
     @Environment(\.dsInk) private var ink
+    @Environment(\.chatReadingFont) private var readingFont
     /// Under a reel the written answer starts folded.
     @State private var isProseOpen = false
 
@@ -292,12 +293,12 @@ struct ChatMarkdownText: View {
                 switch block {
                 case .body(let body):
                     Text(revealed(ChatMarkdownParser.inlineAttributedString(from: body), budget: budget))
-                        .font(DS.Fonts.reading)
+                        .font(readingFont)
                         .foregroundColor(ink.primary)
                         .fixedSize(horizontal: false, vertical: true)
                 case .heading(let title):
                     Text(revealed(ChatMarkdownParser.inlineAttributedString(from: title), budget: budget))
-                        .font(DS.Fonts.reading.weight(.semibold))
+                        .font(readingFont.weight(.semibold))
                         .foregroundColor(ink.primary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 4)
@@ -311,11 +312,11 @@ struct ChatMarkdownText: View {
                         Text(revealed(ChatMarkdownParser.inlineAttributedString(from: body), budget: budget))
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .font(DS.Fonts.reading)
+                    .font(readingFont)
                     .foregroundColor(ink.primary)
                 case .quote(let quote):
                     Text(revealed(ChatMarkdownParser.inlineAttributedString(from: quote), budget: budget))
-                        .font(DS.Fonts.reading)
+                        .font(readingFont)
                         .foregroundColor(ink.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 12)
@@ -337,7 +338,7 @@ struct ChatMarkdownText: View {
         }
         .lineSpacing(4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .tint(DS.Colors.accent)
+        .tint(ink.isPaper ? Color(hex: "#166534") : DS.Colors.accent)
         .textSelection(.enabled)
     }
 

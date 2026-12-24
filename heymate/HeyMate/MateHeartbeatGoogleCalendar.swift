@@ -13,7 +13,7 @@ nonisolated enum MateHeartbeatGoogleCalendar {
         calendar: Calendar,
         transport: Transport = MateHeartbeatGoogleProxy.send
     ) async -> [String]? {
-        guard let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) else { return nil }
+        guard let end = calendar.date(byAdding: .day, value: MateHeartbeatContext.calendarDays, to: calendar.startOfDay(for: now)) else { return nil }
         let format = ISO8601DateFormatter()
         let query = [
             "timeMin": format.string(from: now),
@@ -34,17 +34,25 @@ nonisolated enum MateHeartbeatGoogleCalendar {
         time.calendar = calendar
         time.timeZone = calendar.timeZone
         time.dateFormat = "HH:mm"
+        let dayFormat = DateFormatter()
+        dayFormat.locale = time.locale
+        dayFormat.calendar = calendar
+        dayFormat.timeZone = calendar.timeZone
+        dayFormat.dateFormat = "yyyy-MM-dd"
         let timestamp = ISO8601DateFormatter()
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions.insert(.withFractionalSeconds)
         let lines = (events.items ?? []).prefix(MateHeartbeatContext.listLimit).compactMap { event -> String? in
             guard event.status != "cancelled",
                   let title = event.summary.map({ MateHeartbeatText.oneLine($0, limit: 140) }), !title.isEmpty else { return nil }
-            if event.start?.date != nil, event.end?.date != nil { return "All day · \(title)" }
+            if let day = event.start?.date, event.end?.date != nil {
+                let start = dayFormat.date(from: day) ?? now
+                return MateHeartbeatContext.dayPrefix(start, now: now, calendar: calendar) + "All day · \(title)"
+            }
             guard let rawStart = event.start?.dateTime, let rawEnd = event.end?.dateTime,
                   let start = timestamp.date(from: rawStart) ?? fractional.date(from: rawStart), start < end,
                   let finish = timestamp.date(from: rawEnd) ?? fractional.date(from: rawEnd), finish > now else { return nil }
-            return "\(time.string(from: start)) · \(title)"
+            return MateHeartbeatContext.dayPrefix(start, now: now, calendar: calendar) + "\(time.string(from: start)) · \(title)"
         }
         return lines
     }

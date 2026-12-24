@@ -49,7 +49,7 @@ extension MateHeartbeatContext {
             for message in chat.messages
             where message.role == .user && !message.isDelegatedTask && message.createdAt > since && message.createdAt <= now {
                 let line = MateHeartbeatText.oneLine(message.visibleText, limit: 200)
-                guard !line.isEmpty, !isTestPrompt(line),
+                guard !line.isEmpty, !isTestPrompt(line), !isSmallTalk(line),
                       !automated.contains(MateHeartbeatText.normalized(line)) else { continue }
                 dated.append((message.createdAt, label + line))
             }
@@ -69,6 +69,16 @@ extension MateHeartbeatContext {
 
     /// Sent this many times in a week means a script or schedule sent it.
     static let repeatedAskLimit = 3
+
+    /// A greeting, or a question that asked for its whole answer in a line
+    /// ("why is the sky blue? two sentences"). Nothing follows from either.
+    static func isSmallTalk(_ line: String) -> Bool {
+        if MateHeartbeatText.normalized(line).split(separator: " ").count < 3 { return true }
+        let quick = #"(?i)(\bin (just |only )?|[?.!,] *)(a|one|two|three|four|five|a few|\d+)( \w+)? (word|words|sentence|sentences|line|lines)\b"#
+        let greeting = #"(?i)^\s*(hi|hey|hello|yo|sup|good (morning|evening|afternoon)|what'?s up)\b.{0,24}$"#
+        return line.range(of: quick, options: .regularExpression) != nil && line.count < 120
+            || line.range(of: greeting, options: .regularExpression) != nil
+    }
 
     /// Test prompts sent while building and checking HeyMate itself ("QA",
     /// "fixture", "synthetic", "smoke test"). They are not things the person

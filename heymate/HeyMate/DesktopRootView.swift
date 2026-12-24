@@ -117,6 +117,20 @@ enum DesktopSection: String, CaseIterable, Identifiable, Hashable {
 
 // MARK: - Root
 
+/// Puts a window's page back under the notch.
+struct AttachToNotchButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "rectangle.topthird.inset.filled").font(DS.Glyph.regular)
+        }
+        .dsToolbarIconButtonStyle()
+        .help("Put it back in the notch")
+        .accessibilityLabel("Put it back in the notch")
+    }
+}
+
 struct DesktopRootView: View {
     @ObservedObject var companionManager: CompanionManager
 
@@ -127,18 +141,27 @@ struct DesktopRootView: View {
     /// Collapses the notch it is hosted in. Nil in a window.
     var onClose: (() -> Void)?
     var onDetach: ((DesktopSection) -> Void)?
+    /// Hangs the page from the notch again. Only in a window of its own.
+    var onAttach: ((DesktopSection) -> Void)?
     var onSectionChange: ((DesktopSection) -> Void)?
+    /// In a window with its own close, minimize and zoom buttons.
+    var isOrdinaryWindow = false
+    @AppStorage(CompanionManager.showsChatsAsListKey) private var showsChatsAsList = false
 
     init(
         companionManager: CompanionManager,
         initialSection: DesktopSection,
+        isOrdinaryWindow: Bool = false,
         onClose: (() -> Void)? = nil,
         onDetach: ((DesktopSection) -> Void)? = nil,
+        onAttach: ((DesktopSection) -> Void)? = nil,
         onSectionChange: ((DesktopSection) -> Void)? = nil
     ) {
         self.companionManager = companionManager
+        self.isOrdinaryWindow = isOrdinaryWindow
         self.onClose = onClose
         self.onDetach = onDetach
+        self.onAttach = onAttach
         self.onSectionChange = onSectionChange
         Self.rememberSettingsTab(for: initialSection)
         _selectedSection = State(initialValue: initialSection.landingSection)
@@ -169,13 +192,24 @@ struct DesktopRootView: View {
 
     @ViewBuilder
     private var workspaceContent: some View {
-        if selectedSection == .chat {
+        if selectedSection == .chat, !companionManager.matesEnabled, !showsChatsAsList {
+            DayChatView(
+                companionManager: companionManager,
+                clearsWindowButtons: isOrdinaryWindow,
+                onOpenSection: { select($0) },
+                onClose: onClose,
+                onDetach: onDetach.map { detach in { detach(.chat) } },
+                onAttach: onAttach.map { attach in { attach(.chat) } }
+            )
+            .navigationTitle("")
+        } else if selectedSection == .chat {
             MateHomeView(
                 companionManager: companionManager,
                 isCompactLayout: false,
                 onOpenSection: { select($0) },
                 onClose: onClose,
                 onDetach: onDetach.map { detach in { detach(.chat) } },
+                onAttach: onAttach.map { attach in { attach(.chat) } },
                 shouldFocusComposerOnAppear: onClose != nil
             )
             .navigationTitle("")
@@ -186,7 +220,7 @@ struct DesktopRootView: View {
             } detail: {
                 detail
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if selectedSection.isOffSidebarPage || onDetach != nil {
+                        if selectedSection.isOffSidebarPage || onDetach != nil || onAttach != nil {
                             backToChatBar
                         }
                     }
@@ -258,6 +292,7 @@ struct DesktopRootView: View {
                 .keyboardShortcut("[", modifiers: .command)
             }
             Spacer(minLength: 0)
+            if let onAttach { AttachToNotchButton { onAttach(selectedSection) } }
             if let onDetach {
                 HStack(spacing: 10) {
                     Button { onDetach(selectedSection) } label: {

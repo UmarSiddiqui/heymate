@@ -60,7 +60,7 @@ jobs:
           build-mode: ${{ matrix.build_mode }}
           queries: security-extended
 
-      # The default -target autobuild misses PostHog's CrashReporter module.
+      # Build the scheme: the default -target autobuild can miss package modules.
       - name: Build HeyMate and its tests for extraction
         if: matrix.language == 'swift'
         run: |

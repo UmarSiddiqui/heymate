@@ -237,12 +237,32 @@ final class CompanionManager: ObservableObject {
     /// HeyMate itself, never whichever mate's chat happens to be open. Typed
     /// mate chats, routines and handoffs set it back to false.
     var isHeyMateTalkTurn = false
-    /// HeyMate's own running conversation. Talk is ad hoc, so the thread lives
-    /// for this launch only; what it picks up survives as HeyMate's memory.
+    /// The Talk turn came from the microphone, not the notch's text field.
+    var isSpokenTurn = false
+    /// HeyMate's own running conversation. Talk is HeyMate itself, so each
+    /// launch's talk thread is saved and listed with HeyMate's chats, exactly
+    /// like a typed one. Opening it and typing continues the same thread.
     var heyMateTalkSession: ChatSession = .empty() {
         didSet {
             if oldValue.id != heyMateTalkSession.id {
                 replyFollowUpVisibility.discardPresentation(in: oldValue.id)
+            }
+            guard !isMirroringCurrentChatIntoTalk, heyMateTalkSession != oldValue,
+                  !heyMateTalkSession.messages.isEmpty else { return }
+            // Assigning inside didSet does not re-run the observer.
+            if heyMateTalkSession.mateID == nil {
+                heyMateTalkSession.mateID = mateDirectory.defaultMateID
+            }
+            if heyMateTalkSession.title == ChatSession.defaultTitle,
+               let firstAsk = heyMateTalkSession.messages.first(where: { $0.role == .user }) {
+                heyMateTalkSession.title = ChatSession.title(from: firstAsk.visibleText)
+            }
+            if currentChat.id == heyMateTalkSession.id, currentChat != heyMateTalkSession {
+                currentChat = heyMateTalkSession
+            }
+            if rememberConversationsEnabled {
+                chatHistoryStore.upsert(heyMateTalkSession)
+                savedChats = chatHistoryStore.loadAll()
             }
         }
     }
@@ -426,6 +446,14 @@ final class CompanionManager: ObservableObject {
     }
 
     @Published private(set) var lastTranscript: String?
+    /// The words picked up so far in the current Talk turn. The open notch
+    /// shows them as they are said; the pill and cursor stay waveform-only.
+    @Published internal(set) var heardText = ""
+    /// The question open in the notch. What the person says next answers it.
+    var notchAnswerID: UUID?
+    /// Talk was started by a click in the open notch, so the notch stays up
+    /// and the pointer is not captured for circling the screen.
+    private var talkBeganInNotch = false
     @Published private(set) var currentAudioPowerLevel: CGFloat = 0
     @Published private(set) var hasAccessibilityPermission = false
     @Published private(set) var hasScreenRecordingPermission = false
@@ -653,7 +681,7 @@ final class CompanionManager: ObservableObject {
             answeredQuestionCount: count,
             isResolved: AnalyticsConsentNudgePreferences.isResolved,
             isAnalyticsAvailable: analytics.isAvailable,
-            isOptedIn: analytics.isOptedIn
+            hasMadeChoice: analytics.hasMadeChoice
         ) {
             isAnalyticsConsentNudgeVisible = true
         } else if !isAnalyticsConsentNudgeVisible, StarNudgePreferences.shouldOffer(
@@ -873,6 +901,7 @@ final class CompanionManager: ObservableObject {
 
     func openDesktopWindow(section: DesktopSection = .chat) {
         activateConnectorsIfNeeded()
+        if section == .chat, usesDayThread { focusMainHeyMateForShortcut() }
         if DesktopWindowPlacement.isAttached, showNotchCompanion {
             notchCompanionController.openFullChat(section: section)
             return
@@ -880,6 +909,14 @@ final class CompanionManager: ObservableObject {
         NotificationCenter.default.post(name: .heyMateDismissPanel, object: nil)
         desktopWindowController.show(initialSection: section)
     }
+
+    /// One HeyMate has one thread, shown as days. With Mates on, or when the
+    /// person asked for the list, chat is the rail-and-transcript page.
+    var usesDayThread: Bool { !matesEnabled && !UserDefaults.standard.bool(forKey: Self.showsChatsAsListKey) }
+    static let showsChatsAsListKey = "showsChatsAsList"
+
+    /// The day thread is in a window of its own and the person is in it.
+    var isDayThreadInFront: Bool { usesDayThread && desktopWindowController.isChatInFront }
 
     func openContextualConnectorSetup(for suggestion: ContextualConnectorSuggestion) {
         guard contextualConnectorSuggestionMonitor.acceptsDecision(for: suggestion) else { return }
@@ -2007,7 +2044,20 @@ final class CompanionManager: ObservableObject {
     }
 
     /// Live chat shown in the notch Chat tab. Past sessions live in `savedChats`.
-    @Published var currentChat: ChatSession = .empty()
+    @Published var currentChat: ChatSession = .empty() {
+        didSet {
+            // The talk thread opened as a chat: typed turns continue it, so
+            // the next spoken turn builds on them instead of an older copy.
+            if currentChat.id == heyMateTalkSession.id, currentChat != heyMateTalkSession {
+                // The chat's own save path already persists it; don't save
+                // again on every keystroke of a draft.
+                isMirroringCurrentChatIntoTalk = true
+                heyMateTalkSession = currentChat
+                isMirroringCurrentChatIntoTalk = false
+            }
+        }
+    }
+    private var isMirroringCurrentChatIntoTalk = false
     let notchFileShelf = NotchFileShelf()
     /// Shake while dragging a file, or drop one on the notch: HeyMate eats it.
     let fileDropMouth = FileDropMouthController()
@@ -2222,7 +2272,10 @@ final class CompanionManager: ObservableObject {
 
     /// Completed user/assistant turns from the open chat, for the vision API.
     private func speakingMateForTurn() -> Mate? {
-        if isHeyMateTalkTurn, backgroundRoutineSession == nil { return nil }
+        // Talk is HeyMate itself, whichever agent's chat happens to be open.
+        if isHeyMateTalkTurn, backgroundRoutineSession == nil {
+            return mateDirectory.mates.first { $0.id == mateDirectory.defaultMateID }
+        }
         let session = backgroundRoutineSession ?? currentChat
         let id = session.mateID ?? mateDirectory.defaultMateID
         return mateDirectory.mates.first { $0.id == id }
@@ -2245,7 +2298,8 @@ final class CompanionManager: ObservableObject {
                 memoryExcerpts: SubscriptionMemoryIndex.excerpts(
                     root: HeyMateDataDirectory.homeURL
                 ),
-                meetingNotesAreOn: isRecordingMeeting
+                meetingNotesAreOn: isRecordingMeeting,
+                matesEnabled: matesEnabled
             )
             return [brief, MateAgentBrief.promptBlock(mate: mate, runsCanOperateApps: runsCanOperateApps)].joined(separator: "\n")
         }
@@ -2612,6 +2666,19 @@ final class CompanionManager: ObservableObject {
 
     /// When off, nothing is written to durable memory (in-session context
     /// still works — that's just conversation history, not storage).
+    /// One HeyMate by default. On shows extra agents (mates) and lets
+    /// HeyMate hand them work; off hides them and HeyMate does it all.
+    @Published var matesEnabled: Bool = MatesMode.isEnabled {
+        didSet {
+            guard matesEnabled != oldValue else { return }
+            UserDefaults.standard.set(matesEnabled, forKey: MatesMode.preferenceKey)
+            let defaultID = mateDirectory.defaultMateID
+            if !matesEnabled, (currentChat.mateID ?? defaultID) != defaultID {
+                openMate(id: defaultID)
+            }
+        }
+    }
+
     @Published var rememberConversationsEnabled: Bool =
         UserDefaults.standard.object(forKey: "rememberConversations") == nil
             ? true
@@ -2789,6 +2856,8 @@ final class CompanionManager: ObservableObject {
         }
         chatHistoryStore.delete(id: id)
         savedChats = chatHistoryStore.loadAll()
+        // The next spoken turn starts a fresh thread instead of re-saving this one.
+        if heyMateTalkSession.id == id { heyMateTalkSession = .empty() }
         if currentChat.id == id {
             var session = ChatSession.empty()
             session.mateID = activeMateID ?? mateDirectory.defaultMateID
@@ -2810,6 +2879,7 @@ final class CompanionManager: ObservableObject {
         cancelForegroundChatTurnForNavigation()
         chatHistoryStore.deleteAll()
         savedChats = []
+        heyMateTalkSession = .empty()
         var session = ChatSession.empty()
         session.mateID = activeMateID ?? mateDirectory.defaultMateID
         currentChat = session
@@ -3034,7 +3104,8 @@ final class CompanionManager: ObservableObject {
                 createdAt: Date(),
                 attachmentNames: names,
                 taskSummary: activeHandoff.flatMap { $0.deliveredInstruction == trimmed ? $0.instruction : nil },
-                taskSource: activeHandoff.flatMap { $0.deliveredInstruction == trimmed ? $0.fromMateName : nil }
+                taskSource: activeHandoff.flatMap { $0.deliveredInstruction == trimmed ? $0.fromMateName : nil },
+                spoken: isSpokenTurn ? true : nil
             ))
             heyMateTalkSession.updatedAt = Date()
             if isRecordingMeeting {
@@ -3758,8 +3829,7 @@ final class CompanionManager: ObservableObject {
         let before = (
             accessibility: hasAccessibilityPermission,
             screen: hasScreenRecordingPermission,
-            microphone: hasMicrophonePermission,
-            all: allPermissionsGranted
+            microphone: hasMicrophonePermission
         )
 
         // Assign only on change, so the poll doesn't republish every tick.
@@ -3785,12 +3855,14 @@ final class CompanionManager: ObservableObject {
         if changed {
             HeyMateLog.log("🔑 Permissions — accessibility: \(hasAccessibilityPermission), screen: \(hasScreenRecordingPermission), mic: \(hasMicrophonePermission), screenContent: \(hasScreenContentPermission)")
         }
-        for (name, was, now) in [
-            ("accessibility", before.accessibility, hasAccessibilityPermission),
-            ("screen_recording", before.screen, hasScreenRecordingPermission),
-            ("microphone", before.microphone, hasMicrophonePermission),
-        ] where !was && now {
-            HeyMateAnalytics.track(.permissionGranted(name))
+        // Once per install: every launch reads grants made long ago as new.
+        for (name, isGranted) in [
+            ("accessibility", hasAccessibilityPermission),
+            ("screen_recording", hasScreenRecordingPermission),
+            ("microphone", hasMicrophonePermission),
+            ("screen_content", hasScreenContentPermission),
+        ] where isGranted {
+            HeyMateAnalytics.trackOnce(.permissionGranted(name))
         }
 
         // Screen Recording alone still leaves the content picker; ask for it
@@ -3803,8 +3875,8 @@ final class CompanionManager: ObservableObject {
             UserDefaults.standard.set(true, forKey: Self.screenContentAskedKey)
             requestScreenContentPermission()
         }
-        if !before.all && allPermissionsGranted {
-            HeyMateAnalytics.track(.allPermissionsGranted)
+        if allPermissionsGranted {
+            HeyMateAnalytics.trackOnce(.allPermissionsGranted)
         }
     }
 
@@ -3850,7 +3922,7 @@ final class CompanionManager: ObservableObject {
                 guard granted else { return }
                 hasScreenContentPermission = true
                 UserDefaults.standard.set(true, forKey: Self.screenContentGrantKey)
-                HeyMateAnalytics.track(.permissionGranted("screen_content"))
+                HeyMateAnalytics.trackOnce(.permissionGranted("screen_content"))
                 // The last missing permission for an onboarded user: the
                 // cursor can come up now.
                 if hasCompletedOnboarding && allPermissionsGranted && !isOverlayVisible && isCursorCompanionEnabled {
@@ -3976,6 +4048,18 @@ final class CompanionManager: ObservableObject {
         notchCompanionController.toggleCompactChat()
     }
 
+    /// The mic (or the face) in the open notch: talk until you go quiet, or
+    /// click again to end the turn early.
+    func toggleTalkFromNotch() {
+        if voiceState == .listening {
+            finishVoiceInputFromNotch()
+            return
+        }
+        talkBeganInNotch = true
+        handleHandsFreeDoubleTap()
+        if pendingKeyboardShortcutStartTask == nil { talkBeganInNotch = false }
+    }
+
     /// Hands-free: same talk turn as push-to-talk, but nothing is being held,
     /// so the turn has to end itself. A second double tap ends it early.
     private func handleHandsFreeDoubleTap() {
@@ -3992,7 +4076,10 @@ final class CompanionManager: ObservableObject {
         stopVoiceChatInterruptionCapture()
         guard !voiceDictation.isDictationInProgress else { return }
         handleShortcutTransition(.pressed)
-        if pendingKeyboardShortcutStartTask != nil { beginHandsFreeSilenceWatch() }
+        if pendingKeyboardShortcutStartTask != nil {
+            HeyMateAnalytics.track(.featureUsed(.handsFree))
+            beginHandsFreeSilenceWatch()
+        }
     }
 
     /// How quiet counts as quiet, and for how long. The threshold is on the
@@ -4319,6 +4406,7 @@ final class CompanionManager: ObservableObject {
                     }
                     HeyMateLog.log("✍️ Dictation insert (\(insertionContextSummary)): \(outcome)")
                     if Self.insertionLanded(outcome) {
+                        if dictationInsertionOverride == nil { HeyMateAnalytics.track(.featureUsed(.dictation)) }
                         // Give the target app a beat to apply the text before
                         // the learner snapshots the field.
                         try? await Task.sleep(for: .milliseconds(250))
@@ -4458,8 +4546,12 @@ final class CompanionManager: ObservableObject {
             // Voice always goes to main HeyMate, not the last open mate.
             focusMainHeyMateForShortcut()
 
-            // Dismiss the notch card so it doesn't cover the screen
-            NotificationCenter.default.post(name: .heyMateDismissPanel, object: nil)
+            // Dismiss the notch card so it doesn't cover the screen. The open
+            // talk notch stays: it shows the words as they are heard.
+            if !notchCompanionController.isTalkHomeOpen {
+                NotificationCenter.default.post(name: .heyMateDismissPanel, object: nil)
+            }
+            heardText = ""
 
             // Cancel any in-progress response and TTS from a previous utterance
             if isSubscriptionVoiceChatActive, isHeyMateTalkTurn, backgroundRoutineSession == nil,
@@ -4493,10 +4585,15 @@ final class CompanionManager: ObservableObject {
                     onMicrophoneStarted: {
                         dispatch(.startListening(.talk))
                         deployCursorForInteraction()
-                        beginTalkSpatialCapture()
+                        if talkBeganInNotch {
+                            talkBeganInNotch = false
+                            activateConnectorsIfNeeded()
+                        } else {
+                            beginTalkSpatialCapture()
+                        }
                     },
-                    onDraftChange: { _ in
-                        // Partial transcripts are hidden (waveform-only UI)
+                    onDraftChange: { [weak self] draft in
+                        self?.heardText = draft.trimmingCharacters(in: .whitespacesAndNewlines)
                     },
                     onInterrupted: { [weak self] _, reason in
                         guard let self else { return }
@@ -4509,6 +4606,7 @@ final class CompanionManager: ObservableObject {
                     onSubmit: { [weak self] finalTranscript in
                         guard let self, !startedInVoiceChat || self.isSubscriptionVoiceChatActive else { return }
                         self.lastTranscript = finalTranscript
+                        self.heardText = finalTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
                         HeyMateLog.log("🗣️ Companion received transcript (\(finalTranscript.count) characters)")
                         if !finalTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             HeyMateAnalytics.track(.userMessageSent(characterCount: finalTranscript.count), context: analyticsContext)
@@ -4635,6 +4733,11 @@ final class CompanionManager: ObservableObject {
             }
             if let addressedMate { openMate(id: addressedMate.id) }
             isHeyMateTalkTurn = asHeyMateTalk
+            isSpokenTurn = false
+            if asHeyMateTalk {
+                heardText = ""
+                bindHeyMateTalkThread()
+            }
             if !internalMateTurn, imageAttachments.isEmpty, acceptReplyFollowUpPreference(messageText) { return true }
             if acceptLocalMateCommand(messageText) { return true }
 
@@ -4739,6 +4842,24 @@ final class CompanionManager: ObservableObject {
 
     /// Shared front door for push-to-talk. Already inside the Talk pipeline,
     /// so it must not idle-gate — that would drop the transcript.
+    /// Speaking continues HeyMate's conversation, like `claude --continue`:
+    /// the HeyMate chat that is open, or else HeyMate's newest chat. A mate's
+    /// chat on screen is left alone; talk still answers as HeyMate.
+    func bindHeyMateTalkThread() {
+        guard backgroundRoutineSession == nil else { return }
+        let defaultID = mateDirectory.defaultMateID
+        if (currentChat.mateID ?? defaultID) == defaultID {
+            if heyMateTalkSession.id != currentChat.id { heyMateTalkSession = currentChat }
+            return
+        }
+        guard heyMateTalkSession.messages.isEmpty else { return }
+        if let newest = savedChats
+            .filter({ ($0.mateID ?? defaultID) == defaultID && !$0.messages.isEmpty })
+            .max(by: { $0.updatedAt < $1.updatedAt }) {
+            heyMateTalkSession = newest
+        }
+    }
+
     func handleTalkTranscript(_ transcript: String, analyticsContext: AnalyticsInteractionContext = .userVoice) {
         // Talk is always HeyMate: saying a mate's name out loud does not hand
         // the conversation to that mate or open their chat.
@@ -4760,7 +4881,17 @@ final class CompanionManager: ObservableObject {
                 .map { ($0, proposalID) }
             return
         }
+        // A question is open in the notch: what the person says is the answer.
+        if let askID = notchAnswerID {
+            notchAnswerID = nil
+            dispatch(.interactionFinished)
+            commandBarFeedback = answerMateInboxItem(id: askID, answer: trimmedTranscript)
+                ? "got it. carrying on." : "I couldn't pass that on. open the chat to answer."
+            return
+        }
         isHeyMateTalkTurn = true
+        isSpokenTurn = true
+        bindHeyMateTalkThread()
         if activeSpatialSelection == nil, acceptReplyFollowUpPreference(trimmedTranscript) { return }
         if activeSpatialSelection == nil, acceptLocalMateCommand(trimmedTranscript) { return }
         // "open Notes and write milk, eggs": straight into a drive, no chat
@@ -5545,6 +5676,7 @@ final class CompanionManager: ObservableObject {
                     if activeRoutineTurn == nil,
                        !shownText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         HeyMateAnalytics.track(.aiResponseReceived(characterCount: shownText.count))
+                        if ChatReplyText.hasReel(shownText) { HeyMateAnalytics.track(.featureUsed(.visualAnswer)) }
                         // The user's own question got an answer: the moment for a one-time ask.
                         if activeHandoffMateID == nil, inboxWorkID == nil {
                             recordAnsweredQuestionForNudges()
@@ -5818,6 +5950,9 @@ final class CompanionManager: ObservableObject {
 
     private func executeLocalTalkTool(named toolName: String, arguments: [String: Any], resultOwner: AgentChatOwner,
                                       completion: HeyMateRequestCompletionState) -> (text: String, isError: Bool) {
+        guard MatesMode.allowsTool(named: toolName) else {
+            return ("There are no other agents: HeyMate does this itself. For longer work, start a background task with start_mate_work.", true)
+        }
         if let harnessName = HarnessToolName(rawValue: toolName) {
             return performHarnessTool(
                 harnessName,
@@ -6791,7 +6926,7 @@ extension CompanionManager {
     fileprivate func rememberFinishedTalkExchange(user: String, assistant: String, conversationID: UUID) {
         guard rememberConversationsEnabled, isHeyMateTalkTurn else { return }
         let existing = memoryItems
-        let owner = MemoryContext.heyMateTalkOwnerID
+        let owner = mateDirectory.defaultMateID
         let forgettingRevision = memoryRepository.forgettingRevision
         Task { [weak self] in
             guard let self, self.rememberConversationsEnabled,
@@ -6821,6 +6956,9 @@ extension CompanionManager {
         imageAttachments: [ChatImageAttachment],
         resultOwner: AgentChatOwner? = nil
     ) -> (text: String, isError: Bool) {
+        guard MatesMode.allowsTool(named: name.rawValue) else {
+            return ("There are no other agents: HeyMate does this itself. For longer work, start a background task with start_mate_work.", true)
+        }
         switch name {
         case .inspectWork, .openResultFile, .revealResultFile:
             let runs = AgentWorkResults.ownedRuns(agentRuns, owner: resultOwner ?? harnessResultOwner())

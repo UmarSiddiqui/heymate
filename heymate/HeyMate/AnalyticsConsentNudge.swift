@@ -2,11 +2,12 @@
 //  AnalyticsConsentNudge.swift
 //  HeyMate
 //
-//  A second, one-time ask to share usage analytics. Onboarding offers the
-//  same toggle on its first screen, before the user has seen HeyMate do
-//  anything, and most people pass it by. This asks once more right after
-//  HeyMate answers the user's first own question. Analytics stays off unless
-//  the user taps Share, and either button retires the ask for good.
+//  A second, one-time ask to share usage analytics, for people who never
+//  gave an answer: those who passed by the question on the tour's first
+//  screen (Europe) and installs from before analytics was on by default.
+//  It comes right after HeyMate answers the user's first own question.
+//  Analytics stays off unless the user taps Share, either button retires the
+//  ask for good, and anyone who has already chosen is never asked.
 //
 
 import Foundation
@@ -25,10 +26,10 @@ nonisolated enum AnalyticsConsentNudgePreferences {
     }
 
     /// Only builds that can send analytics ask, and only people who have
-    /// not already opted in.
+    /// not already said yes or no.
     static func shouldOffer(answeredQuestionCount: Int, isResolved: Bool,
-                            isAnalyticsAvailable: Bool, isOptedIn: Bool) -> Bool {
-        isAnalyticsAvailable && !isOptedIn && !isResolved
+                            isAnalyticsAvailable: Bool, hasMadeChoice: Bool) -> Bool {
+        isAnalyticsAvailable && !hasMadeChoice && !isResolved
             && answeredQuestionCount >= answersBeforeOffering
     }
 }

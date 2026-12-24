@@ -77,7 +77,9 @@ enum TalkToolCatalog {
     /// has a live MCP session for.
     @MainActor
     static func availableTools(connectorRuntime: ConnectorRuntime) -> [TalkTool] {
-        var tools = localTools
+        // Delegation tools exist only while Mates is on; HeyMate alone does
+        // longer work as its own background task (start_mate_work).
+        var tools = localTools.filter { MatesMode.allowsTool(named: $0.toolDefinition.name) }
         for namespacedTool in connectorRuntime.availableMCPTools {
             guard let connector = ConnectorCatalog.connector(withID: namespacedTool.connectorID) else { continue }
             tools.append(

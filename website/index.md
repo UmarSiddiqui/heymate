@@ -33,7 +33,7 @@
 - Connector credentials are in a local file restricted to the Mac account, not the Keychain. They authenticate with services the user connects. There is no HeyMate account service storing chats.
 - Apple Speech uses local recognition when available for the language and can otherwise contact Apple. Downloaded Parakeet listening and bundled Phonon speaking process locally on supported Apple silicon Macs. Optional ElevenLabs receives the audio or text it processes.
 - Enabled routines, standing orders, and approved coding jobs can run in the background. Do not describe HeyMate as an app where nothing runs in the background.
-- App PostHog usage events require a configured build key and explicit user opt-in, off by default. Settings > Privacy & Data allows withdrawal. This is distinct from website tracking; the homepage has no Hotjar recording and Vercel Web Analytics is disabled. See the privacy page for details.
+- App usage counts go to PostHog, linked by a random install ID, without chat text, screenshots, files, or account details. New installs have them on by default, with a notice and a switch on the first setup screen; nothing is sent before it. In the EU, EEA, UK, and Switzerland the app asks first. Installs from when analytics was off by default keep their setting. Settings > Privacy & Data turns it off. This is distinct from website tracking; the homepage has no Hotjar recording and Vercel Web Analytics is disabled. See the privacy page for details.
 
 ## Install
 

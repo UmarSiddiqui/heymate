@@ -39,13 +39,17 @@ enum NotchLayoutMath {
     /// wings stay just wide enough to keep it clear of the camera.
     nonisolated static let compactTodayWidthBonus: CGFloat = 64
 
+    /// HeyMate's face on one side and what needs you on the other.
+    nonisolated static let compactFaceWidthBonus: CGFloat = 88
+
     nonisolated static func compactSurfaceFrame(
         hardware: CGRect, showsStatus: Bool, usageProviderCount: Int, voiceOnly: Bool = false, speaking: Bool = false,
-        hasTodaySuggestions: Bool = false
+        hasTodaySuggestions: Bool = false, showsFace: Bool = false
     ) -> CGRect {
         let usageBonus = usageProviderCount > 0 ? 2 * (compactUsageWidth(providerCount: usageProviderCount) + 14) : 0
-        let bonus = speaking ? compactSpeakingWidthBonus : voiceOnly ? compactVoiceWidthBonus
+        let live = speaking ? compactSpeakingWidthBonus : voiceOnly ? compactVoiceWidthBonus
             : (showsStatus ? compactStatusWidthBonus : max(usageBonus, hasTodaySuggestions ? compactTodayWidthBonus : 0))
+        let bonus = max(live, showsFace ? compactFaceWidthBonus : 0)
         return CGRect(x: hardware.minX - bonus / 2, y: hardware.minY,
                       width: hardware.width + bonus, height: hardware.height)
     }
@@ -343,20 +347,20 @@ enum NotchLayoutMath {
     /// talking. The card and the controller's text measurement share these
     /// so the frame grows line by line with the reply.
     nonisolated static let captionTextWidth: CGFloat = 372
-    nonisolated static let captionGlyphWidth: CGFloat = 14
+    nonisolated static let captionGlyphWidth: CGFloat = 36
     nonisolated static let captionControlsWidth: CGFloat = 48
     nonisolated static let captionColumnSpacing: CGFloat = 10
     nonisolated static let captionHorizontalPadding: CGFloat = 16
     nonisolated static let captionTopPadding: CGFloat = 8
     nonisolated static let captionBottomPadding: CGFloat = 14
     nonisolated static let captionLineSpacing: CGFloat = 2
-    nonisolated static let captionLineHeight: CGFloat = 20
-    nonisolated static let captionProgressHeight: CGFloat = 16
-    nonisolated static let captionMinimumHeight: CGFloat = 44
+    nonisolated static let captionLineHeight: CGFloat = 23
+    nonisolated static let captionProgressHeight: CGFloat = 19
+    nonisolated static let captionMinimumHeight: CGFloat = 52
     /// The reel strip above a caption's words: verdict note and a row of stops.
     nonisolated static let captionReelHeight: CGFloat = 194
     /// About five lines; longer replies scroll to the newest words.
-    nonisolated static let captionMaximumHeight: CGFloat = 132
+    nonisolated static let captionMaximumHeight: CGFloat = 168
 
     nonisolated static var captionWidth: CGFloat {
         captionTextWidth + captionGlyphWidth + captionControlsWidth

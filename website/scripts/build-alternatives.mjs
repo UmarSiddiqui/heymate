@@ -37,7 +37,7 @@ const feature = {
 const sharedFaq = {
   free: ['Is HeyMate really free?', 'Yes. HeyMate is MIT licensed and has no subscription. You connect an AI you already use (ChatGPT through Codex, Claude, or a compatible API), and that provider’s own limits or charges apply. Optional extras like ElevenLabs voices bill you directly.'],
   macs: ['Which Macs does it run on?', 'macOS 14.2 or later, on Apple silicon and Intel. On Macs without a notch it sits in a small pill at the top center of the screen. Local voices and Parakeet dictation need Apple silicon; Intel Macs use the built-in Mac voice and Apple Speech.'],
-  private: ['What leaves my Mac?', 'Your question and, when it needs one, a screenshot go to the AI provider you chose. Chats, memory and settings stay in a local folder. Password fields are blacked out of screenshots, and usage analytics are off unless you opt in.'],
+  private: ['What leaves my Mac?', 'Your question and, when it needs one, a screenshot go to the AI provider you chose. Chats, memory and settings stay in a local folder. Password fields are blacked out of screenshots. Usage counts, never your content, are shared unless you switch them off on the first screen, and in the EU and UK only if you say yes.'],
   install: ['How do I install it?', `Download <a href="${dmg}">HeyMate.dmg</a> and drag it into Applications, or run <code>brew install umarsiddiqui/tap/heymate</code>. Then connect your AI in Brain and hold Control + Option to ask your first question.`],
 };
 

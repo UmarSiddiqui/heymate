@@ -139,6 +139,12 @@ final class OnboardingTour: ObservableObject {
     /// Called when the tour ends, by Skip or by its last step.
     var onFinish: (() -> Void)?
 
+    /// The person has been through the tour before, so its events don't
+    /// count towards the first-run funnel.
+    private let isReplay: Bool
+    /// Swapped only by design snapshots, whose build has no analytics key.
+    let analytics: UsageAnalytics
+
     static let progressKey = "heymate.onboarding.tourStep"
     static let nameKey = "heymate.onboarding.preferredName"
     static let prefersTypingKey = "heymate.onboarding.prefersTyping"
@@ -159,8 +165,10 @@ final class OnboardingTour: ObservableObject {
     /// A point or circle answer is being worked out; further presses wait.
     private var isAnswering = false
 
-    init(companionManager: CompanionManager, restart: Bool) {
+    init(companionManager: CompanionManager, restart: Bool, analytics: UsageAnalytics = HeyMateAnalytics.shared) {
         self.companionManager = companionManager
+        self.analytics = analytics
+        isReplay = companionManager.hasCompletedOnboarding
         if !restart, let saved = UserDefaults.standard.string(forKey: Self.progressKey),
            let resumed = OnboardingStep.restored(saved) {
             step = resumed
@@ -206,6 +214,7 @@ final class OnboardingTour: ObservableObject {
     }
 
     func next() {
+        leaveFirstScreen()
         guard let index = OnboardingStep.allCases.firstIndex(of: step),
               index + 1 < OnboardingStep.allCases.count else {
             finish(openingHome: true)
@@ -221,11 +230,22 @@ final class OnboardingTour: ObservableObject {
 
     /// Skip from anywhere: the tour is over, HeyMate is ready.
     func skip() {
-        HeyMateAnalytics.track(.onboardingSkipped)
+        leaveFirstScreen()
+        HeyMateAnalytics.track(.onboardingSkipped(step: step.rawValue, isReplay: isReplay))
         finish(openingHome: false)
     }
 
+    /// The first screen says what is shared and carries the switch, so
+    /// moving past it is when a new install's default takes effect. Closing
+    /// the window there settles nothing.
+    private func leaveFirstScreen() {
+        guard stepIndex == 0, !isReplay else { return }
+        analytics.applyFirstRunDefault()
+        analytics.trackOnce(.onboardingStarted)
+    }
+
     func finish(openingHome: Bool) {
+        if openingHome { HeyMateAnalytics.track(.onboardingCompleted(isReplay: isReplay)) }
         leaveStep()
         UserDefaults.standard.removeObject(forKey: Self.progressKey)
         UserDefaults.standard.removeObject(forKey: Self.interviewKey)
@@ -259,7 +279,7 @@ final class OnboardingTour: ObservableObject {
             speech = nil
         }
         UserDefaults.standard.set(newStep.rawValue, forKey: Self.progressKey)
-        HeyMateAnalytics.track(.onboardingStepViewed(step: newStep.rawValue))
+        HeyMateAnalytics.track(.onboardingStepViewed(step: newStep.rawValue, isReplay: isReplay))
         music.setListening(Self.listens(newStep))
         stepTask = Task { [weak self] in await self?.run(newStep) }
     }
@@ -880,9 +900,10 @@ final class OnboardingTour: ObservableObject {
         var made: [String] = []
         var jobs: [String: String] = [:]
         for suggestion in suggestions {
-            if let mate = companionManager.createMate(
-                name: suggestion.name, job: suggestion.job, opensChat: false
-            ) {
+            let mate = AnalyticsInteractionScope.$current.withValue(.onboarding) {
+                companionManager.createMate(name: suggestion.name, job: suggestion.job, opensChat: false)
+            }
+            if let mate {
                 made.append(mate.name)
                 if let first = suggestion.firstJob, !first.isEmpty { jobs[mate.name] = first }
             }

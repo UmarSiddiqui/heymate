@@ -118,7 +118,10 @@ final class ConnectorRuntime: ObservableObject {
             }
             // A connector the person just added levels HeyMate up; one
             // coming back at launch is not news.
-            if !isRestoring { HeyMateCue.shared.fire(.levelUp, subject: connector.id) }
+            if !isRestoring {
+                HeyMateCue.shared.fire(.levelUp, subject: connector.id)
+                HeyMateAnalytics.track(.featureUsed(.connectorConnected))
+            }
         } catch ConnectorRuntimeError.permissionNotYetGranted {
             // Not a failure — the ask is simply still owed. Presenting it as
             // plain "Connect" rather than a warning keeps the card honest:

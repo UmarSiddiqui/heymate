@@ -226,7 +226,7 @@ struct SettingsPrivacyPane: View {
         SettingsSection {
             SettingsDisclosureRow(
                 SettingsItem.whatLeavesThisMac.title,
-                subtitle: "AI requests go to your chosen provider. Optional usage counts go to PostHog only with your consent.",
+                subtitle: "AI requests go to your chosen provider. Usage counts go to PostHog only while sharing is on.",
                 isExpanded: $showsDataFlowDetails
             ) {
             SettingsDivider()

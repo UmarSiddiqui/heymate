@@ -276,6 +276,7 @@ final class MateAgentServeSession {
                 workID: UUID? = nil, isWorkContinuation: Bool = false,
                 allowsContinuation: Bool = false,
                 heartbeatReadRoot: String?? = nil,
+                heartbeatThinksLonger: Bool = false,
                 toolsDisabled: Bool = false,
                 timeout: Duration = .seconds(300)) async throws -> Result {
         let request = ScreenContextPrompt.withImageLabels(request, images: images)
@@ -360,7 +361,9 @@ final class MateAgentServeSession {
                             if allowsContinuation { params["allow_continuation"] = .bool(true) }
                             // A heartbeat turn: the runtime keeps reads only, with read confined to this folder.
                             if let heartbeatReadRoot {
-                                params["heartbeat"] = .object(heartbeatReadRoot.map { ["read_root": .string($0)] } ?? [:])
+                                var fields: [String: JSONValue] = heartbeatReadRoot.map { ["read_root": .string($0)] } ?? [:]
+                                if heartbeatThinksLonger { fields["effort"] = .string("medium") }
+                                params["heartbeat"] = .object(fields)
                             }
                             if toolsDisabled { params["tools_disabled"] = .bool(true) }
                             let accepted = try await self.connection.request(method: "prompt.submit", params: .object(params),

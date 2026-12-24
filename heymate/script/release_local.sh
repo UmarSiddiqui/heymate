@@ -101,6 +101,12 @@ if [ "$BUILD_ONLY" = false ]; then
     -q '[.[] | select(.status != "completed")] | length')
   [ "$ACTIVE_CI" = 0 ] || fail "a GitHub release run is still going; wait for it so versions do not collide."
 fi
+# An empty key builds an app that can never send usage counts, and nothing
+# about that build looks wrong. Only the public project token belongs in it.
+POSTHOG_API_KEY=$(gh variable get POSTHOG_API_KEY --repo "$REPO" 2>/dev/null || true)
+POSTHOG_HOST=$(gh variable get POSTHOG_HOST --repo "$REPO" 2>/dev/null || true)
+[[ "$POSTHOG_API_KEY" == phc_* ]] \
+  || fail "the POSTHOG_API_KEY repository variable is missing or not a public phc_ token; this build would send no analytics."
 xcodebuild -version | sed -n 1p
 
 # ── Source: origin/main (or --ref) in the persistent clone ───────────────────
@@ -191,8 +197,6 @@ APP="$DERIVED_DATA/Build/Products/Release/$APP_NAME.app"
 # Fresh bundle every time: a stapled ticket from the last release must not linger.
 # Compiled objects stay in Intermediates, which is what makes this fast.
 rm -rf "$APP"
-POSTHOG_API_KEY=$(gh variable get POSTHOG_API_KEY --repo "$REPO" 2>/dev/null || true)
-POSTHOG_HOST=$(gh variable get POSTHOG_HOST --repo "$REPO" 2>/dev/null || true)
 # Flags match release.yml; see the comments there for why each one exists.
 HEYMATE_SECURE_TIMESTAMP=YES xcodebuild \
   -project "$PROJECT" \
@@ -259,6 +263,8 @@ done
   || fail "the app is not universal."
 [ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$APP/Contents/Info.plist")" = "$VERSION" ] \
   || fail "the built app does not report version $VERSION."
+[ "$(/usr/libexec/PlistBuddy -c 'Print POSTHOG_API_KEY' "$APP/Contents/Info.plist")" = "$POSTHOG_API_KEY" ] \
+  || fail "the built app does not carry the PostHog project token."
 
 if [ "$BUILD_ONLY" = true ]; then
   step "Build-only run finished: $APP"

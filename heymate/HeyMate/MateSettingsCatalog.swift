@@ -60,6 +60,10 @@ nonisolated struct MateSettingsItem: Equatable, Identifiable, Sendable {
     let keywords: String
     /// Hidden for the default mate, which conducts the others.
     var hiddenForConductor = false
+    /// Shown only for the default mate.
+    var onlyForConductor = false
+
+    func isShown(conductsOthers: Bool) -> Bool { conductsOthers ? !hiddenForConductor : !onlyForConductor }
 
     var id: String { anchor }
 }
@@ -85,7 +89,8 @@ nonisolated enum MateSettingsCatalog {
         .init(anchor: "permissions.floor", title: "Always asks", section: .permissions, keywords: "floor send delete money password publish"),
         .init(anchor: "permissions.reach", title: "What it can reach", section: .permissions, keywords: "access folder apps browser skills"),
 
-        .init(anchor: "proactive.heartbeat", title: "Check-ins", section: .proactive, keywords: "heartbeat propose ideas suggestions check now"),
+        .init(anchor: "proactive.heartbeat", title: "Check-ins", section: .proactive, keywords: "heartbeat propose ideas suggestions check now every morning daily"),
+        .init(anchor: "proactive.projects", title: "Look at my recent projects", section: .proactive, keywords: "ideas suggestions projects git notes code folders privacy", onlyForConductor: true),
         .init(anchor: "proactive.quiet", title: "Quiet hours", section: .proactive, keywords: "night do not disturb sleep silence"),
         .init(anchor: "proactive.wake", title: "Offers to help when", section: .proactive, keywords: "wake trigger app opened file mail"),
         .init(anchor: "proactive.routines", title: "Routines", section: .proactive, keywords: "schedule every morning daily recurring"),
@@ -114,7 +119,7 @@ nonisolated enum MateSettingsCatalog {
     ]
 
     static func items(in section: MateSettingsSection, conductsOthers: Bool) -> [MateSettingsItem] {
-        items.filter { $0.section == section && !(conductsOthers && $0.hiddenForConductor) }
+        items.filter { $0.section == section && $0.isShown(conductsOthers: conductsOthers) }
     }
 
     static func item(anchor: String) -> MateSettingsItem? { items.first { $0.anchor == anchor } }
@@ -130,7 +135,7 @@ nonisolated enum MateSettingsCatalog {
         guard !words.isEmpty else { return [] }
         let whole = words.joined(separator: " ")
         var scored: [(item: MateSettingsItem, score: Int, order: Int)] = []
-        for (order, item) in items.enumerated() where !(conductsOthers && item.hiddenForConductor) {
+        for (order, item) in items.enumerated() where item.isShown(conductsOthers: conductsOthers) {
             let title = normalized(item.title)
             let haystack = [title, normalized(item.keywords), normalized(item.section.title)].joined(separator: " ")
             guard words.allSatisfy({ haystack.contains($0) }) else { continue }

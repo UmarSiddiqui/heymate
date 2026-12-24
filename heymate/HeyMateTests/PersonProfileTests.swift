@@ -82,7 +82,7 @@ struct PersonProfileTests {
         var inputs = MateHeartbeatContext.Inputs(mateName: "Ivy", job: "Research", soul: "", now: Date())
         inputs.profile = "## Goals\n- Grow HeyMate"
         #expect(MateHeartbeatContext.render(inputs).contains("what they are working toward (their profile"))
-        #expect(MateHeartbeatPrompt.system(mateName: "Ivy", job: "Research", soul: "").contains("tie each proposal to one of them"))
+        #expect(MateHeartbeatPrompt.system(mateName: "Ivy", job: "Research", soul: "").contains("project, active goal, date and waiting person"))
     }
 
     @Test func typingSkipsTheVoicePermissionPages() {

@@ -45,7 +45,7 @@ final class VoiceIntentClassifier {
     /// Haiku is the right size for a three-way choice, and the round trip is
     /// what the user is waiting through — a larger model would be worse at the
     /// only thing that matters here, which is answering quickly.
-    nonisolated static let classifierModel = "claude-haiku-4-5-20251001"
+    nonisolated static let classifierModel = "claude-haiku-5-5"
 
     /// Past this, fall back to the local heuristics rather than keep the user
     /// waiting. A slow classifier is worse than a blunt one.
@@ -105,7 +105,7 @@ final class VoiceIntentClassifier {
             guard let httpResponse = response as? HTTPURLResponse,
                   (200...299).contains(httpResponse.statusCode) else { return nil }
             guard let replyText = Self.replyText(fromResponseData: data),
-                  let decision = Self.decision(fromPrefilledReply: replyText) else { return nil }
+                  let decision = Self.decision(fromClassifierReply: replyText) else { return nil }
 
             rememberDecision(decision, forKey: cacheKey)
             return decision
@@ -165,29 +165,83 @@ final class VoiceIntentClassifier {
     Set "task" to "" for talk and local.
     """
 
-    /// The reply is prefilled with an opening brace so the model has no room
-    /// to preface the JSON with prose. Whatever comes back is therefore the
-    /// *rest* of the object — see `decision(fromPrefilledReply:)`.
+    /// Only for a non-Claude model behind an Anthropic-format proxy: the reply
+    /// is prefilled with an opening brace so the model has no room to preface
+    /// the JSON with prose. Claude Haiku 5.5 rejects a prefill, so Claude gets
+    /// a JSON schema instead — see `messagesRequestBody`.
     nonisolated static let assistantPrefill = "{"
 
+    nonisolated static let decisionSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "route": ["type": "string", "enum": ["talk", "agent", "local"]],
+            "task": ["type": "string"]
+        ],
+        "required": ["route", "task"],
+        "additionalProperties": false
+    ]
+
     nonisolated static func requestBody(for transcript: String) -> [String: Any] {
-        [
-            "model": classifierModel,
-            "max_tokens": 200,
-            "system": systemPrompt,
-            "messages": [
-                ["role": "user", "content": transcript],
-                ["role": "assistant", "content": assistantPrefill]
-            ]
-        ]
+        messagesRequestBody(
+            model: classifierModel,
+            maxTokens: 200,
+            system: systemPrompt,
+            userText: transcript,
+            schema: decisionSchema
+        )
     }
 
+    /// One Messages request that must come back as a single JSON object.
+    ///
+    /// Claude: thinking off, because this is a routing choice the user waits
+    /// through and Haiku 5.5 thinks by default; and the shape is enforced by
+    /// structured outputs, because Haiku 5.5 returns a 400 for a prefill.
+    /// Anything else behind an Anthropic-format proxy keeps the prefill,
+    /// since it may not know `thinking` or `output_config`.
+    nonisolated static func messagesRequestBody(
+        model: String,
+        maxTokens: Int,
+        system: String,
+        userText: String,
+        schema: [String: Any]
+    ) -> [String: Any] {
+        var body: [String: Any] = [
+            "model": model,
+            "max_tokens": maxTokens,
+            "system": system
+        ]
+        if isClaudeModel(model) {
+            body["messages"] = [["role": "user", "content": userText]]
+            body["thinking"] = ["type": "disabled"]
+            body["output_config"] = ["format": ["type": "json_schema", "schema": schema]]
+        } else {
+            body["messages"] = [
+                ["role": "user", "content": userText],
+                ["role": "assistant", "content": assistantPrefill]
+            ]
+        }
+        return body
+    }
+
+    nonisolated static func isClaudeModel(_ model: String) -> Bool {
+        model.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("claude")
+    }
+
+    /// Nil on a refusal: its text, if any, is not an answer to route on.
     nonisolated static func replyText(fromResponseData data: Data) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (json["stop_reason"] as? String) != "refusal",
               let content = json["content"] as? [[String: Any]],
               let textBlock = content.first(where: { ($0["type"] as? String) == "text" }),
               let text = textBlock["text"] as? String else { return nil }
         return text
+    }
+
+    /// A whole object (structured outputs) or the tail after a prefilled brace.
+    nonisolated static func decision(fromClassifierReply reply: String) -> VoiceIntentDecision? {
+        let trimmed = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("{"), let parsed = decision(fromModelReply: trimmed) { return parsed }
+        return decision(fromPrefilledReply: trimmed)
     }
 
     /// The model continues from `assistantPrefill`, so the opening brace has

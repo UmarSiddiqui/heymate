@@ -74,6 +74,28 @@ struct MemoryRepositoryTests {
         #expect(repository.loadAll() == restored)
     }
 
+    @Test func talkMemoryMergesIntoHeyMateKeepingTheNewerSummary() {
+        let storeFileURL = makeTemporaryStoreFileURL()
+        defer { removeTemporaryFile(at: storeFileURL) }
+        let talk = MemoryContext.heyMateTalkOwnerID
+        let heyMate = UUID()
+        let other = UUID()
+        let repository = FileMemoryRepository(fileURL: storeFileURL)
+        var fact = makeItem(kind: .preference, text: "likes short answers", minutesAfterEpochBase: 1)
+        fact.mateID = talk
+        repository.append(fact)
+        repository.updateSessionSummary(mateID: heyMate, text: "typed older", now: Date(timeIntervalSinceReferenceDate: 100))
+        repository.updateSessionSummary(mateID: talk, text: "talk newer", now: Date(timeIntervalSinceReferenceDate: 200))
+        repository.updateSessionSummary(mateID: other, text: "other mate", now: Date(timeIntervalSinceReferenceDate: 300))
+
+        #expect(repository.reassignOwner(from: talk, to: heyMate))
+        let restored = FileMemoryRepository(fileURL: storeFileURL).loadAll()
+        #expect(!restored.contains { $0.mateID == talk })
+        #expect(restored.filter { $0.mateID == heyMate }.map(\.text).sorted() == ["likes short answers", "talk newer"])
+        #expect(restored.filter { $0.mateID == other }.map(\.text) == ["other mate"])
+        #expect(!repository.reassignOwner(from: talk, to: heyMate))
+    }
+
     @Test func scopedMemoryAddsOnlyATextIdentifierToItsPayload() throws {
         var item = makeItem(kind: .sessionSummary, text: "text only", minutesAfterEpochBase: 1)
         item.mateID = UUID()
